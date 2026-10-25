@@ -1,0 +1,717 @@
+// src/aggregates.pdx -- libpdx-pds-parser.R226.M6 (paideia-os#2697)
+//
+// Aggregates: parser-tier aggregation library over a stream of
+// satisfying assignments. R226.M6 of the datalog umbrella (paideia-
+// os#2490). Closes DLG-O1.
+//
+// =============================================================================
+// SCOPE
+// =============================================================================
+//
+// R226.M3 (datalog_eval.pdx) landed the parser-tier bottom-up semi-
+// naive evaluator that materialises an IDB fact pool from registered
+// rules + EDB seeds. The forward-path M4 (magic-set rewriting) and
+// M5 (stratified negation) rewrite / stratify the rule set BEFORE
+// the fixpoint fires; this M6 landing (THIS module) closes the sixth
+// gap: a side-car accumulator surface that FOLDS a stream of
+// satisfying assignments into a single value (count, sum, min, max,
+// avg). The surface is caller-driven: the elaborator or evaluator-
+// adjacent dispatcher owns the 32-byte Aggregate state record,
+// walks the IDB (or any other value stream, e.g. a pipeline-record
+// column), and calls `_ag_update` per value.
+//
+// Position in the parser substrate:
+//
+//                 raw datalog program bytes
+//                           |
+//                           v  Clause[0..n] -> typed predicate refs
+//       +------------------------------------------+
+//       | R226.M3  DatalogEval::_de_*  (fixpoint)  |
+//       +---------------------+--------------------+
+//                             |
+//                             v  stream of satisfying assignments
+//       +------------------------------------------+
+//       | R226.M6  Aggregates::_ag_*   (THIS)      |
+//       |                                          |
+//       |   _ag_init     : no-op (zero .bss)       |
+//       |   _ag_new      : stamp fresh state       |
+//       |   _ag_update   : fold one value          |
+//       |   _ag_finalize : extract final result    |
+//       +---------------------+--------------------+
+//                             |
+//                             v  single aggregate value
+//       +------------------------------------------+
+//       | R226.M7+ typed-graph effect / session   |
+//       |          EDB / query-time type-check    |
+//       +------------------------------------------+
+//
+// The surface is caller-driven. Three operational stages:
+//
+//   1. `_ag_new(op, record, cap)` stamps a fresh 32-byte Aggregate
+//      state record at `record` with magic 'AGGR', the op code,
+//      flags = 0, and the op-appropriate accumulator seed (0 for
+//      COUNT/SUM, i64 MAX for MIN, i64 MIN for MAX, 0 for AVG).
+//   2. `_ag_update(record, value)` folds one u64 value into the
+//      accumulator per the op; sets the PRIMED flag.
+//   3. `_ag_finalize(record, out_value, cap)` extracts the final
+//      result. For COUNT/SUM the accumulator IS the result (COUNT
+//      of zero values -> 0 is correct). For MIN/MAX a non-PRIMED
+//      state returns AG_ERR_NOT_PRIMED (empty stream has no min /
+//      max). For AVG a non-PRIMED state also returns NOT_PRIMED
+//      (division by zero avoided); otherwise the result is
+//      `accumulator / count` (unsigned divide; both fields u64).
+//
+// =============================================================================
+// AGGREGATE STATE RECORD (32 B)
+// =============================================================================
+//
+//   offset  size  field          contents
+//   ------  ----  -------------  ---------------------------------------
+//     0      4   magic           u32  -- 'AGGR' (0x52474741 LE)
+//     4      1   op              u8   -- 0 COUNT, 1 SUM, 2 MIN,
+//                                        3 MAX, 4 AVG
+//     5      1   flags           u8   -- bit 0 PRIMED
+//     6      2   reserved        u16  -- zeroed; future flags
+//     8      8   accumulator     u64  -- COUNT: running count;
+//                                        SUM: running u64 sum;
+//                                        MIN: current min (i64);
+//                                        MAX: current max (i64);
+//                                        AVG: running u64 sum of
+//                                             values
+//    16      8   count           u64  -- AVG only: number of
+//                                        values seen (0 otherwise;
+//                                        COUNT uses accumulator)
+//    24      8   reserved        u64  -- zeroed; M6.1+ reserved
+//                                        (median/stddev running
+//                                         state hook)
+//
+//   total: 32 B (AG_RECORD_BYTES) -- stride is a power of two so a
+//   future per-session pool of in-flight aggregates uses `shl idx,
+//   5` with no 2-op `imul r, imm` (feedback_pdx_encoder_pitfalls).
+//
+// =============================================================================
+// PUBLIC API
+// =============================================================================
+//
+//   _ag_init() -> ()
+//     Bare `ret`. The module owns NO .bss state at R226.M6 -- every
+//     Aggregate state record is caller-owned on all three operational
+//     paths. Kept for parallelism with the parser-family init-hook
+//     convention (_cxf_init R225.M5, _st_init R223.M7, _ws_init
+//     R223.M5, _ha_init R223.M6). Pure leaf; zero callee-save
+//     pushes; no stack frame; no nested CALL.
+//
+//   _ag_new(op, out, out_cap) -> status
+//     Materialize a fresh Aggregate state record at `out`. Validates
+//     out != 0 (AG_ERR_BAD_PTR), out_cap >= 32 (AG_ERR_OUT_TOO_SMALL),
+//     op <= 4 (AG_ERR_BAD_OP). Zero-fills 32 B; stamps magic 'AGGR'
+//     (0x52474741 LE) u32 at [+0], op u8 at [+4], flags = 0 u8 at
+//     [+5]. For op == MIN (2) initialises accumulator to i64 MAX
+//     (0x7FFFFFFFFFFFFFFF) so the first update always lowers it; for
+//     op == MAX (3) initialises accumulator to i64 MIN
+//     (0x8000000000000000) so the first update always raises it; for
+//     COUNT / SUM / AVG the accumulator stays zero from the zero-
+//     fill. The count field stays zero from the zero-fill; AVG uses
+//     it to track the number of values seen.
+//
+//     rdi = op           -- low 8 bits honoured; <= 4.
+//     rsi = out          -- write-ptr; must be non-NULL.
+//     rdx = out_cap      -- bytes; >= 32.
+//     rax = AG_OK | AG_ERR_*
+//
+//   _ag_update(record, value) -> status
+//     Fold one u64 value into the Aggregate state. Validates
+//     record != 0 (AG_ERR_BAD_PTR), magic 'AGGR' at [+0]
+//     (AG_ERR_BAD_RECORD), op u8 at [+4] <= 4 (AG_ERR_BAD_OP).
+//     Dispatch:
+//       COUNT: accumulator += 1 (value ignored).
+//       SUM:   accumulator += value.
+//       MIN:   if (i64)value < (i64)accumulator OR !PRIMED: set
+//              accumulator := value.
+//       MAX:   if (i64)value > (i64)accumulator OR !PRIMED: set
+//              accumulator := value.
+//       AVG:   accumulator += value; count += 1.
+//     Sets PRIMED flag at [+5] bit 0. Returns AG_OK.
+//
+//     rdi = record       -- read-write ptr; must be non-NULL.
+//     rsi = value        -- u64 value to fold in (signed for MIN /
+//                            MAX; unsigned sum for SUM / AVG; ignored
+//                            for COUNT).
+//     rax = AG_OK | AG_ERR_*
+//
+//   _ag_finalize(record, out_value, out_cap) -> status
+//     Extract the final aggregate value into *out_value. Validates
+//     record != 0, out_value != 0 (AG_ERR_BAD_PTR), out_cap >= 8
+//     (AG_ERR_OUT_TOO_SMALL), magic 'AGGR' (AG_ERR_BAD_RECORD),
+//     op <= 4 (AG_ERR_BAD_OP). For COUNT the accumulator (running
+//     count; 0 if no updates) IS the result. For SUM the accumulator
+//     is the result (0 for an empty stream). For MIN / MAX / AVG,
+//     a non-PRIMED state returns AG_ERR_NOT_PRIMED (empty stream has
+//     no min / max; AVG division by zero avoided). For AVG the
+//     result is `accumulator / count` (unsigned divide via one-op
+//     `div rcx`; both fields u64; count > 0 guaranteed by the
+//     PRIMED check).
+//
+//     rdi = record       -- read ptr; must be non-NULL.
+//     rsi = out_value    -- write-ptr u64; must be non-NULL.
+//     rdx = out_cap      -- bytes; >= 8.
+//     rax = AG_OK | AG_ERR_*
+//
+// =============================================================================
+// STATUS CODES -- band 0x6B00..0x6BFF
+// =============================================================================
+//
+// Grep confirmation at R226.M6 landing time:
+//
+//   grep -rE '0x6B[0-9A-F]{2}' tools/user/libpdx-pds-parser/
+//     -> no packed-status hits outside this file,
+//        design/shell/aggregation-library.md, caps.decl, STATUS.md,
+//        and the parallel R226M6 scratch CHANGELOG.
+//
+// The 0x6B00..0x6BFF carve-out sits two kilo-steps above R226.M3
+// DatalogEval (0x6700..0x67FF) and R225.M5 CtxFlow (0x6600..0x66FF),
+// skips the parallel R226.M4 magic-set slice (0x6900..0x69FF held
+// at this landing's filing time) and the parallel R226.M5 stratified-
+// negation slice (0x6A00..0x6AFF).
+//
+//   AG_OK                 = 0        operation succeeded.
+//   AG_ERR_BAD_PTR        = 0x6B00   NULL pointer where a non-NULL
+//                                    pointer was required (out on
+//                                    _ag_new; record on _ag_update
+//                                    or _ag_finalize; out_value on
+//                                    _ag_finalize).
+//   AG_ERR_BAD_OP         = 0x6B01   op > AG_OP_MAX_VALUE (= 4) on
+//                                    any entry.
+//   AG_ERR_OUT_TOO_SMALL  = 0x6B02   out_cap < AG_RECORD_BYTES (32)
+//                                    on _ag_new; out_cap < 8 on
+//                                    _ag_finalize.
+//   AG_ERR_BAD_RECORD     = 0x6B03   magic at [record + 0] !=
+//                                    AG_RECORD_MAGIC (0x52474741).
+//   AG_ERR_NOT_PRIMED     = 0x6B04   _ag_finalize: PRIMED flag at
+//                                    [record + 5] bit 0 clear on
+//                                    MIN / MAX / AVG (empty stream
+//                                    has no min / max; AVG division
+//                                    by zero avoided).
+//
+// Slots 0x6B05..0x6BFF reserved for M6.1+ aggregator diagnostics
+// (median/stddev running state faults, overflow detection on SUM /
+// AVG, type-mismatch when the per-value type code is checked, etc.).
+//
+// =============================================================================
+// INTERACTIONS
+// =============================================================================
+//
+//   R226.M3 DatalogEval (datalog_eval.pdx)
+//     The caller walks the IDB via `_de_query` (or the forward-path
+//     M4+ magic-set-pruned query) to obtain the stream of satisfying
+//     assignments, then folds the per-fact u64 values (one column /
+//     arg per aggregate) into `_ag_update`. No direct call from THIS
+//     module into datalog_eval.pdx at raw M6; the caller stitches
+//     the two layers.
+//
+//   R226.M7+ typed-graph effect / session EDB / query-time type-check
+//     Independent of this module at raw M6; the forward path will add
+//     a per-value type-code argument to `_ag_update` so the
+//     aggregator can refuse a MIN over a string column, etc. The
+//     public ABI is stable across that extension (an extra arg lands
+//     as a new entry `_ag_update_typed`, leaving `_ag_update` untyped).
+//
+// =============================================================================
+// paideia-as ENCODER DISCIPLINE (ABSOLUTE)
+// =============================================================================
+//
+//   - No `test rN, rN` -- every zero-check is `cmp reg, 0; je/jne`.
+//   - No `and rN, imm64` -- the only masks needed are `and rax, 1`
+//     (imm8-safe) for the PRIMED flag check and `and rax, 0xFF`
+//     (imm32-safe) for the u8 op-code read.
+//   - No 2-op `imul r, imm` -- no multiplies at all; AVG division is
+//     the one-op `div rcx` form (shape identical to the sibling
+//     parser-tier div-by-10 loops in `_h_format_u64` and the mkfs
+//     format_record_write_u64_dec).
+//   - No multiline `pub let = "..."` -- single-line justifications.
+//   - Module basename `Aggregates` matches `aggregates.pdx`.
+//   - Labels prefixed `ag_` with per-function suffix (`ag_ini_` init,
+//     `ag_new_` new, `ag_upd_` update, `ag_fin_` finalize). Grep-
+//     confirmed virgin inside tools/user/libpdx-pds-parser/src/*.pdx
+//     (no prior `ag_` label). Also disjoint from the paideia-as
+//     reserved-keyword set (loop, if, let, fn, ret, done).
+//   - All `cmp reg, imm` immediates (0, 1, 2, 3, 4, 5, 8, 16, 24, 32,
+//     magic 0x52474741 'AGGR', status 0x6B00..0x6B04) fit imm32 with
+//     bit 31 clear so direct cmp-imm32 is sign-safe. The MIN /
+//     MAX seed immediates (0x7FFFFFFFFFFFFFFF and 0x8000000000000000)
+//     load via REX.W+MOV imm64 (shape identical to the FNV offset
+//     basis 0xCBF29CE484222325 the sibling parser-family FNV leaves
+//     already use).
+//   - Byte loads via `xor r,r; mov_b r,[addr + idx * 1]`.
+//   - u32 stores via `mov_d`; u16 stores via two `mov_b` byte stores
+//     (low, high); u64 stores via plain `mov [dst], rax`.
+//   - u8 stores via `mov_b [dst], rN`.
+//   - No three-term addressing in load / store sites -- precompute
+//     the address in a scratch reg (precedent: predicate_types.pdx
+//     `_pt_check_call`, datalog_eval.pdx `_de_add_fact`).
+//
+// =============================================================================
+// FORWARD PATH
+// =============================================================================
+//
+//   R226.M6.1  Typed per-value update: `_ag_update_typed(record,
+//              value, type_code)` refuses MIN over a non-numeric
+//              type code; refuses SUM / AVG over a string ref;
+//              layered on top of R226.M2 PredicateTypes' type-code
+//              taxonomy.
+//   R226.M6.2  20-test aggregate corpus -- the acceptance anchor on
+//              this issue. Each test exercises one op against a
+//              seeded stream of values; the finalize value is
+//              compared byte-for-byte against the expected result.
+//              Deferred to M6.2 (companion to M6.1).
+//   R226.M6.3  Overflow detection on SUM / AVG: the forward-path
+//              extension sets a new AG_FLAG_OVERFLOW bit at [+5]
+//              bit 1 iff `accumulator + value` carries out, and
+//              returns a new AG_ERR_OVERFLOW diagnostic (slot
+//              0x6B05) on `_ag_finalize`.
+//   R226.M6.4  Median / stddev running state: landed into the
+//              reserved u64 at [+24] with a secondary 128 B
+//              side-table in a session-local .bss pool.
+//
+// =============================================================================
+// Upstream: paideia-os#2490 (R226 umbrella), paideia-os#2697 (THIS
+// ticket, R226.M6). Substrate: paideia-os#2694 (R226.M3 DatalogEval;
+// forward dep). Design doc: design/shell/aggregation-library.md.
+
+module Aggregates = structure {
+
+  // ==========================================================================
+  // SECTION 1 -- STATUS CODES (returned in rax)
+  // ==========================================================================
+  //
+  // Band 0x6B00..0x6BFF, reserved for the R226.M6 aggregator
+  // substrate. Disjoint from every prior landed satellite band:
+  //   0x6400..0x64FF predicate_types (R226.M2)
+  //   0x6600..0x66FF ctx_flow (R225.M5)
+  //   0x6700..0x67FF datalog_eval (R226.M3)
+  //   0x6800..0x68FF load_fingerprint (R227.M8)
+  //   0x6900..0x69FF reserved for the parallel R226.M4 magic-set arm
+  //   0x6A00..0x6AFF reserved for the parallel R226.M5 stratified-
+  //                  negation arm
+
+  pub let AG_OK                 : u64 = 0
+  pub let AG_ERR_BAD_PTR        : u64 = 0x6B00
+  pub let AG_ERR_BAD_OP         : u64 = 0x6B01
+  pub let AG_ERR_OUT_TOO_SMALL  : u64 = 0x6B02
+  pub let AG_ERR_BAD_RECORD     : u64 = 0x6B03
+  pub let AG_ERR_NOT_PRIMED     : u64 = 0x6B04
+
+  // ==========================================================================
+  // SECTION 2 -- RECORD LAYOUT CONSTANTS
+  // ==========================================================================
+
+  // State-record geometry.
+  pub let AG_RECORD_BYTES       : u64 = 32
+  pub let AG_RECORD_MAGIC       : u64 = 0x52474741   // 'AGGR' LE
+
+  // Operation codes (u8 at [record + 4]).
+  pub let AG_OP_COUNT           : u64 = 0
+  pub let AG_OP_SUM             : u64 = 1
+  pub let AG_OP_MIN             : u64 = 2
+  pub let AG_OP_MAX             : u64 = 3
+  pub let AG_OP_AVG             : u64 = 4
+  pub let AG_OP_MAX_VALUE       : u64 = 4
+
+  // Flag bits (u8 at [record + 5]).
+  pub let AG_FLAG_PRIMED        : u64 = 1
+
+  // Field offsets.
+  pub let AG_OFF_MAGIC          : u64 = 0            // u32
+  pub let AG_OFF_OP             : u64 = 4            // u8
+  pub let AG_OFF_FLAGS          : u64 = 5            // u8
+  pub let AG_OFF_RESERVED_6     : u64 = 6            // u16
+  pub let AG_OFF_ACCUMULATOR    : u64 = 8            // u64
+  pub let AG_OFF_COUNT          : u64 = 16           // u64
+  pub let AG_OFF_RESERVED_24    : u64 = 24           // u64
+
+  // Minimum capacity for the _ag_finalize out_value buffer (one u64).
+  pub let AG_FINALIZE_OUT_MIN   : u64 = 8
+
+  // ==========================================================================
+  // _ag_init() -> ()
+  //
+  //   Bare `ret`. The module owns NO .bss state at R226.M6 -- every
+  //   Aggregate state record is caller-owned on all three operational
+  //   paths. Kept for parallelism with the parser-family init-hook
+  //   convention.
+  //
+  // Pure leaf -- no callee-save push, no stack frame, no nested CALL.
+  // Labels prefixed ag_ini_.
+  // ==========================================================================
+  pub let _ag_init : () -> () !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "libpdx-pds-parser R226.M6 (#2697): _ag_init is the parser-family init-hook convention stub (bare ret). The module owns NO .bss state at R226.M6 -- every Aggregate state record is caller-owned on all three operational paths (precedent: ctx_flow.pdx _cxf_init R225.M5, session_type.pdx _st_init R223.M7, _ha_init R223.M6, _ws_init R223.M5). Pure leaf; zero callee-save pushes; no stack frame; no nested CALL. Only `ret`. No cmp; no load; no store. Entry rsp%16==8 (standard SysV). No test; no and-imm64; no imul-r-imm; no multiline let. Labels prefixed ag_ini_.",
+      block: {
+        ret;
+      }
+    }
+
+  // ==========================================================================
+  // _ag_new(op, out, out_cap) -> status
+  //
+  //   rdi = op           -- low 8 bits honoured; <= AG_OP_MAX_VALUE (= 4).
+  //   rsi = out          -- write-ptr to 32-byte region.
+  //   rdx = out_cap      -- bytes available at out; must be >= 32.
+  //   rax = AG_OK | AG_ERR_*
+  //
+  // Flow:
+  //   1. Validate out != 0 (AG_ERR_BAD_PTR).
+  //   2. Validate out_cap >= 32 (AG_ERR_OUT_TOO_SMALL).
+  //   3. Validate op <= 4 (AG_ERR_BAD_OP).
+  //   4. Zero-fill 32 B at out (four u64 stores at +0, +8, +16, +24).
+  //   5. Stamp u32 magic 'AGGR' (0x52474741 LE) at [+0] via mov_d.
+  //   6. Stamp u8 op at [+4] via mov_b.
+  //   7. Flags u8 at [+5], reserved u16 at [+6] stay zero from the
+  //      zero-fill.
+  //   8. Op-dependent accumulator seed at [+8]:
+  //        COUNT (0) / SUM (1) / AVG (4): stays zero from zero-fill.
+  //        MIN   (2): accumulator := 0x7FFFFFFFFFFFFFFF (i64 MAX).
+  //        MAX   (3): accumulator := 0x8000000000000000 (i64 MIN).
+  //   9. Count u64 at [+16], reserved u64 at [+24] stay zero.
+  //  10. Return AG_OK.
+  //
+  // Pure leaf -- no callee-save push, no stack frame, no nested CALL.
+  // Labels prefixed ag_new_.
+  // ==========================================================================
+  pub let _ag_new : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (op: u64) (out: u64) (out_cap: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "libpdx-pds-parser R226.M6 (#2697): _ag_new stamps a fresh 32 B Aggregate state record at `out`. Pure leaf; zero callee-save pushes; no stack frame; no nested CALL (so r8..r11 and rax..rdx all used freely as scratch). Flow: (1) validate rsi != 0 (BAD_PTR 0x6B00); (2) rdx >= 32 (OUT_TOO_SMALL 0x6B02); (3) rdi <= 4 (BAD_OP 0x6B01); (4) zero-fill 32 B via four u64 stores at [rsi+0..24]; (5) stamp magic 'AGGR' (0x52474741) u32 at [rsi+0] via mov_d; (6) stamp op u8 at [rsi+4] via mov_b (low byte of rdi); (7) flags u8 at [rsi+5] + reserved u16 at [rsi+6] stay zero from the zero-fill; (8) op-dependent accumulator seed at [rsi+8]: COUNT (0) / SUM (1) / AVG (4) stay zero; MIN (2) seed = 0x7FFFFFFFFFFFFFFF (i64 MAX via REX.W+MOV imm64); MAX (3) seed = 0x8000000000000000 (i64 MIN via REX.W+MOV imm64); (9) count + reserved stay zero; (10) return AG_OK (xor rax, rax). All cmp immediates (0, 2, 3, 4, 32, status 0x6B00..0x6B02) fit imm32 with bit 31 clear. The two 64-bit seeds load via REX.W+MOV imm64 (shape identical to _de_fnv1a64's basis + prime loads). No test; no and-imm64; no 2-op imul-r-imm; no multiline let; no three-term addressing. Labels prefixed ag_new_.",
+      block: {
+        // (1) Validate out != 0.
+        cmp rsi, 0;
+        je  ag_new_bad_ptr;
+
+        // (2) Validate out_cap >= 32.
+        cmp rdx, 32;
+        jb  ag_new_out_too_small;
+
+        // (3) Validate op <= 4.
+        cmp rdi, 4;
+        ja  ag_new_bad_op;
+
+        // (4) Zero-fill 32 B at [rsi+0..24].
+        xor rax, rax;
+        mov [rsi +  0], rax;
+        mov [rsi +  8], rax;
+        mov [rsi + 16], rax;
+        mov [rsi + 24], rax;
+
+        // (5) Stamp magic 'AGGR' u32 at [rsi+0].
+        mov rax, 0x52474741;
+        mov_d [rsi + 0], rax;
+
+        // (6) Stamp op u8 at [rsi+4] (low byte of rdi).
+        mov rax, rdi;
+        mov_b [rsi + 4], rax;
+
+        // (7) Flags u8 at [+5], reserved u16 at [+6] remain zero
+        //     from the zero-fill.
+
+        // (8) Op-dependent accumulator seed at [rsi+8].
+        //     COUNT / SUM / AVG -> stays zero from the zero-fill.
+        //     MIN -> 0x7FFFFFFFFFFFFFFF; MAX -> 0x8000000000000000.
+        cmp rdi, 2;                              // AG_OP_MIN
+        je  ag_new_seed_min;
+        cmp rdi, 3;                              // AG_OP_MAX
+        je  ag_new_seed_max;
+        jmp ag_new_done;
+
+      ag_new_seed_min:
+        mov rax, 0x7FFFFFFFFFFFFFFF;
+        mov [rsi + 8], rax;
+        jmp ag_new_done;
+
+      ag_new_seed_max:
+        mov rax, 0x8000000000000000;
+        mov [rsi + 8], rax;
+        jmp ag_new_done;
+
+      ag_new_done:
+        // (10) Return AG_OK.
+        xor rax, rax;
+        ret;
+
+      ag_new_bad_ptr:
+        mov rax, 0x6B00;
+        ret;
+
+      ag_new_out_too_small:
+        mov rax, 0x6B02;
+        ret;
+
+      ag_new_bad_op:
+        mov rax, 0x6B01;
+        ret;
+      }
+    }
+
+  // ==========================================================================
+  // _ag_update(record, value) -> status
+  //
+  //   rdi = record       -- read-write ptr to 32-byte Aggregate state.
+  //   rsi = value        -- u64 value to fold in.
+  //   rax = AG_OK | AG_ERR_*
+  //
+  // Flow:
+  //   1. Validate record != 0 (AG_ERR_BAD_PTR).
+  //   2. Validate magic 'AGGR' at [+0] (AG_ERR_BAD_RECORD).
+  //   3. Load op u8 at [+4]; validate op <= 4 (AG_ERR_BAD_OP;
+  //      defence-in-depth -- a corrupted record could stamp an
+  //      illegal op).
+  //   4. Dispatch on op:
+  //        COUNT (0): accumulator += 1.
+  //        SUM   (1): accumulator += value.
+  //        MIN   (2): if !PRIMED or value < accumulator (signed):
+  //                     accumulator := value.
+  //        MAX   (3): if !PRIMED or value > accumulator (signed):
+  //                     accumulator := value.
+  //        AVG   (4): accumulator += value; count += 1.
+  //   5. Set PRIMED flag at [+5] bit 0.
+  //   6. Return AG_OK.
+  //
+  // Pure leaf -- no callee-save push, no stack frame, no nested CALL.
+  // Labels prefixed ag_upd_.
+  // ==========================================================================
+  pub let _ag_update : (u64, u64) -> u64 !{mem} @{} =
+    fn (record: u64) (value: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "libpdx-pds-parser R226.M6 (#2697): _ag_update folds one u64 value into the Aggregate state at `record`. Pure leaf; zero callee-save pushes; no stack frame; no nested CALL. Flow: (1) validate rdi != 0 (BAD_PTR 0x6B00); (2) load u32 magic at [rdi+0]; cmp against 0x52474741 'AGGR'; jne BAD_RECORD (0x6B03); (3) load u8 op at [rdi+4] via `xor rax, rax; mov_b rax, [rdi+4]`; cmp op > 4 ja BAD_OP (0x6B01) defence-in-depth; (4) dispatch via cmp/je chain: COUNT (0) -> accumulator += 1; SUM (1) -> accumulator += rsi; MIN (2) -> if !PRIMED jump straight to set; else cmp value < accumulator (signed jl) jump to set; else fall through; MAX (3) -> if !PRIMED jump to set; else cmp value > accumulator (signed jg); AVG (4) -> accumulator += rsi; count += 1. Signed compares use `jl` / `jg` (not jb / ja) so i64 MIN / MAX semantics are preserved (0x8000000000000000 < 0x7FFFFFFFFFFFFFFF under signed interpretation but > under unsigned). The accumulator READ is a plain `mov rax, [rdi+8]` (u64 load); the WRITE is `mov [rdi+8], rax`. The count field at [rdi+16] follows the same shape. (5) Load u8 flags at [rdi+5] via xor+mov_b; `or rax, 1`; `mov_b [rdi+5], rax` (imm8-safe or). (6) Return AG_OK (xor rax, rax). All cmp immediates (0, 1, 4, 5, status 0x6B00/0x6B01/0x6B03, magic 0x52474741) fit imm32 with bit 31 clear. No test; no and-imm64 (0xFF, 1 fit imm8); no imul-r-imm; no multiline let; no three-term addressing. Labels prefixed ag_upd_.",
+      block: {
+        // (1) Validate record != 0.
+        cmp rdi, 0;
+        je  ag_upd_bad_ptr;
+
+        // (2) Validate magic 'AGGR' at [+0] (u32 compare).
+        xor rax, rax;
+        mov_d rax, [rdi + 0];
+        mov rcx, 0x52474741;
+        cmp rax, rcx;
+        jne ag_upd_bad_record;
+
+        // (3) Load op u8 at [+4].
+        xor rax, rax;
+        mov_b rax, [rdi + 4];
+        cmp rax, 4;
+        ja  ag_upd_bad_op;
+
+        // (4) Dispatch on op.
+        cmp rax, 0;                              // AG_OP_COUNT
+        je  ag_upd_count;
+        cmp rax, 1;                              // AG_OP_SUM
+        je  ag_upd_sum;
+        cmp rax, 2;                              // AG_OP_MIN
+        je  ag_upd_min;
+        cmp rax, 3;                              // AG_OP_MAX
+        je  ag_upd_max;
+        jmp ag_upd_avg;                          // AG_OP_AVG (= 4)
+
+      ag_upd_count:
+        mov rax, [rdi + 8];
+        add rax, 1;
+        mov [rdi + 8], rax;
+        jmp ag_upd_set_primed;
+
+      ag_upd_sum:
+        mov rax, [rdi + 8];
+        add rax, rsi;
+        mov [rdi + 8], rax;
+        jmp ag_upd_set_primed;
+
+      ag_upd_min:
+        // Load PRIMED flag.
+        xor rax, rax;
+        mov_b rax, [rdi + 5];
+        and rax, 1;                              // AG_FLAG_PRIMED
+        cmp rax, 0;
+        je  ag_upd_min_write;                    // not primed -> write
+        // Signed compare: value < accumulator -> write.
+        mov rax, [rdi + 8];
+        cmp rsi, rax;
+        jl  ag_upd_min_write;
+        jmp ag_upd_set_primed;
+
+      ag_upd_min_write:
+        mov [rdi + 8], rsi;
+        jmp ag_upd_set_primed;
+
+      ag_upd_max:
+        // Load PRIMED flag.
+        xor rax, rax;
+        mov_b rax, [rdi + 5];
+        and rax, 1;
+        cmp rax, 0;
+        je  ag_upd_max_write;                    // not primed -> write
+        // Signed compare: value > accumulator -> write.
+        mov rax, [rdi + 8];
+        cmp rsi, rax;
+        jg  ag_upd_max_write;
+        jmp ag_upd_set_primed;
+
+      ag_upd_max_write:
+        mov [rdi + 8], rsi;
+        jmp ag_upd_set_primed;
+
+      ag_upd_avg:
+        // accumulator += value; count += 1.
+        mov rax, [rdi + 8];
+        add rax, rsi;
+        mov [rdi + 8], rax;
+        mov rax, [rdi + 16];
+        add rax, 1;
+        mov [rdi + 16], rax;
+        jmp ag_upd_set_primed;
+
+      ag_upd_set_primed:
+        // (5) Set PRIMED flag at [rdi+5] bit 0.
+        xor rax, rax;
+        mov_b rax, [rdi + 5];
+        or  rax, 1;
+        mov_b [rdi + 5], rax;
+
+        // (6) Return AG_OK.
+        xor rax, rax;
+        ret;
+
+      ag_upd_bad_ptr:
+        mov rax, 0x6B00;
+        ret;
+
+      ag_upd_bad_record:
+        mov rax, 0x6B03;
+        ret;
+
+      ag_upd_bad_op:
+        mov rax, 0x6B01;
+        ret;
+      }
+    }
+
+  // ==========================================================================
+  // _ag_finalize(record, out_value, out_cap) -> status
+  //
+  //   rdi = record       -- read ptr to 32-byte Aggregate state.
+  //   rsi = out_value    -- write-ptr u64.
+  //   rdx = out_cap      -- bytes available at out_value; >= 8.
+  //   rax = AG_OK | AG_ERR_*
+  //
+  // Flow:
+  //   1. Validate record != 0 AND out_value != 0 (AG_ERR_BAD_PTR).
+  //   2. Validate out_cap >= 8 (AG_ERR_OUT_TOO_SMALL).
+  //   3. Validate magic 'AGGR' at [+0] (AG_ERR_BAD_RECORD).
+  //   4. Load op u8 at [+4]; validate op <= 4 (AG_ERR_BAD_OP).
+  //   5. Dispatch on op:
+  //        COUNT / SUM: *out_value = accumulator; return AG_OK.
+  //        MIN / MAX  : if !PRIMED -> AG_ERR_NOT_PRIMED;
+  //                     else *out_value = accumulator; return AG_OK.
+  //        AVG        : if !PRIMED -> AG_ERR_NOT_PRIMED;
+  //                     else *out_value = accumulator / count
+  //                     (unsigned u64 divide via one-op `div rcx`;
+  //                     count > 0 guaranteed by PRIMED check);
+  //                     return AG_OK.
+  //
+  // Pure leaf -- no callee-save push, no stack frame, no nested CALL.
+  // Labels prefixed ag_fin_.
+  // ==========================================================================
+  pub let _ag_finalize : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (record: u64) (out_value: u64) (out_cap: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "libpdx-pds-parser R226.M6 (#2697): _ag_finalize extracts the aggregate final value into *out_value. Pure leaf; zero callee-save pushes; no stack frame; no nested CALL. Flow: (1) validate rdi != 0 AND rsi != 0 (BAD_PTR 0x6B00); (2) rdx >= 8 (OUT_TOO_SMALL 0x6B02); (3) load u32 magic at [rdi+0] via `xor r9,r9; mov_d r9, [rdi+0]`; cmp against 0x52474741 'AGGR' (staged in rcx); jne BAD_RECORD (0x6B03); (4) load u8 op at [rdi+4] via xor+mov_b; cmp > 4 ja BAD_OP (0x6B01); (5) dispatch on op: COUNT (0) / SUM (1) -> read accumulator u64 at [rdi+8]; store at [rsi]; return OK. MIN (2) / MAX (3) -> load u8 flags at [rdi+5] via xor+mov_b; and 1; cmp 0 je NOT_PRIMED (0x6B04); else read accumulator; store at [rsi]; return OK. AVG (4) -> load flags; and 1; cmp 0 je NOT_PRIMED; else load accumulator in rax; load count in rcx; xor rdx, rdx (clear high half for unsigned divide); `div rcx` (rax = quotient, rdx = remainder); store rax at [rsi]; return OK. The one-op `div rcx` form is distinct from the pitfall-listed 2-op `imul r, imm` -- it is the same shape every parser-tier decimal emitter uses (precedent: _h_format_u64 at history.pdx, _mount_mr_pd_* at mount_op.pdx, _mkfs_fr_wud_ at mkfs). All cmp immediates (0, 1, 2, 3, 4, 8, status 0x6B00/0x6B01/0x6B02/0x6B03/0x6B04, magic 0x52474741) fit imm32 with bit 31 clear. No test; no and-imm64 (1 fits imm8); no imul-r-imm; no multiline let; no three-term addressing. Labels prefixed ag_fin_.",
+      block: {
+        // (1) Validate record != 0 AND out_value != 0.
+        cmp rdi, 0;
+        je  ag_fin_bad_ptr;
+        cmp rsi, 0;
+        je  ag_fin_bad_ptr;
+
+        // (2) Validate out_cap >= 8.
+        cmp rdx, 8;
+        jb  ag_fin_out_too_small;
+
+        // (3) Validate magic 'AGGR' at [+0] (u32 compare).
+        xor r9, r9;
+        mov_d r9, [rdi + 0];
+        mov rcx, 0x52474741;
+        cmp r9, rcx;
+        jne ag_fin_bad_record;
+
+        // (4) Load op u8 at [+4].
+        xor rax, rax;
+        mov_b rax, [rdi + 4];
+        cmp rax, 4;
+        ja  ag_fin_bad_op;
+
+        // (5) Dispatch on op.
+        cmp rax, 0;                              // AG_OP_COUNT
+        je  ag_fin_passthrough;
+        cmp rax, 1;                              // AG_OP_SUM
+        je  ag_fin_passthrough;
+        cmp rax, 2;                              // AG_OP_MIN
+        je  ag_fin_primed_passthrough;
+        cmp rax, 3;                              // AG_OP_MAX
+        je  ag_fin_primed_passthrough;
+        jmp ag_fin_avg;                          // AG_OP_AVG (= 4)
+
+      ag_fin_passthrough:
+        // COUNT / SUM: *out_value = accumulator.
+        mov rax, [rdi + 8];
+        mov [rsi], rax;
+        xor rax, rax;                            // AG_OK
+        ret;
+
+      ag_fin_primed_passthrough:
+        // MIN / MAX: require PRIMED; else NOT_PRIMED.
+        xor rax, rax;
+        mov_b rax, [rdi + 5];
+        and rax, 1;
+        cmp rax, 0;
+        je  ag_fin_not_primed;
+        mov rax, [rdi + 8];
+        mov [rsi], rax;
+        xor rax, rax;                            // AG_OK
+        ret;
+
+      ag_fin_avg:
+        // AVG: require PRIMED; else NOT_PRIMED. Result = sum / count.
+        xor rax, rax;
+        mov_b rax, [rdi + 5];
+        and rax, 1;
+        cmp rax, 0;
+        je  ag_fin_not_primed;
+        mov rax, [rdi + 8];                      // sum
+        mov rcx, [rdi + 16];                     // count (> 0 by PRIMED)
+        xor rdx, rdx;                            // clear high half
+        div rcx;                                 // rax = sum / count
+        mov [rsi], rax;
+        xor rax, rax;                            // AG_OK
+        ret;
+
+      ag_fin_bad_ptr:
+        mov rax, 0x6B00;
+        ret;
+
+      ag_fin_bad_op:
+        mov rax, 0x6B01;
+        ret;
+
+      ag_fin_out_too_small:
+        mov rax, 0x6B02;
+        ret;
+
+      ag_fin_bad_record:
+        mov rax, 0x6B03;
+        ret;
+
+      ag_fin_not_primed:
+        mov rax, 0x6B04;
+        ret;
+      }
+    }
+
+}

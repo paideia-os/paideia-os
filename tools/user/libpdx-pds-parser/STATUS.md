@@ -60,7 +60,41 @@ over caller-supplied buffers; 64-byte Fact record magic 'DFCT'
 0x54434644 LE; 32-byte Rule record magic 'DRUL' 0x4C555244 LE;
 error band 0x6700..0x670A; raw-M3 ships the loop shape with a
 stub `_de_fire_rules_round` returning 0 new facts, the real join
-engine lands at R226.M3.1 behind the same symbol) -- landed. R229.M2 (SessionEnv: session-scoped
+engine lands at R226.M3.1 behind the same symbol) -- landed. R226.M4
+(MagicSet: parser-tier magic-set rewriting over the Datalog surface;
+four public entry points `_ms_init` / `_ms_derive_adornment` /
+`_ms_rewrite_rule` / `_ms_rewrite_program` over caller-supplied 32-
+byte MagicRule records; zero `.bss`; 32-byte MagicRule record magic
+`'MREW'` 0x5745524D LE with adorned_name_inline carrying `name^bfb`
+layout; error band 0x6900..0x6907; raw-M4 ships the adornment
+derivation + scaffold rewrite with n_supplementaries = 0, the real
+magic + supplementary generation lands at R226.M4.1 behind the same
+symbol and the Beeri-Ramakrishnan Algorithm 3 propagation at
+R226.M4.2) -- landed. R226.M5
+(Strata: parser-tier stratification over the predicate dependency
+graph; four public entry points `_s_init` / `_s_compute_strata` /
+`_s_check_stratifiable` / `_s_predicate_stratum` over caller-supplied
+16-byte PredicateDep edge lists and 32-byte StratumInfo output
+records; longest-weighted-path (Bellman-Ford shape) relaxation
+detects "any cycle contains a negative edge" by capping iterations at
+`n_predicates` and checking the one-past-acyclic-bound pass for
+continued relaxation; singleton `.bss` workspace 528 B
+(`_s_dense_pred` 256 B + `_s_dense_stratum` 256 B + 2 u64 scalars);
+magic `'STRM'` 0x4D525453 LE; `STR_MAX_PREDICATES` = 128; error band
+0x6A00..0x6A06 with the seven S_* codes (S_ERR_NON_STRATIFIABLE
+0x6A00, S_ERR_BAD_PTR 0x6A01, S_ERR_OUT_TOO_SMALL 0x6A02,
+S_ERR_BAD_RECORD 0x6A03, S_ERR_TOO_MANY_PREDICATES 0x6A04,
+S_ERR_BAD_DEP 0x6A05, S_ERR_NO_PREDICATES 0x6A06); the raw-M5 ABI
+is stable across the M5.1+ open-tail row-polymorphic negation and
+M5.3+ site-span back-reference extensions) -- landed. R226.M6
+(Aggregates: parser-tier aggregation library -- side-car accumulator
+surface that folds a stream of satisfying assignments into a single
+value over caller-owned 32-byte state records; five standard
+aggregates COUNT / SUM / MIN / MAX / AVG; four public entry points
+`_ag_init` / `_ag_new` / `_ag_update` / `_ag_finalize` over caller-
+supplied buffers; 32-byte state record magic `'AGGR'` 0x52474741 LE;
+zero `.bss`; error band 0x6B00..0x6B04; closes DLG-O1 on the R226
+umbrella) -- landed. R229.M2 (SessionEnv: session-scoped
 bindings) -- landed. R229.M3 (TypeEnv: type-environment threading
 = scheme store + specialisation cache) -- landed. R229.M4
 (JobControl: per-shell-session 32-slot Job table backing
@@ -1728,6 +1762,148 @@ Blocked by: R220.M9.
       the M3.1 join engine. The acceptance anchor on the ticket
       lands with M3.3.
 
+### M4 -- Magic-set rewriting (paideia-os#2695, landed)
+
+- [x] **R226.M4-001** -- `src/magic_set.pdx` module `MagicSet`
+      landed: `_ms_init` pure-leaf bare-ret hook (zero `.bss` at
+      raw M4 kept for parallelism with the parser-family init-hook
+      convention); `_ms_derive_adornment` pure-leaf PRTY-record +
+      bound-arg-mask -> MagicRule emitter (the LOAD-BEARING landing
+      of M4 -- emits a correctly-formed MagicRule whose
+      `adorned_name_inline` carries the `name^bfb` adornment string
+      over the resolved R226.M2 PredicateRecord's name; variable
+      shift via `shr r10, cl` for adornment range check + per-bit
+      emission); `_ms_rewrite_rule` pure-leaf scaffold emitter (32-
+      byte MagicRule record anchored to the caller's rule_body_ref
+      with the given adornment, `n_supplementaries = 0`,
+      `adorned_name_inline` zero-filled; the magic-predicate +
+      supplementary-predicate generation lands at R226.M4.1 behind
+      the same symbol); `_ms_rewrite_program` 6-push + sub rsp,8
+      pad driver (iterates rules_ref as a packed u64[n_rules] of
+      rule_body_refs, reads the query's adornment mask from
+      query[+4..+6], CALLs `_ms_rewrite_rule` once per input rule
+      to emit one MagicRule at out + (i << 5); the Beeri-
+      Ramakrishnan Algorithm 3 adornment propagation lands at
+      R226.M4.2 behind the same symbol). 32-byte MagicRule record
+      (magic `'MREW'` 0x5745524D LE, adornment_mask u16,
+      n_supplementaries u16, rule_body_ref u64, adorned_name_inline
+      u8[16]); zero `.bss`; MS_* status taxonomy in
+      `0x6900..0x6907` with slot `0x6905` reserved for M4.1 name-
+      truncation / supplementary-overflow.
+- [x] **R226.M4-002** -- design doc landed:
+      `design/shell/magic-set-rewriting.md`.
+- [ ] **R226.M4-003** -- real magic-predicate + supplementary-
+      predicate generation: deferred to R226.M4.1 -- raw M4 lands
+      the record format + stub `_ms_rewrite_rule` with
+      `n_supplementaries = 0`; M4.1 replaces the body with the
+      full Beeri-Ramakrishnan step 2 + step 3 transformation,
+      introducing nested CALLs into R226.M1 `_dl_scan_body` + R226.
+      M2 `_pt_lookup`. The public ABI
+      (`_ms_rewrite_rule` signature) is stable across that change.
+- [ ] **R226.M4-004** -- Beeri-Ramakrishnan Algorithm 3 adornment
+      propagation: deferred to R226.M4.2 -- raw M4 threads the
+      query's adornment uniformly through every input rule; M4.2
+      replaces the loop body with the real propagation (seed from
+      query, derive body-atom adornments, recurse to fixpoint).
+      The public ABI (`_ms_rewrite_program` signature) is stable
+      across that change.
+- [ ] **R226.M4-005** -- 20-test corpus
+      (`tests/proptest_magic_set.pdx`): deferred to R226.M4.3; the
+      design doc §10 enumerates the five standard magic-set
+      benchmarks (reachability, same-generation, ancestor,
+      transitive closure, CFL-reachability) with four fixtures
+      each. The acceptance anchor on the ticket (10x..100x
+      speedup vs. naive fixpoint on goal-directed queries) is
+      validated by this corpus against the R226.M3.1 join engine.
+
+### M5 -- Stratified negation (paideia-os#2696, landed)
+
+- [x] **R226.M5-001** -- `src/strata.pdx` module `Strata` landed:
+      four public entry points (`_s_init` pure-leaf idempotent
+      workspace zero-fill via two u64-stride loops; `_s_compute_strata`
+      6-push + sub rsp, 24 driver that interns unique predicates into
+      a 128-slot dense table during a pass-1 scan then relaxes
+      `sigma[head] := max(sigma[head], sigma[body] + negated)` via a
+      Bellman-Ford-shape inner loop until converged or until iteration
+      `n_predicates + 1` registers a changed pass; `_s_check_stratifiable`
+      pure-leaf magic-u32 validator; `_s_predicate_stratum` pure-leaf
+      linear-scan accessor returning the per-pred stratum u16 or
+      0xFFFF sentinel). Two helper pure leaves `_s_dense_lookup` and
+      `_s_dense_insert` provide the dense-slot machinery with inlined
+      lookup/append so the driver's nested-CALL rsp bookkeeping stays
+      minimal. Singleton `.bss` 528 B (`_s_dense_pred` 256 B +
+      `_s_dense_stratum` 256 B + `_s_pred_count` + `_s_init_state`).
+      16-byte PredicateDep input record (head_pred u16, body_pred u16,
+      negated u8, reserved u8[11]). 32-byte StratumInfo output record
+      (magic `'STRM'` 0x4D525453 LE u32, n_strata u16, flags u16,
+      stratum_assignment_ref u64 pointing at `out + 32`, n_predicates
+      u16 at `[+16]`, reserved u8[14]). 4-byte assignment entry
+      (predicate_idx u16, stratum u16). `STR_MAX_PREDICATES` = 128.
+      S_* status taxonomy in `0x6A00..0x6A06` (seven slots used).
+- [x] **R226.M5-002** -- design doc landed:
+      `design/shell/stratified-negation.md`.
+- [ ] **R226.M5-003** -- 15-test corpus (acceptance anchor on the
+      ticket) deferred to R226.M5.2: nine stratifiable programs
+      (empty graph, single-edge positive, linear chain, positive
+      cycle, single negative edge, reachable/unreachable, three-
+      stratum chain, multiple predicates per stratum, diamond) and
+      six non-stratifiable programs (two-cycle through negation,
+      three-cycle through negation, positive cycle + negative
+      shortcut, self-negation, mixed pos/neg in one SCC, long cycle
+      with one negative edge). The design doc §10 enumerates the
+      full matrix with expected `(n_strata, status)` values.
+- [ ] **R226.M5-004** -- open-tail row-polymorphic negation:
+      deferred to R226.M5.1 -- after the HM bridge R225.M5.2 lands,
+      lift "predicate" to "predicate × row-signature" so
+      `not p[field=X](...)` with a projected row variable gets its
+      own stratum requirement. Generalises the input `PredicateDep`
+      to a 32 B `TypedPredicateDep` behind a `flags` bit; the raw-M5
+      16 B form stays supported.
+- [ ] **R226.M5-005** -- site-span back-reference: deferred to
+      R226.M5.3 -- populate the reserved `[+5..+16]` bytes of
+      `PredicateDep` with the body-atom's byte-span into the caller's
+      source buffer so the E07NN-family diagnostic reporter
+      (R225.M7 DiagReport) can underline the offending `not …` atom
+      rather than just the rule-head name.
+
+### M6 -- Aggregation library (paideia-os#2697, landed)
+
+- [x] **R226.M6-001** -- `src/aggregates.pdx` module `Aggregates`
+      landed: `_ag_init` pure-leaf bare-ret hook; `_ag_new` pure-
+      leaf 32-byte state-record emitter (op-dependent accumulator
+      seed: 0x7FFFFFFFFFFFFFFF for MIN, 0x8000000000000000 for
+      MAX, 0 for COUNT / SUM / AVG); `_ag_update` pure-leaf per-op
+      fold (COUNT: `+= 1`; SUM: `+= value`; MIN / MAX: signed
+      `jl` / `jg` compare against the current accumulator with a
+      PRIMED-flag override for the first value; AVG: `+= value`
+      and `count += 1`; all four paths set the PRIMED flag at
+      `[+5]` bit 0); `_ag_finalize` pure-leaf extractor (COUNT /
+      SUM: `*out_value = accumulator`; MIN / MAX / AVG: require
+      PRIMED else `AG_ERR_NOT_PRIMED`; AVG result =
+      `accumulator / count` via the one-op `div rcx` form).
+      32-byte Aggregate state record (magic `'AGGR'` 0x52474741 LE,
+      op `u8`, flags `u8`, reserved `u16`, accumulator `u64`,
+      count `u64`, reserved `u64`); zero `.bss`; AG_* status
+      taxonomy in `0x6B00..0x6B04` (five slots used). Closes
+      DLG-O1 on the R226 datalog umbrella.
+- [x] **R226.M6-002** -- design doc landed:
+      `design/shell/aggregation-library.md`.
+- [ ] **R226.M6-003** -- typed per-value update: deferred to
+      R226.M6.1 -- adds `_ag_update_typed(record, value,
+      type_code)` which refuses MIN over a non-numeric type code
+      and refuses SUM / AVG over a string ref. Introduces an
+      intra-library CALL into R226.M2 `_pt_check_call`. The raw-M6
+      ABI stays stable.
+- [ ] **R226.M6-004** -- 20-test aggregate corpus (DLG-O1
+      acceptance): deferred to R226.M6.2. 4 streams x 5 ops
+      (empty / singleton / ascending-u64 / mixed-i64); the design
+      doc §11 enumerates the full matrix with expected values.
+- [ ] **R226.M6-005** -- overflow detection on SUM / AVG:
+      deferred to R226.M6.3 -- a new `AG_FLAG_OVERFLOW` bit at
+      `[+5]` bit 1 is set iff `accumulator + value` carries out,
+      and `_ag_finalize` returns a new `AG_ERR_OVERFLOW`
+      diagnostic (slot `0x6B05`).
+
 ## R229 REPL evaluator checklist
 
 ### M1 -- REPL state machine (paideia-os#2719, kernel-side; no lib surface)
@@ -2753,6 +2929,12 @@ finalised; the line-editor primitive is the standing M6 commitment).
 | load_fingerprint-M8.1+ | 0x6807..0x68FF | R227.M8.1+ | reserved |
 | ctx_flow         | 0x6600..0x660A   | R225.M5   | landed |
 | ctx_flow-M5.1+   | 0x660B..0x66FF   | R225.M5.1+ | reserved |
+| aggregates       | 0x6B00..0x6B04   | R226.M6   | landed |
+| aggregates-M6.1+ | 0x6B05..0x6BFF   | R226.M6.1+ | reserved |
+| magic_set        | 0x6900..0x6907   | R226.M4   | landed |
+| magic_set-M4.1+  | 0x6908..0x69FF   | R226.M4.1+ | reserved |
+| strata           | 0x6A00..0x6A06   | R226.M5   | landed |
+| strata-M5.1+     | 0x6A07..0x6AFF   | R226.M5.1+ | reserved |
 
 Codes live in the parser-tier packed-status range (0x2700..0x2EFF
 slice). Disjoint from every user-space `0xFFFFExxx` error band in
