@@ -102,10 +102,12 @@ ap_prot_start:
     or   $0x20, %eax
     mov  %eax, %cr4
 
-    # EFER.LME = 1 via MSR 0xC000_0080.
+    # EFER.LME | EFER.NXE via MSR 0xC000_0080. NXE must match the BSP:
+    # the shared tables map MMIO (e.g. the xAPIC page) NX, and with NXE
+    # clear bit 63 is reserved, so the AP's first LAPIC read faults.
     mov  $0xC0000080, %ecx
     rdmsr
-    or   $0x100, %eax
+    or   $0x900, %eax
     wrmsr
 
     # CR0.PG | PE | WP (WP = bit 16; matches boot_stub.S rationale —
