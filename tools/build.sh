@@ -121,6 +121,7 @@ if [[ -z "${NO_INCREMENTAL:-}" && -f "${STAMP}" && -f "${BUILD_DIR}/kernel.elf" 
         "${REPO_ROOT}/tools/build-uefi-stub.sh" \
         "${REPO_ROOT}/tools/user" \
         "${REPO_ROOT}"/tools/verify-*.sh \
+        "${REPO_ROOT}"/tools/verify-*.py \
         "${REPO_ROOT}"/tools/lint-*.sh \
         "${REPO_ROOT}"/tools/*.S \
         "${REPO_ROOT}"/tools/*.ld \
@@ -219,6 +220,7 @@ __PRE_GATE_LABEL[file-id-hardcodes]="file-id literal drift in kernel source tree
 __PRE_GATE_LABEL[no-raw-mmio]="raw firmware-fixed MMIO literal reintroduced"
 __PRE_GATE_LABEL[no-frame-forbidden]="@no_frame reintroduced under src/kernel/** (#1606 gate)"
 __PRE_GATE_LABEL[user-satellites]="satellite module under tools/user/ does not assemble"
+__PRE_GATE_LABEL[call-clobber]="caller-saved register read after a clobbering call"
 
 declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/lint-no-kernel-aml.sh"      & __PRE_GATE_PID[no-aml-lint]=$!
@@ -232,6 +234,7 @@ declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/verify-no-raw-mmio.sh"      & __PRE_GATE_PID[no-raw-mmio]=$!
 "${REPO_ROOT}/tools/verify-no-frame-forbidden.sh" & __PRE_GATE_PID[no-frame-forbidden]=$!
 "${REPO_ROOT}/tools/verify-user-satellites.sh" & __PRE_GATE_PID[user-satellites]=$!
+"${REPO_ROOT}/tools/verify-call-clobber.sh"    & __PRE_GATE_PID[call-clobber]=$!
 
 echo "[pre-compile lints] ${#__PRE_GATE_PID[@]} source-only gates in parallel"
 
