@@ -253,8 +253,8 @@ case "${EXPECTED}" in
     boot_default)
         # One boot, checked against every single-boot default fingerprint file.
         FINGERPRINT_MODE=1
-        FINGERPRINT_FILE="${REPO_ROOT}/tests/r9/expected-r8-only.txt ${REPO_ROOT}/tests/r10/expected-boot-r10.txt ${REPO_ROOT}/tests/r11/expected-boot-r11.txt ${REPO_ROOT}/tests/r12/expected-boot-r12.txt ${REPO_ROOT}/tests/r12/expected-boot-r12-denial.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-hivma.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-kpti.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-ipi.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-loader.txt"
-        TIMEOUT=10
+        FINGERPRINT_FILE="${REPO_ROOT}/tests/r9/expected-r8-only.txt ${REPO_ROOT}/tests/r10/expected-boot-r10.txt ${REPO_ROOT}/tests/r11/expected-boot-r11.txt ${REPO_ROOT}/tests/r12/expected-boot-r12.txt ${REPO_ROOT}/tests/r12/expected-boot-r12-denial.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-hivma.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-kpti.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-ipi.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-loader.txt ${REPO_ROOT}/tests/r20b/expected-echo-roundtrip.txt ${REPO_ROOT}/tests/r20b/expected-pci-rpc-roundtrip.txt ${REPO_ROOT}/tests/r20b/expected-rpc-roundtrip.txt ${REPO_ROOT}/tests/r22/expected-pci-tree.txt ${REPO_ROOT}/tests/r31/expected-spawn-pair.txt"
+        TIMEOUT=12
         EXPECTED=""
         ;;
     boot_r8_only)
@@ -816,7 +816,7 @@ case "${EXPECTED}" in
         # NOT wired into pre-push yet (per #764 task discipline).
         # Promotes to gated smoke after 5/5 consecutive passes.
         FINGERPRINT_MODE=1
-        FINGERPRINT_FILE="${REPO_ROOT}/tests/r18/expected-boot-smp.txt"
+        FINGERPRINT_FILE="${REPO_ROOT}/tests/r18/expected-boot-smp.txt ${REPO_ROOT}/tests/r21/expected-ioapic-reroute.txt ${REPO_ROOT}/tests/r21/expected-msix-round-robin.txt"
         TIMEOUT=10
         SMP_MODE=1
         SMP_CPU_COUNT=4
