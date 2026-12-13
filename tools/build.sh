@@ -252,6 +252,7 @@ __PRE_GATE_LABEL[no-frame-forbidden]="@no_frame reintroduced under src/kernel/**
 __PRE_GATE_LABEL[user-satellites]="satellite module under tools/user/ does not assemble"
 __PRE_GATE_LABEL[call-clobber]="caller-saved register read after a clobbering call"
 __PRE_GATE_LABEL[implicit-sync]="implicit-sync display path (P1 invariant)"
+__PRE_GATE_LABEL[aud-kind-max]="AUD_KIND_MAX below the highest KIND_* tag"
 __PRE_GATE_LABEL[build-user]="tools/build-user.sh failed"
 
 declare -A __PRE_GATE_PID
@@ -268,6 +269,7 @@ declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/verify-user-satellites.sh" & __PRE_GATE_PID[user-satellites]=$!
 "${REPO_ROOT}/tools/verify-call-clobber.sh"    & __PRE_GATE_PID[call-clobber]=$!
 "${REPO_ROOT}/tools/verify-implicit-sync-forbidden.sh" & __PRE_GATE_PID[implicit-sync]=$!
+"${REPO_ROOT}/tools/verify-aud-kind-max.sh"    & __PRE_GATE_PID[aud-kind-max]=$!
 # Not a gate, but independent of them: build the userland (build/user) alongside.
 "${REPO_ROOT}/tools/build-user.sh"             & __PRE_GATE_PID[build-user]=$!
 
