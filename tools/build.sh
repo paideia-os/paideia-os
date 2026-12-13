@@ -10011,16 +10011,18 @@ echo "[audit] R_X86_64_32 relocations clean (all targets low-VA)"
 
 # Post-link verify (perf #4): all 3 read only build/kernel.elf. Independent
 # — run in parallel; the whole batch fails if any single gate fails.
-echo "[post-link verify] 3 kernel.elf gates in parallel"
+echo "[post-link verify] 4 gates in parallel"
 declare -A __POST_GATE_LABEL
 __POST_GATE_LABEL[syscall-dispatch]="syscall dispatch verification failed"
 __POST_GATE_LABEL[sched-guards]="sched guards verification failed"
 __POST_GATE_LABEL[tty-read-wrapper]="tty_read wrapper verification failed"
+__POST_GATE_LABEL[weak-conflicts]="weak constant defined with conflicting values"
 
 declare -A __POST_GATE_PID
 "${REPO_ROOT}/tools/verify-syscall-dispatch.sh" "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[syscall-dispatch]=$!
 "${REPO_ROOT}/tools/verify-sched-guards.sh"     "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[sched-guards]=$!
 "${REPO_ROOT}/tools/verify-tty-read-wrapper.sh"                            & __POST_GATE_PID[tty-read-wrapper]=$!
+python3 -I "${REPO_ROOT}/tools/verify-weak-conflicts.py" "${OBJECTS[@]}"     & __POST_GATE_PID[weak-conflicts]=$!
 
 __POST_GATE_FAIL=0
 for gate in "${!__POST_GATE_PID[@]}"; do
