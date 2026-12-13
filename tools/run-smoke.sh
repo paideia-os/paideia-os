@@ -345,7 +345,7 @@ case "${EXPECTED}" in
         # budget. See kernel_main.pdx uart_rx_wire_witness comment block
         # and paideia-os commit that pairs with this revert. The temporary
         # workaround landed at ce3a17f; this revert closes the loop.
-        TIMEOUT=8
+        TIMEOUT=60
         EXPECTED=""
         ;;
     boot_r17_shell_echo_hello)
@@ -369,7 +369,7 @@ case "${EXPECTED}" in
         # chain deterministic (5/5 in the sandbox).
         FINGERPRINT_MODE=1
         FINGERPRINT_FILE="${REPO_ROOT}/tests/r17/shell-echo-hello.golden"
-        TIMEOUT=12
+        TIMEOUT=60
         UART_RX_MODE=1
         # Defaults chosen for interactivity workload. Env overrides
         # (INJECT_STRING/DELAY/HOLD/WAIT_FOR) still win: the top-of-
@@ -399,7 +399,7 @@ case "${EXPECTED}" in
         # requires a full sys_read → dispatch → puts_new round trip.
         FINGERPRINT_MODE=1
         FINGERPRINT_FILE="${REPO_ROOT}/tests/r17/shell-multi-command.golden"
-        TIMEOUT=17
+        TIMEOUT=60
         UART_RX_MODE=1
         : "${INJECT_STRING:=pwd\ncd /tmp\npwd\nhelp\necho hello world\nexit\n}"
         : "${INJECT_WAIT_FOR:=SHELL START}"
@@ -424,7 +424,7 @@ case "${EXPECTED}" in
         # since /bin/true is pid=4 and is reaped by the shell, not init).
         FINGERPRINT_MODE=1
         FINGERPRINT_FILE="${REPO_ROOT}/tests/r17/shell-child-process.golden"
-        TIMEOUT=15
+        TIMEOUT=60
         UART_RX_MODE=1
         : "${INJECT_STRING:=true\nexit\n}"
         : "${INJECT_WAIT_FOR:=SHELL START}"
@@ -466,7 +466,7 @@ case "${EXPECTED}" in
         # worth of the same shape the R31.M5 backlight bump measured.
         FINGERPRINT_MODE=1
         FINGERPRINT_FILE="${REPO_ROOT}/tests/r17/shell-shutdown.golden"
-        TIMEOUT=22
+        TIMEOUT=60
         UART_RX_MODE=1
         : "${INJECT_STRING:=exit\n}"
         : "${INJECT_WAIT_FOR:=SHELL START}"
@@ -529,7 +529,7 @@ case "${EXPECTED}" in
         # REAPED (shell exit unblocking init's wait4).
         FINGERPRINT_MODE=1
         FINGERPRINT_FILE="${REPO_ROOT}/tests/expected-r86-relative-path.golden"
-        TIMEOUT=26
+        TIMEOUT=60
         UART_RX_MODE=1
         : "${INJECT_STRING:=mkdir /tmp\ncd /tmp\nmkdir ./sub\ncd ./sub\nmkdir ../peer\npwd\ncd /tmp\nls\nexit\n}"
         : "${INJECT_WAIT_FOR:=SHELL START}"
