@@ -21,7 +21,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - `bash tools/run-qemu.sh`: interactive boot.
 - `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
   Set `SMOKE_FULL_TIMEOUT=1` to run it to the limit.
-- `bash .githooks/pre-push`: push gate, about 2–3 min. Enable it once with `git config core.hooksPath .githooks`.
+- `bash .githooks/pre-push`: push gate, about 2–3 min. Enable it once with `bash tools/setup-dev.sh`.
 - Capture exit codes with `cmd >log 2>&1; echo $?` or `set -o pipefail`.
   A pipe to `tail` hides the status.
 - A green kernel build covers `src/` only. `tools/user` satellites are compiled by `tools/verify-user-satellites.sh`.

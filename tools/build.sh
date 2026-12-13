@@ -105,6 +105,10 @@ if [[ "${COMPOSITOR_TESTS}" -eq 1 ]]; then
     echo "[ok] ${CT_BUILD_DIR}/compositor-runner.elf"
 fi
 
+if [[ "$(git -C "${REPO_ROOT}" config --get core.hooksPath 2>/dev/null)" != ".githooks" ]]; then
+    echo "[warn] push gate inactive; run tools/setup-dev.sh" >&2
+fi
+
 # ---------------------------------------------------------------------------
 # Whole-build no-op fast-path.
 #
