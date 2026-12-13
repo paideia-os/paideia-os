@@ -132,7 +132,6 @@ if [[ -z "${NO_INCREMENTAL:-}" && -f "${STAMP}" && -f "${BUILD_DIR}/kernel.elf" 
         "${REPO_ROOT}/tools/build-image.sh" \
         "${REPO_ROOT}/tools/build-uefi-image.sh" \
         "${REPO_ROOT}/tools/build-uefi-stub.sh" \
-        "${REPO_ROOT}/tools/user" \
         "${REPO_ROOT}"/tools/verify-*.sh \
         "${REPO_ROOT}"/tools/verify-*.py \
         "${REPO_ROOT}"/tools/lint-*.sh \
@@ -141,8 +140,26 @@ if [[ -z "${NO_INCREMENTAL:-}" && -f "${STAMP}" && -f "${BUILD_DIR}/kernel.elf" 
         "${LINK_SCRIPT}" \
         "${PAIDEIA_AS}" \
         -type f -newer "${STAMP}" -print -quit 2>/dev/null)
-    if [[ -z "${NEWEST_DEP}" ]]; then
+    # Satellites the kernel links (r64v2 block below) need the full build;
+    # any other satellite edit only needs its own compile + host tests.
+    KERNEL_SATS=" libpdx-volume libpdx-audit libpdx-elevate libpdx-argv mkfs.pdxfs mount.pdxfs umount.pdxfs "
+    CHANGED_SATS=$(find "${REPO_ROOT}/tools/user" -type f -newer "${STAMP}" -not -path '*/build-out/*' -print 2>/dev/null \
+        | sed -E "s|^${REPO_ROOT}/tools/user/([^/]+)/.*|\1|" | sort -u)
+    KERNEL_SAT_CHANGED=0
+    for sat in ${CHANGED_SATS}; do
+        [[ "${KERNEL_SATS}" == *" ${sat} "* ]] && KERNEL_SAT_CHANGED=1
+    done
+    if [[ -z "${NEWEST_DEP}" && -z "${CHANGED_SATS}" ]]; then
         echo "[ok] ${BUILD_DIR}/kernel.elf (no-op, stamp fresh)"
+        exit 0
+    fi
+    if [[ -z "${NEWEST_DEP}" && "${KERNEL_SAT_CHANGED}" -eq 0 ]]; then
+        echo "[satellite-only] changed: ${CHANGED_SATS//$'\n'/ }"
+        "${REPO_ROOT}/tools/verify-user-satellites.sh"
+        # shellcheck disable=SC2086
+        "${REPO_ROOT}/tools/host-test.sh" --gated ${CHANGED_SATS}
+        touch "${STAMP}"
+        echo "[ok] ${BUILD_DIR}/kernel.elf (kernel unaffected)"
         exit 0
     fi
 fi

@@ -11,7 +11,20 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PAIDEIA_AS="${PAIDEIA_AS:-$("${REPO_ROOT}/tools/find-paideia-as.sh")}"
 RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
 
-lib="$(cd "${1:?usage: host-test.sh <lib-dir> [test.pdx...]}" && pwd)"; shift
+# Libraries whose L1 suite is green and gated (push gate, build.sh).
+L1_LIBS=(libpdx-unicode-tables)
+# --gated [name...]: run the gated libraries (only those named, if any).
+if [[ "${1:-}" == --gated ]]; then
+    shift; rc=0
+    for l in "${L1_LIBS[@]}"; do
+        if [[ $# -eq 0 || " $* " == *" ${l} "* ]]; then
+            "$0" "${REPO_ROOT}/tools/user/${l}" || rc=1
+        fi
+    done
+    exit "${rc}"
+fi
+
+lib="$(cd "${1:?usage: host-test.sh <lib-dir> [test.pdx...] | --gated [name...]}" && pwd)"; shift
 tests=("$@")
 if [[ ${#tests[@]} -eq 0 ]]; then
     shopt -s nullglob; tests=("${lib}"/tests/*.pdx); shopt -u nullglob
