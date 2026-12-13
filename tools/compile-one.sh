@@ -9,9 +9,10 @@
 # Environment (inherited from parent build.sh):
 #   PAIDEIA_AS       — compiler binary
 #   BUILD_DIR        — build output root
-#   BUILD_SH         — the parent build.sh path (dependency mtime check)
 #   NO_INCREMENTAL   — if non-empty, always compile
 #
+# Rebuild key: source, compiler binary, and this script (which holds the
+# compile flags). Files compile standalone (no imports), so that is complete.
 # Exit non-zero on any failure; parent xargs propagates that.
 
 set -euo pipefail
@@ -27,7 +28,7 @@ mkdir -p "$(dirname "${obj}")"
 if [[ -z "${NO_INCREMENTAL:-}" \
       && -f "${obj}" \
       && ! "${pdx}" -nt "${obj}" \
-      && ! "${BUILD_SH}" -nt "${obj}" \
+      && ! "${BASH_SOURCE[0]}" -nt "${obj}" \
       && ! "${PAIDEIA_AS}" -nt "${obj}" ]]; then
     exit 0
 fi
