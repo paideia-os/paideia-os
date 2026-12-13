@@ -250,6 +250,13 @@ case "${EXPECTED}" in
         TIMEOUT=5
         EXPECTED=""
         ;;
+    boot_default)
+        # One boot, checked against every single-boot default fingerprint file.
+        FINGERPRINT_MODE=1
+        FINGERPRINT_FILE="${REPO_ROOT}/tests/r9/expected-r8-only.txt ${REPO_ROOT}/tests/r10/expected-boot-r10.txt ${REPO_ROOT}/tests/r11/expected-boot-r11.txt ${REPO_ROOT}/tests/r12/expected-boot-r12.txt ${REPO_ROOT}/tests/r12/expected-boot-r12-denial.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-hivma.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-kpti.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-ipi.txt ${REPO_ROOT}/tests/r14b/expected-boot-r14b-loader.txt"
+        TIMEOUT=10
+        EXPECTED=""
+        ;;
     boot_r8_only)
         FINGERPRINT_MODE=1
         FINGERPRINT_FILE="${REPO_ROOT}/tests/r9/expected-r8-only.txt"
@@ -2745,10 +2752,21 @@ esac
 # (CHECK_NO_PANIC, CHECK_RELEASE_BUDGET, WITH_DISK) or SMOKE_FULL_TIMEOUT=1.
 
 # Ordered fingerprint check (#673); $1 non-empty = quiet. Sets FP_LINE_NUM.
+# FINGERPRINT_FILE may list several files; each is checked in order against the log.
 smoke_fingerprint_check() {
-    local quiet="$1"
-    local log_content line remaining prefix line_num=0 search_offset=0
+    local quiet="$1" fp total=0
+    local log_content
     log_content="$(cat "${LOG}" 2>/dev/null || echo "")"
+    for fp in ${FINGERPRINT_FILE}; do
+        smoke_fingerprint_check_one "${quiet}" "${fp}" || return 1
+        total=$((total + FP_LINE_NUM))
+    done
+    FP_LINE_NUM=${total}
+}
+
+smoke_fingerprint_check_one() {
+    local quiet="$1" fp="$2"
+    local line remaining prefix line_num=0 search_offset=0
 
     while IFS= read -r line; do
         ((line_num++))
@@ -2763,7 +2781,7 @@ smoke_fingerprint_check() {
                 # Presence confirmed; do NOT advance search_offset (unordered).
                 continue
             else
-                [[ -n "${quiet}" ]] || echo "smoke: unordered fingerprint line ${line_num} ('${line}') NOT found anywhere in serial log (log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
+                [[ -n "${quiet}" ]] || echo "smoke: unordered fingerprint line ${line_num} ('${line}') NOT found anywhere in serial log (${fp#"${REPO_ROOT}"/}; log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
                 return 1
             fi
         fi
@@ -2774,17 +2792,17 @@ smoke_fingerprint_check() {
             prefix="${remaining%%"${line}"*}"
             search_offset=$((search_offset + ${#prefix} + ${#line}))
         else
-            [[ -n "${quiet}" ]] || echo "smoke: fingerprint line ${line_num} ('${line}') NOT found in serial log after position ${search_offset} (log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
+            [[ -n "${quiet}" ]] || echo "smoke: fingerprint line ${line_num} ('${line}') NOT found in serial log after position ${search_offset} (${fp#"${REPO_ROOT}"/}; log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
             return 1
         fi
-    done < "${FINGERPRINT_FILE}"
+    done < "${fp}"
     FP_LINE_NUM=${line_num}
     return 0
 }
 
 smoke_log_satisfied() {
     if [[ ${FINGERPRINT_MODE} -eq 1 ]]; then
-        [[ -f "${FINGERPRINT_FILE}" ]] && smoke_fingerprint_check quiet
+        smoke_fingerprint_check quiet
     elif [[ -n "${EXPECTED}" ]]; then
         # Complete lines only: a half-written line must not match.
         [[ -s "${LOG}" ]] || return 1
@@ -3053,10 +3071,12 @@ fi
 
 if [[ ${FINGERPRINT_MODE} -eq 1 ]]; then
     # Fingerprint mode: validate serial output against expected lines
-    if [[ ! -f "${FINGERPRINT_FILE}" ]]; then
-        echo "smoke: fingerprint file not found: ${FINGERPRINT_FILE}" >&2
-        exit 1
-    fi
+    for fp in ${FINGERPRINT_FILE}; do
+        if [[ ! -f "${fp}" ]]; then
+            echo "smoke: fingerprint file not found: ${fp}" >&2
+            exit 1
+        fi
+    done
 
     smoke_fingerprint_check "" || exit 1
 
