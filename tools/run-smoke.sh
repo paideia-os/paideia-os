@@ -2733,6 +2733,103 @@ case "${PAIDEIA_VGA:-none}" in
         ;;
 esac
 
+# Q5: stop QEMU once the expected output is in the log. Both checks are
+# monotone in a growing log, so an early pass is a pass at TIMEOUT too.
+# Skipped when the verdict needs the whole log or a full run
+# (CHECK_NO_PANIC, CHECK_RELEASE_BUDGET, WITH_DISK) or SMOKE_FULL_TIMEOUT=1.
+
+# Ordered fingerprint check (#673); $1 non-empty = quiet. Sets FP_LINE_NUM.
+smoke_fingerprint_check() {
+    local quiet="$1"
+    local log_content line remaining prefix line_num=0 search_offset=0
+    log_content="$(cat "${LOG}" 2>/dev/null || echo "")"
+
+    while IFS= read -r line; do
+        ((line_num++))
+        if [[ -z "${line}" ]]; then
+            # Skip empty lines in fingerprint file
+            continue
+        fi
+        # #764: AP HELLO order is nondeterministic; presence-only. The
+        # SMP BRINGUP START/DONE bookends stay ordered.
+        if [[ ${SMP_UNORDERED_HELLO} -eq 1 && "${line}" =~ ^CPU_ID_[0-9a-f][0-9a-f]_HELLO$ ]]; then
+            if [[ "${log_content}" == *"${line}"* ]]; then
+                # Presence confirmed; do NOT advance search_offset (unordered).
+                continue
+            else
+                [[ -n "${quiet}" ]] || echo "smoke: unordered fingerprint line ${line_num} ('${line}') NOT found anywhere in serial log (log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
+                return 1
+            fi
+        fi
+        # #673: search remaining log starting at search_offset (real ordered check)
+        remaining="${log_content:search_offset}"
+        if [[ "${remaining}" == *"${line}"* ]]; then
+            # Line found; advance search_offset past this occurrence
+            prefix="${remaining%%"${line}"*}"
+            search_offset=$((search_offset + ${#prefix} + ${#line}))
+        else
+            [[ -n "${quiet}" ]] || echo "smoke: fingerprint line ${line_num} ('${line}') NOT found in serial log after position ${search_offset} (log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
+            return 1
+        fi
+    done < "${FINGERPRINT_FILE}"
+    FP_LINE_NUM=${line_num}
+    return 0
+}
+
+smoke_log_satisfied() {
+    if [[ ${FINGERPRINT_MODE} -eq 1 ]]; then
+        [[ -f "${FINGERPRINT_FILE}" ]] && smoke_fingerprint_check quiet
+    elif [[ -n "${EXPECTED}" ]]; then
+        # Complete lines only: a half-written line must not match.
+        [[ -s "${LOG}" ]] || return 1
+        if [[ -z "$(tail -c1 "${LOG}")" ]]; then cat "${LOG}"; else head -n -1 "${LOG}"; fi \
+            | grep -q "${EXPECTED}"
+    else
+        return 1
+    fi
+}
+
+SMOKE_EARLY_FLAG="$(mktemp)"; rm -f "${SMOKE_EARLY_FLAG}"
+SMOKE_EARLY_OK=1
+if [[ "${SMOKE_FULL_TIMEOUT:-0}" == "1" || ${CHECK_NO_PANIC} -eq 1 \
+      || ${CHECK_RELEASE_BUDGET} -eq 1 || ${WITH_DISK} -eq 1 \
+      || ( ${FINGERPRINT_MODE} -ne 1 && -z "${EXPECTED}" ) ]]; then
+    SMOKE_EARLY_OK=0
+fi
+
+# `timeout ${TIMEOUT} "$@"`; an early stop returns 124, like a timeout.
+run_qemu_watched() {
+    timeout ${TIMEOUT} "$@" &
+    local qpid=$! wpid="" rc
+    if [[ ${SMOKE_EARLY_OK} -eq 1 ]]; then
+        (
+            last=-1
+            while kill -0 "${qpid}" 2>/dev/null; do
+                size=$(stat -c%s "${LOG}" 2>/dev/null || echo 0)
+                if [[ "${size}" != "${last}" ]]; then
+                    last=${size}
+                    if smoke_log_satisfied; then
+                        : > "${SMOKE_EARLY_FLAG}"
+                        kill -TERM "${qpid}" 2>/dev/null
+                        exit 0
+                    fi
+                fi
+                sleep 0.1
+            done
+        ) &
+        wpid=$!
+    fi
+    wait "${qpid}"; rc=$?
+    if [[ -n "${wpid}" ]]; then
+        kill "${wpid}" 2>/dev/null; wait "${wpid}" 2>/dev/null
+    fi
+    if [[ -f "${SMOKE_EARLY_FLAG}" && ${rc} -eq 143 ]]; then
+        rc=124
+    fi
+    return ${rc}
+}
+SMOKE_T0=${SECONDS}
+
 if [[ ${UART_RX_MODE} -eq 1 ]]; then
     # R16.M4-666 (#666) end-to-end UART RX real-IRQ smoke.
     #
@@ -2822,7 +2919,7 @@ if [[ ${UART_RX_MODE} -eq 1 ]]; then
     # into the UART-RX QEMU launch too (DISK_ARGS is empty when the
     # flag is not set, so the launch shape is byte-for-byte identical
     # for every legacy interactive-shell mode).
-    timeout ${TIMEOUT} qemu-system-x86_64 \
+    run_qemu_watched qemu-system-x86_64 \
         -kernel "${KERNEL}" \
         -device isa-debug-exit,iobase=0xf4,iosize=0x04 \
         -chardev pipe,id=char0,path="${FIFO_BASE}" \
@@ -2904,7 +3001,7 @@ else
     # is not set, so every legacy mode's launch shape is preserved
     # byte-for-byte. Sits alongside (not instead of) NVME_ARGS so
     # boot_r52_pdxfs_mkfs_nvme's env-driven tempfile path is unchanged.
-    timeout ${TIMEOUT} qemu-system-x86_64 \
+    run_qemu_watched qemu-system-x86_64 \
         -kernel "${KERNEL}" \
         -device isa-debug-exit,iobase=0xf4,iosize=0x04 \
         -serial "file:${LOG}" \
@@ -2924,6 +3021,11 @@ else
     fi
 fi
 
+if [[ -f "${SMOKE_EARLY_FLAG}" ]]; then
+    rm -f "${SMOKE_EARLY_FLAG}"
+    echo "smoke: expected output complete; QEMU stopped after ~$((SECONDS - SMOKE_T0)) s of ${TIMEOUT} s (SMOKE_FULL_TIMEOUT=1 runs to the limit)"
+fi
+
 # QEMU exit codes: 124 = timeout (expected for halt+stay-on); 0 = clean; 35 = panic exit
 if [[ ${QEMU_RC} -ne 0 && ${QEMU_RC} -ne 124 && ${QEMU_RC} -ne 35 ]]; then
     echo "smoke: qemu exited with rc=${QEMU_RC}" >&2
@@ -2937,46 +3039,9 @@ if [[ ${FINGERPRINT_MODE} -eq 1 ]]; then
         exit 1
     fi
 
-    # Read fingerprint file and check each line appears in order in the log
-    log_content="$(cat "${LOG}" 2>/dev/null || echo "")"
-    line_num=0
-    search_offset=0
+    smoke_fingerprint_check "" || exit 1
 
-    while IFS= read -r line; do
-        ((line_num++))
-        if [[ -z "${line}" ]]; then
-            # Skip empty lines in fingerprint file
-            continue
-        fi
-        # R18-M1 #764: boot_smp — CPU_ID_XX_HELLO lines are presence-
-        # only (no cross-AP ordering). Intel MP-init lets APs leave
-        # wait-for-SIPI at slightly different times, and COM1 is
-        # unlocked (ap_entry.pdx concurrency note), so on-wire order
-        # of the three AP HELLOs is not deterministic. Bookend lines
-        # (SMP BRINGUP START / DONE) still go through the ordered
-        # check below, anchoring the AP HELLOs between them.
-        if [[ ${SMP_UNORDERED_HELLO} -eq 1 && "${line}" =~ ^CPU_ID_[0-9a-f][0-9a-f]_HELLO$ ]]; then
-            if [[ "${log_content}" == *"${line}"* ]]; then
-                # Presence confirmed; do NOT advance search_offset (unordered).
-                continue
-            else
-                echo "smoke: unordered fingerprint line ${line_num} ('${line}') NOT found anywhere in serial log (log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
-                exit 1
-            fi
-        fi
-        # #673: search remaining log starting at search_offset (real ordered check)
-        remaining="${log_content:search_offset}"
-        if [[ "${remaining}" == *"${line}"* ]]; then
-            # Line found; advance search_offset past this occurrence
-            prefix="${remaining%%"${line}"*}"
-            search_offset=$((search_offset + ${#prefix} + ${#line}))
-        else
-            echo "smoke: fingerprint line ${line_num} ('${line}') NOT found in serial log after position ${search_offset} (log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
-            exit 1
-        fi
-    done < "${FINGERPRINT_FILE}"
-
-    echo "smoke: fingerprint check passed (all ${line_num} lines found in order)"
+    echo "smoke: fingerprint check passed (all ${FP_LINE_NUM} lines found in order)"
 
     # paideia-os #2517 (R119 acceptance smoke): opt-in negative gate.
     # When CHECK_NO_PANIC=1 (currently only boot_r119_shell_fd_hygiene
