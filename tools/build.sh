@@ -234,6 +234,8 @@ __PRE_GATE_LABEL[no-raw-mmio]="raw firmware-fixed MMIO literal reintroduced"
 __PRE_GATE_LABEL[no-frame-forbidden]="@no_frame reintroduced under src/kernel/** (#1606 gate)"
 __PRE_GATE_LABEL[user-satellites]="satellite module under tools/user/ does not assemble"
 __PRE_GATE_LABEL[call-clobber]="caller-saved register read after a clobbering call"
+__PRE_GATE_LABEL[implicit-sync]="implicit-sync display path (P1 invariant)"
+__PRE_GATE_LABEL[build-user]="tools/build-user.sh failed"
 
 declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/lint-no-kernel-aml.sh"      & __PRE_GATE_PID[no-aml-lint]=$!
@@ -248,8 +250,11 @@ declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/verify-no-frame-forbidden.sh" & __PRE_GATE_PID[no-frame-forbidden]=$!
 "${REPO_ROOT}/tools/verify-user-satellites.sh" & __PRE_GATE_PID[user-satellites]=$!
 "${REPO_ROOT}/tools/verify-call-clobber.sh"    & __PRE_GATE_PID[call-clobber]=$!
+"${REPO_ROOT}/tools/verify-implicit-sync-forbidden.sh" & __PRE_GATE_PID[implicit-sync]=$!
+# Not a gate, but independent of them: build the userland (build/user) alongside.
+"${REPO_ROOT}/tools/build-user.sh"             & __PRE_GATE_PID[build-user]=$!
 
-echo "[pre-compile lints] ${#__PRE_GATE_PID[@]} source-only gates in parallel"
+echo "[pre-compile lints] ${#__PRE_GATE_PID[@]} jobs in parallel (source gates + build-user)"
 
 __PRE_GATE_FAIL=0
 for gate in "${!__PRE_GATE_PID[@]}"; do
@@ -261,7 +266,7 @@ done
 if [[ ${__PRE_GATE_FAIL} -ne 0 ]]; then
     exit 1
 fi
-echo "[pre-compile lints] all ${#__PRE_GATE_PID[@]} gates passed"
+echo "[pre-compile lints] all ${#__PRE_GATE_PID[@]} jobs passed"
 
 # R49.M1-002 (#1572): (re)generate the build-mode flag file that the
 # klog + uart emit paths gate on. Default is TEST (0), keeping the 14-
@@ -303,8 +308,6 @@ EOF
 # Rewrite only on change, so the object stays current.
 cmp -s "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}" && rm -f "${BUILD_MODE_FILE}.tmp" || mv "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}"
 
-echo "[build-user] ensuring build/user/shell.bin (R15-M1-007 embed prerequisite)"
-"${REPO_ROOT}/tools/build-user.sh"
 
 # R64v2 (#1976/#1977): sibling-lib + satellite-tool ELF pipeline.
 #
@@ -7182,11 +7185,7 @@ echo "[audit-journal-confine] audit-journal seam counters confined"
 #       dpy_timeline_wait_le in the same file.
 #
 # See tools/verify-implicit-sync-forbidden.sh for the argument.
-echo "[implicit-sync-forbidden] tools/verify-implicit-sync-forbidden.sh"
-"${REPO_ROOT}/tools/verify-implicit-sync-forbidden.sh" || {
-    echo "[FAIL] P1 invariant enforcement failed" >&2
-    exit 1
-}
+# verify-implicit-sync-forbidden.sh runs with the pre-compile gates.
 
 # ---------------------------------------------------------------------------
 # R33.M5-003 (#1159): THE Q15 SAT-ADDER SINGLETON.
@@ -9967,24 +9966,25 @@ nm build/kernel.elf | awk 'NF>=3 {print $3, $1}' > "${NM_MAP}"
 readelf -SW build/kernel.elf \
     | awk '$2 ~ /^[0-9]+\]$/ && $3 != "NULL" {print $3, $5}' > "${SEC_MAP}"
 
+# One readelf pass over all objects, one awk join against the two maps.
 AUDIT_FAIL=0
-for obj in "${OBJECTS[@]}"; do
-    while IFS= read -r target; do
-        [[ -z "${target}" ]] && continue
-        if [[ "${target}" == .* ]]; then
-            vma=$(awk -v s="${target}" '$1==s {print $2; exit}' "${SEC_MAP}")
-        else
-            vma=$(awk -v s="${target}" '$1==s {print $2; exit}' "${NM_MAP}")
-        fi
-        [[ -z "${vma}" ]] && continue
-        if [[ "${vma}" == ffff8* ]]; then
-            echo "[audit] FAIL: ${obj#"${BUILD_DIR}"/}: R_X86_64_32 -> ${target} @ 0x${vma}" >&2
-            AUDIT_FAIL=1
-        fi
-    done < <(readelf -r "${obj}" 2>/dev/null \
-             | awk '$3 == "R_X86_64_32" || $3 == "R_X86_64_32S" {print $5}' \
-             | sort -u)
-done
+if ! printf '%s\0' "${OBJECTS[@]}" | xargs -0 readelf -rW 2>/dev/null \
+    | awk -v sec="${SEC_MAP}" -v nm="${NM_MAP}" -v bd="${BUILD_DIR}/" '
+        BEGIN {
+            while ((getline l < sec) > 0) { split(l, a, " "); if (!(a[1] in S)) S[a[1]] = a[2] }
+            while ((getline l < nm)  > 0) { split(l, a, " "); if (!(a[1] in N)) N[a[1]] = a[2] }
+        }
+        /^File: / { f = $2; if (index(f, bd) == 1) f = substr(f, length(bd) + 1); next }
+        $3 == "R_X86_64_32" || $3 == "R_X86_64_32S" {
+            t = $5; k = f SUBSEP t
+            if (t == "" || (k in seen)) next
+            seen[k] = 1
+            v = (substr(t, 1, 1) == ".") ? S[t] : N[t]
+            if (v ~ /^ffff8/) { printf "[audit] FAIL: %s: R_X86_64_32 -> %s @ 0x%s\n", f, t, v > "/dev/stderr"; bad = 1 }
+        }
+        END { exit bad }'; then
+    AUDIT_FAIL=1
+fi
 
 if [[ ${AUDIT_FAIL} -ne 0 ]]; then
     echo "[audit] R_X86_64_32 high-VA audit failed — see #490 census, #494 policy" >&2
