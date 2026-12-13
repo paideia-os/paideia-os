@@ -44,6 +44,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 More rules:
 
 - `mov_b reg, [mem]` writes only the low byte. Put `xor reg, reg` first when the full register is read.
-- A fingerprint tag `[u8; N]` needs N = string bytes + 1, and the whole declaration on one line.
+- `[u8; N] = "…"`: N is the literal's byte length, `\0` included (T0579 warns when shorter).
+  Keep a fingerprint tag's declaration on one line.
 - rcx, rsi, rdi, r8–r11 die at every `call` (`*_note` helpers write r10). Keep values in rbx/r12–r15,
   the stack, or recompute. `tools/verify-call-clobber.py` gates this; `// clobber-ok: <reason>` silences a reviewed read.
