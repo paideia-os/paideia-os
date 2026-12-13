@@ -2789,6 +2789,19 @@ smoke_log_satisfied() {
     fi
 }
 
+# Guest RAM. The image's .bss must fit in it: past the end of RAM, writes
+# are silently dropped and reads return 0 (32 MiB did this from 37 MiB on).
+SMOKE_MEM_MB="${SMOKE_MEM_MB:-256}"
+img_end=0
+while read -r _ _ _ paddr _ memsz _; do
+    (( paddr + memsz > img_end )) && img_end=$(( paddr + memsz ))
+done < <(readelf -lW "${KERNEL}" | grep -E '^\s*LOAD')
+img_end_mb=$(( (img_end + 1048575) / 1048576 ))
+if (( img_end_mb > SMOKE_MEM_MB - 16 )); then
+    echo "smoke: kernel image ends at ${img_end_mb} MiB; guest RAM is ${SMOKE_MEM_MB} MiB (need 16 MiB headroom). Raise SMOKE_MEM_MB." >&2
+    exit 1
+fi
+
 SMOKE_EARLY_FLAG="$(mktemp)"; rm -f "${SMOKE_EARLY_FLAG}"
 SMOKE_EARLY_OK=1
 if [[ "${SMOKE_FULL_TIMEOUT:-0}" == "1" || ${CHECK_NO_PANIC} -eq 1 \
@@ -2927,7 +2940,7 @@ if [[ ${UART_RX_MODE} -eq 1 ]]; then
         -display none \
         -no-reboot \
         -no-shutdown \
-        -m 32M \
+        -m "${SMOKE_MEM_MB}M" \
         "${DISK_ARGS[@]}" \
         "${VGA_ARGS[@]}" \
         >/dev/null 2>&1
@@ -3008,7 +3021,7 @@ else
         -display none \
         -no-reboot \
         -no-shutdown \
-        -m 32M \
+        -m "${SMOKE_MEM_MB}M" \
         "${CPU_ARGS[@]}" \
         "${SMP_ARGS[@]}" \
         "${NVME_ARGS[@]}" \

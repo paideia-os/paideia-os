@@ -218,7 +218,7 @@ run_one_fixture() {
     # QEMU launch. Flags mirror tools/run-smoke.sh's UART_RX_MODE branch
     # (see run-smoke.sh L2825-2836 — isa-debug-exit for the kernel's
     # clean-exit handshake, chardev pipe for the stdin bridge, -serial
-    # chardev:char0 for the TX drain, -display none for headless, -m 32M
+    # chardev:char0 for the TX drain, -display none for headless, -m 256M
     # matching every other interactive smoke). No -smp (single-CPU is
     # the pdxfs tooling baseline), no -vga (no GUI exercise), no NVMe
     # drive attach (pdxfs tooling is still dry-run-dominated at this
@@ -231,7 +231,7 @@ run_one_fixture() {
         -display none \
         -no-reboot \
         -no-shutdown \
-        -m 32M \
+        -m "${SMOKE_MEM_MB:-256}M" \
         >/dev/null 2>&1
     local qemu_rc=$?
 

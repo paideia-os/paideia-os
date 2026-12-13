@@ -57,7 +57,7 @@ timeout ${QEMU_TIMEOUT} qemu-system-x86_64 \
     -display none \
     -no-reboot \
     -no-shutdown \
-    -m 32M
+    -m 256M
 ```
 
 No `-smp` (single-CPU is the pdxfs tooling baseline — no SMP work
