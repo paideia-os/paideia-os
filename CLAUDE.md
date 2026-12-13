@@ -13,6 +13,8 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - `justification:` strings state intent. Leave out facts a tool checks (no `test`, no and-imm64, rsp alignment).
 - Commit messages: a subject line plus a few bullets. Narrative goes in issue comments.
 - STATUS.md and `caps.decl`: add only what changed, in one line per item.
+- The push gate enforces this on added `src/` and `tests/` lines: a justification is at most 300 chars,
+  and a comment run at most 12 lines (`tools/verify-prose-budget.py`).
 
 ## Build and test
 
