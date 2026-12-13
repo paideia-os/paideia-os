@@ -119,7 +119,7 @@ objects for downstream satellites to link against via
 - [`src/utf8.pdx`](src/utf8.pdx) — module `Utf8`: the four primitives
   with full RFC 3629 citations, encoder-discipline notes, and the
   caller-discrimination idiom.
-- [`src/lib.pdx`](src/lib.pdx) — module `LibpdxUnicodeTables`:
+- [`src/lib.pdx`](src/lib.pdx) — module `Lib`:
   version triple, UCD pin, per-milestone feature-ready flags.
 - [`caps.decl`](caps.decl) — capability floor manifest (empty at M1).
 - [`STATUS.md`](STATUS.md) — per-milestone checklist.

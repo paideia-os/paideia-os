@@ -14,7 +14,7 @@ landing checklist as it closes locally.
 ### M1 -- UTF-8 primitives (paideia-os#2612, landed)
 
 - [x] **M1-001** -- scaffold + module boundary: landed. Four source
-      files (`src/lib.pdx` module `LibpdxUnicodeTables`,
+      files (`src/lib.pdx` module `Lib`,
       `src/utf8.pdx` module `Utf8`), `caps.decl`, `README.md`,
       `tools/build.sh`, `tests/fingerprints/utf8.golden`,
       `CHANGELOG.md`, `LICENSE`.

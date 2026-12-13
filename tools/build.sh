@@ -205,7 +205,6 @@ obj_relocs_against() {
 # - #1605       file-id literal-plus-comment pair matches current ordinals
 # - MMIO step 8 no raw firmware-fixed MMIO PA literals outside manifest
 # - #1606       @no_frame is a no-op on unsafe bodies; forbidden anywhere
-echo "[pre-compile lints] 9 source-only gates in parallel"
 declare -A __PRE_GATE_LABEL
 __PRE_GATE_LABEL[no-aml-lint]="no-AML kernel guardrail tripped (#822)"
 __PRE_GATE_LABEL[fingerprint-coverage]="unwitnessed boot fingerprint (#1578 gate)"
@@ -217,6 +216,7 @@ __PRE_GATE_LABEL[mutation-marker]="active mutation marker in source tree (#1608 
 __PRE_GATE_LABEL[file-id-hardcodes]="file-id literal drift in kernel source tree (#1605 gate)"
 __PRE_GATE_LABEL[no-raw-mmio]="raw firmware-fixed MMIO literal reintroduced"
 __PRE_GATE_LABEL[no-frame-forbidden]="@no_frame reintroduced under src/kernel/** (#1606 gate)"
+__PRE_GATE_LABEL[user-satellites]="satellite module under tools/user/ does not assemble"
 
 declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/lint-no-kernel-aml.sh"      & __PRE_GATE_PID[no-aml-lint]=$!
@@ -229,6 +229,9 @@ declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/verify-file-id-hardcodes.sh" & __PRE_GATE_PID[file-id-hardcodes]=$!
 "${REPO_ROOT}/tools/verify-no-raw-mmio.sh"      & __PRE_GATE_PID[no-raw-mmio]=$!
 "${REPO_ROOT}/tools/verify-no-frame-forbidden.sh" & __PRE_GATE_PID[no-frame-forbidden]=$!
+"${REPO_ROOT}/tools/verify-user-satellites.sh" & __PRE_GATE_PID[user-satellites]=$!
+
+echo "[pre-compile lints] ${#__PRE_GATE_PID[@]} source-only gates in parallel"
 
 __PRE_GATE_FAIL=0
 for gate in "${!__PRE_GATE_PID[@]}"; do
@@ -240,7 +243,7 @@ done
 if [[ ${__PRE_GATE_FAIL} -ne 0 ]]; then
     exit 1
 fi
-echo "[pre-compile lints] all 9 gates passed"
+echo "[pre-compile lints] all ${#__PRE_GATE_PID[@]} gates passed"
 
 # R49.M1-002 (#1572): (re)generate the build-mode flag file that the
 # klog + uart emit paths gate on. Default is TEST (0), keeping the 14-
