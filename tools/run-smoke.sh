@@ -52,7 +52,7 @@
 #     * boot_r17_shell_multi_command: injects 'pwd\ncd /tmp\npwd\nhelp\nexit\n', asserts /tmp + help output + REAPED (R17.M5 #637)
 #     * boot_r17_shell_child_process: injects 'true\nexit\n', asserts TRUE OK from /bin/true + shell-reap chain (R17.M5 #638)
 #     * boot_r17_shell_shutdown: injects 'exit\n', asserts shell exit + init reap + init shutdown (R17.M5 #639)
-#     * boot_r86_relative_path: injects 'mkdir /tmp\ncd /tmp\nmkdir ./sub\ncd ./sub\nmkdir ../peer\npwd\ncd /tmp\nls\nexit\n', asserts cd/mkdir fingerprints + literal '/tmp/sub' + a second 'shell cd ok -- path=/tmp' + literal 'peer' from /bin/ls listing /tmp (v1.1 paideia-os/ls#29 cwd-relative resolve witness) + REAPED (R86.M1-008 #1961; ls v1.1 witness landed 2026-09-12)
+#     * boot_r86_relative_path: injects 'cd /tmp\nmkdir ./sub\ncd ./sub\nmkdir ../peer\npwd\ncd /tmp\nls\nexit\n', asserts cd/mkdir fingerprints + literal '/tmp/sub' + a second 'shell cd ok -- path=/tmp' + literal 'peer' from /bin/ls listing /tmp (v1.1 paideia-os/ls#29 cwd-relative resolve witness) + REAPED (R86.M1-008 #1961; ls v1.1 witness landed 2026-09-12)
 #     * boot_r64v2_tools: injects 'mkfs.pdxfs --dry-run /tmp/t.img\nexit\n', asserts sys execve argv ok + the mkfs.pdxfs dry-run preview line + REAPED (R64v2, paideia-os#1976/#1977)
 #     * boot_r65_persistent_home: PHASE 1 ONLY (phase 2 deferred to R51/R52). Injects 'mkdir /home\nmkdir /home/operator\nmkfs.pdxfs --dry-run /var/pdxfs/home.img\nmount.pdxfs --dry-run cap:volume:0x0001 /home/operator\ntouch /home/operator/probe.txt\nexit\n', asserts the two mkdir fingerprints + both tools' dry-run preview lines + REAPED, 32s timeout. Opt-in via PAIDEIA_R65_PERSIST=1 (R65v2.M1-004/005, paideia-os#1982/#1983)
 #     * boot_r119_shell_fd_hygiene: injects 'echo hi > out\ncat out\necho hi | cat\nexit\n', asserts the R119.M1 witness fingerprints `fs fd dup2 ok` (from the `> out` redirect) + `fs fd pipe ok` (from the `| cat` pipeline) + the string `hi` twice (once from `cat out`, once from `echo hi | cat`) + REAPED, plus a negative assertion that no PANIC line appears anywhere in the log. 15s timeout. Acceptance smoke for paideia-os#2517 -- closes the R119.M1/M2/M3 (#2471/#2472/#2473) fd-hygiene contract at the shell surface
@@ -493,7 +493,7 @@ case "${EXPECTED}" in
         # the limitation entirely: the shell IS a real ring-3 task with
         # a real user aspace.
         #
-        # Script: `mkdir /tmp` first (nothing seeds /tmp at boot), then
+        # Script (/tmp is seeded at boot by rootfs, so no `mkdir /tmp`):
         # `cd /tmp`, `mkdir ./sub`, `cd ./sub`, `mkdir ../peer`, `pwd`,
         # `cd /tmp`, `ls`, `exit`. Every mkdir target after the first
         # contains a '/' (`./sub`, `../peer`) rather than a bare name --
@@ -531,7 +531,7 @@ case "${EXPECTED}" in
         FINGERPRINT_FILE="${REPO_ROOT}/tests/expected-r86-relative-path.golden"
         TIMEOUT=60
         UART_RX_MODE=1
-        : "${INJECT_STRING:=mkdir /tmp\ncd /tmp\nmkdir ./sub\ncd ./sub\nmkdir ../peer\npwd\ncd /tmp\nls\nexit\n}"
+        : "${INJECT_STRING:=cd /tmp\nmkdir ./sub\ncd ./sub\nmkdir ../peer\npwd\ncd /tmp\nls\nexit\n}"
         : "${INJECT_WAIT_FOR:=SHELL START}"
         : "${INJECT_DELAY:=0.3}"
         : "${INJECT_HOLD:=22}"
