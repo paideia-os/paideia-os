@@ -35,9 +35,8 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 
 | Wrong | Error | Write instead |
 |---|---|---|
-| `test rN, rN` | U1605 | `cmp rN, 0` |
 | `and/or/xor r11, imm64` | U1615 | another register; `shl r11,32; shr r11,32` for the low 32 bits |
-| `imul r, imm` | — | `imul r, r, imm` |
+| `imul r, imm` | B1705 | `imul r, r, imm` |
 | `cmp r, [mem]` | B1705 | `mov scratch, [mem]; cmp r, scratch`. Check that scratch is dead. |
 | `mov r, -1` | U1606 | `mov r, 0xFFFFFFFFFFFFFFFF` (not `xor`) |
 | `[r + 0 * 1]` | U1606 | `[r + 0]` |
