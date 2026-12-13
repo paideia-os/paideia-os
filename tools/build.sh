@@ -109,8 +109,10 @@ fi
 # Force a full run via NO_INCREMENTAL=1.
 STAMP="${BUILD_DIR}/.verified-stamp"
 if [[ -z "${NO_INCREMENTAL:-}" && -f "${STAMP}" && -f "${BUILD_DIR}/kernel.elf" ]]; then
+    # All of src/, not just src/kernel: src/user, src/boot, ... are embedded
+    # in kernel.elf, and an edit there must not be reported as a no-op.
     NEWEST_DEP=$(find \
-        "${KERNEL_SRC}" \
+        "${REPO_ROOT}/src" \
         "${REPO_ROOT}/tests/kernel" \
         "${REPO_ROOT}/tools/build.sh" \
         "${REPO_ROOT}/tools/build-user.sh" \
