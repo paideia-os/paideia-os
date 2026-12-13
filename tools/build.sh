@@ -121,7 +121,11 @@ fi
 #
 # Force a full run via NO_INCREMENTAL=1.
 STAMP="${BUILD_DIR}/.verified-stamp"
-if [[ -z "${NO_INCREMENTAL:-}" && -f "${STAMP}" && -f "${BUILD_DIR}/kernel.elf" ]]; then
+# The stamp covers one build mode; a mode switch must not be reported as a no-op.
+case "${PAIDEIA_BUILD_MODE:-test}" in release|RELEASE|1) __WANT_MODE=release ;; *) __WANT_MODE=test ;; esac
+__MODE_SAME=0
+grep -q "PAIDEIA_BUILD_MODE=${__WANT_MODE}\$" "${KERNEL_SRC}/core/config/build_mode.pdx" 2>/dev/null && __MODE_SAME=1
+if [[ -z "${NO_INCREMENTAL:-}" && ${__MODE_SAME} -eq 1 && -f "${STAMP}" && -f "${BUILD_DIR}/kernel.elf" ]]; then
     # All of src/, not just src/kernel: src/user, src/boot, ... are embedded
     # in kernel.elf, and an edit there must not be reported as a no-op.
     NEWEST_DEP=$(find \
