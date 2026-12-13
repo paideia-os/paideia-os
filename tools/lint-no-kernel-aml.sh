@@ -79,7 +79,10 @@ while IFS= read -r -d '' path; do
 done < <(find "${KERNEL_SRC}" -type f \
               \( -name '*.pdx' -o -name '*.S' -o -name '*.s' -o -name '*.ld' \
                  -o -name '*.md' -o -name '*.sh' -o -name '*.c' -o -name '*.h' \) \
-              -print0)
+              -print0 \
+          | xargs -0 grep -liEZ -- "${FORBIDDEN}")
+# The xargs grep prefilter keeps only files with a raw match (a superset of
+# post-strip matches), so the per-file strip runs on a handful of files.
 
 if [[ ${FAIL} -ne 0 ]]; then
     echo "[no-aml-lint] FAIL: AML-related identifiers detected in src/kernel/**" >&2

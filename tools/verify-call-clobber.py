@@ -9,6 +9,7 @@ preserved; rdx is exempt (rax:rdx pair returns). Silence a reviewed read with
 Usage: verify-call-clobber.py <dir-or-file>...   (exit 1 on any hit)
 """
 import collections
+import functools
 import pathlib
 import re
 import sys
@@ -27,6 +28,8 @@ LABEL = re.compile(r"^[A-Za-z_]\w*:$")
 PURE_DEST = {"mov", "lea", "movzx", "movsx", "movsxd", "pop", "mov_b", "mov_w", "mov_d",
              "sete", "setne", "setz", "setnz"}
 NO_DEST = {"cmp", "test", "push", "out", "call", "ret"}
+BLOCK = re.compile(r"^\s*block:\s*\{")
+ARGSPLIT = re.compile(r",(?![^\[]*\])")
 
 
 def parse(paths):
@@ -35,33 +38,36 @@ def parse(paths):
     for p in paths:
         key, inblock = None, False
         for i, raw in enumerate(p.read_text(errors="replace").splitlines(), 1):
-            m = FN.match(raw)
+            m = FN.match(raw) if "let" in raw else None
             if m and ("->" in raw or raw.rstrip().endswith("=")):
                 key, inblock = (str(p), m.group(1)), False
                 bodies[key] = []
                 continue
             if key is None:
                 continue
-            if re.match(r"^\s*block:\s*\{", raw):
+            if "block" in raw and BLOCK.match(raw):
                 inblock = True
                 continue
             if not inblock:
                 continue
             code, _, comment = raw.partition("//")
             ok = comment.strip().startswith("clobber-ok:")
+            body = bodies[key]
             for stmt in code.split(";"):
-                if stmt.strip():
-                    bodies[key].append((i, stmt.strip(), ok))
+                stmt = stmt.strip()
+                if stmt:
+                    body.append((i, stmt, ok))
     return bodies
 
 
+@functools.lru_cache(maxsize=None)
 def effects(stmt):
     """(op, args, written, read) or None for a label."""
     if LABEL.match(stmt):
         return None
     op, _, rest = stmt.partition(" ")
     op = op.lower()
-    args = [a.strip() for a in re.split(r",(?![^\[]*\])", rest)] if rest.strip() else []
+    args = [a.strip() for a in ARGSPLIT.split(rest)] if rest.strip() else []
     w, r = set(), set()
     for k, a in enumerate(args):
         regs = {ALIAS[x] for x in REG.findall(a)}
@@ -83,7 +89,7 @@ def effects(stmt):
         w |= {"rcx", "rsi", "rdi"}
     if op in ("mul", "div", "imul", "idiv") and len(args) == 1:
         w |= {"rax", "rdx"}
-    return op, args, w, r
+    return op, tuple(args), frozenset(w), frozenset(r)
 
 
 def main(argv):
