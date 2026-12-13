@@ -689,10 +689,14 @@ printf '%s\n' "${OBJECTS[@]}" \
 __SYMIDX_TMP="$(mktemp)"
 cat "${__SYMIDX_DIR}"/* > "${__SYMIDX_TMP}" 2>/dev/null || true
 rm -rf "${__SYMIDX_DIR}"
+# One entry per (symbol, object), owners in OBJECTS[] order, so the stray
+# loops below (which iterate owners) report strays in the old order.
 while read -r sym owner; do
-    [[ -z "${sym}" ]] && continue
     __SYM_OWNERS[$sym]+=" ${owner}"
-done < "${__SYMIDX_TMP}"
+done < <(awk 'NR == FNR { pos[$0] = NR; next }
+              $1 != "" && !seen[$1 " " $2]++ { print pos[$2], $1, $2 }' \
+             <(printf '%s\n' "${OBJECTS[@]}") "${__SYMIDX_TMP}" \
+         | sort -n -s -k1,1 | cut -d' ' -f2-)
 rm -f "${__SYMIDX_TMP}"
 echo "[symidx] ${#__SYM_OWNERS[@]} distinct symbols indexed"
 
@@ -700,6 +704,9 @@ echo "[symidx] ${#__SYM_OWNERS[@]} distinct symbols indexed"
 # the inverse index is populated. Old cache still used as fallback (some
 # call sites happen before OBJECTS[] is fully populated — none today,
 # but defensive).
+#
+# Stray loops iterate ${__SYM_OWNERS[sym]} instead of OBJECTS[]: their
+# bodies act only on objects that reference sym (velocity plan Q1).
 obj_relocs_against() {
     local obj="$1" sym="$2"
     if [[ -n "${__SYM_OWNERS[$sym]+set}" ]]; then
@@ -747,7 +754,7 @@ if ! obj_relocs_against "${OPREG_OWNER}" '_op_region_table'; then
     exit 1
 fi
 opreg_strays=""
-for o in "${OBJECTS[@]}"; do
+for o in ${__SYM_OWNERS[_op_region_table]-}; do
     [[ "${o}" == "${OPREG_OWNER}" ]] && continue
     if obj_relocs_against "${o}" '_op_region_table'; then
         opreg_strays="${opreg_strays} ${o#"${BUILD_DIR}"/}"
@@ -811,7 +818,7 @@ gpe_confine_one() {
         GPE_CONFINE_OK=0
         return
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${owner}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -900,7 +907,7 @@ i2c_confine_one() {
         I2C_CONFINE_OK=0
         return
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${owner}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -1043,7 +1050,7 @@ i2c_mmio_owner_only() {
         return
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         case "${o}" in
             "${BUILD_DIR}"/core/drivers/i2c/*) ;;
             *) continue ;;
@@ -1068,7 +1075,7 @@ i2c_seam_state_confine() {
         I2C_MMIO_OK=0
         return
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${owner}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -1104,7 +1111,7 @@ i2c_ctrl_confine() {
         I2C_MMIO_OK=0
         return
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${owner}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -1464,7 +1471,7 @@ gpio_confine_one() {
         GPIO_CONFINE_OK=0
         return
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${owner}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -1510,7 +1517,7 @@ gpio_confine_pair() {
         GPIO_CONFINE_OK=0
         return
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${a}" ]] && continue
         [[ "${o}" == "${b}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
@@ -1570,7 +1577,7 @@ gpio_seam_addr_only() {
         GPIO_CONFINE_OK=0
         return
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         case "${o}" in
             "${BUILD_DIR}"/core/drivers/gpio/*) ;;
             *) continue ;;
@@ -1638,7 +1645,7 @@ fw_session_confine_one() {
         FW_SESSION_CONFINE_OK=0
         return
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${owner}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -1804,7 +1811,7 @@ ec_confine_one() {
     for o_rel in ${owners_rel}; do
         owner_full="${owner_full} ${BUILD_DIR}/${o_rel}"
     done
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         local is_owner=0
         for w in ${owner_full}; do
             [[ "${o}" == "${w}" ]] && { is_owner=1; break; }
@@ -2138,7 +2145,7 @@ echo "[thermal-confine] no threshold-mutating or latch-clearing primitive"
 th_dc_owners='core/cap/kind_thermal_zone.o tests/kernel/cap/thermal_zone_synth.o'
 th_dc_strays=''
 th_dc_seen=0
-for o in "${OBJECTS[@]}"; do
+for o in ${__SYM_OWNERS[thermal_dk_to_dc]-}; do
     rel="${o#"${BUILD_DIR}"/}"
     if obj_relocs_against "${o}" 'thermal_dk_to_dc'; then
         case " ${th_dc_owners} " in
@@ -2210,7 +2217,7 @@ if ! obj_relocs_against "${TP_OWNER}" '_thermal_policy_map'; then
     exit 1
 fi
 tp_strays=""
-for o in "${OBJECTS[@]}"; do
+for o in ${__SYM_OWNERS[_thermal_policy_map]-}; do
     [[ "${o}" == "${TP_OWNER}" ]] && continue
     if obj_relocs_against "${o}" '_thermal_policy_map'; then
         tp_strays="${tp_strays} ${o#"${BUILD_DIR}"/}"
@@ -7711,7 +7718,7 @@ blpwm_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${BLPWM_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -7782,7 +7789,7 @@ bldpx_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${BLDPX_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -7957,7 +7964,7 @@ bm_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${BM_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8035,7 +8042,7 @@ i2chid_tr_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${I2CHID_TR_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8112,7 +8119,7 @@ i2chid_desc_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${I2CHID_DESC_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8185,7 +8192,7 @@ i2chid_isr_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${I2CHID_ISR_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8259,7 +8266,7 @@ i2chid_rw_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${I2CHID_RW_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8340,7 +8347,7 @@ i2chid_qk_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${I2CHID_QK_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8408,7 +8415,7 @@ hid_us_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HID_US_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8497,7 +8504,7 @@ hid_rp_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HID_RP_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8583,7 +8590,7 @@ hid_cw_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HID_CW_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8653,7 +8660,7 @@ hid_fe_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HID_FE_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8721,7 +8728,7 @@ hid_ri_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HID_RI_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8793,7 +8800,7 @@ hda_ct_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_CT_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8864,7 +8871,7 @@ hda_rs_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_RS_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8928,7 +8935,7 @@ hda_cb_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_CB_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -8995,7 +9002,7 @@ hda_rb_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_RB_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9063,7 +9070,7 @@ hda_cd_confine_one() {
         exit 1
     fi
     local strays=""
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_CD_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9129,7 +9136,7 @@ hda_wg_confine_one() {
         echo "  assertion below would then pass vacuously." >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_WG_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9196,7 +9203,7 @@ hda_pc_confine_one() {
         echo "[hda-pin-cfg-confine] FAIL: pin_config.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_PC_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9261,7 +9268,7 @@ hda_vb_confine_one() {
         echo "[hda-verbs-confine] FAIL: verbs.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_VB_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9368,7 +9375,7 @@ hda_ai_confine_one() {
         echo "[hda-alc287-init-confine] FAIL: alc287_init.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_AI_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9432,7 +9439,7 @@ hda_hs_confine_one() {
         echo "[hda-alc287-hs-confine] FAIL: alc287_hp_spk.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_HS_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9493,7 +9500,7 @@ hda_mc_confine_one() {
         echo "[hda-alc287-mc-confine] FAIL: alc287_mic.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_MC_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9556,7 +9563,7 @@ hda_jk_confine_one() {
         echo "[hda-alc287-jk-confine] FAIL: alc287_jack.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_JK_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9622,7 +9629,7 @@ hda_sl_confine_one() {
         echo "[hda-sof-loader-confine] FAIL: sof_loader.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_SL_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9693,7 +9700,7 @@ hda_st_confine_one() {
         echo "[hda-sof-topology-confine] FAIL: sof_topology.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_ST_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9756,7 +9763,7 @@ hda_sfx_confine_one() {
         echo "[hda-sof-effects-confine] FAIL: sof_effects.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_SFX_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
@@ -9823,7 +9830,7 @@ hda_sv_confine_one() {
         echo "[hda-sof-verify-confine] FAIL: sof_verify.o does not reference ${sym}" >&2
         exit 1
     fi
-    for o in "${OBJECTS[@]}"; do
+    for o in ${__SYM_OWNERS[${sym}]-}; do
         [[ "${o}" == "${HDA_SV_OWNER}" ]] && continue
         if obj_relocs_against "${o}" "${sym}"; then
             strays="${strays} ${o#"${BUILD_DIR}"/}"
