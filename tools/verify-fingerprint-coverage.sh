@@ -83,6 +83,23 @@ ROOT = sys.argv[1]
 # ---------------------------------------------------------------------------
 
 ALLOWLIST = {
+    # No caller on any boot path; retire when a boot or smoke mode calls them.
+    "FIRST BOOT SMOKE OK":
+        "src/kernel/core/user/first_boot_smoke.pdx: first_boot_smoke has "
+        "no caller. Was asserted by shell-shutdown.golden while unreachable.",
+    "USER SUPERVISOR SMOKE OK":
+        "src/kernel/core/user/user_supervisor_smoke.pdx: no caller.",
+    "ELEVATE SMOKE OK":
+        "src/kernel/core/user/elevate_smoke.pdx: no caller.",
+    # WIRE mode runs only when _nvme_device_count > 0; no push-matrix mode
+    # attaches an NVMe device. Retire when an NVMe-attached mode asserts them.
+    "KIND_NVME_IO WIRE OK":
+        "tests/kernel/nvme/kind_nvme_io_queues_synth.pdx WIRE stages need "
+        "a real NVMe controller.",
+    "KIND_NVME_RELIABILITY WIRE OK":
+        "tests/kernel/nvme/kind_nvme_reliability_synth.pdx WIRE stages need "
+        "a real NVMe controller.",
+
     # Wave 115 R228.M1 (paideia-os#2711): completion protocol substrate.
     # COMPLETION OK fires on every _cp_request invocation (success,
     # error, or UNIMPLEMENTED path). Unreachable at M1 — no production
