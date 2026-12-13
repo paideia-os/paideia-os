@@ -81,6 +81,15 @@ if [[ "${COMPOSITOR_TESTS}" -eq 1 ]]; then
         CT_OBJECTS+=("${obj}")
     done < <(find "${CT_SRC_TESTS}" -maxdepth 1 -name 'test_*.pdx' -print0 | sort -z)
 
+    # Non-compositor modules the tests call (a11y tree, input-server seat/focus/route).
+    for rel in src/user/a11y/tree_kind.pdx src/user/input_server/focus_router.pdx \
+               src/user/input_server/seat_kind.pdx src/user/input_server/route_kind.pdx; do
+        obj="${CT_BUILD_DIR}/$(basename "${rel%.pdx}").o"
+        echo "[compositor-tests] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
+        "${PAIDEIA_AS}" build --emit elf64 "${REPO_ROOT}/${rel}" -o "${obj}"
+        CT_OBJECTS+=("${obj}")
+    done
+
     # test_harness/main.pdx -- the runner's own _start + dispatch table.
     CT_MAIN_OBJ="${CT_BUILD_DIR}/compositor_test_harness_main.o"
     echo "[compositor-tests] paideia-as tests/kernel/compositor/test_harness/main.pdx -> ${CT_MAIN_OBJ#"${BUILD_DIR}"/}"
