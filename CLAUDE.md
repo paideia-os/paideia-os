@@ -19,6 +19,8 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - `bash tools/build.sh`: full build and all gates. A no-op build takes under 1 s.
   When nothing is cached, expect about 30 s.
 - `bash tools/run-qemu.sh`: interactive boot.
+- `bash tools/host-test.sh <lib-dir>`: L1, runs a library's `*_run_all` / `*_case_*` functions
+  (`() -> u64 !{mem} @{}`, 0 = pass) natively on the host. Under 1 s.
 - `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
   Set `SMOKE_FULL_TIMEOUT=1` to run it to the limit.
 - `bash .githooks/pre-push`: push gate, about 2–3 min. Enable it once with `bash tools/setup-dev.sh`.
