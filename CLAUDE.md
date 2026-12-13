@@ -1,0 +1,50 @@
+# PaideiaOS — agent notes
+
+x86_64 microkernel in `.pdx` assembly, built by paideia-as (`tools/paideia-as`).
+Design record: `design/`. Velocity plan: `design/infrastructure/development-velocity-analysis.md`.
+
+## Write less prose
+
+About 72% of the lines each wave writes are prose (plan §F9). Every later reader pays for it.
+
+- Comments explain *why*, in 1–3 lines. Don't restate the code, narrate history or list issue numbers.
+- Write each fact once: a `pub let` constant, a declaration, or one design doc.
+  Elsewhere, refer to it by name. Never copy magics, error bands or layouts into comments, STATUS or other docs.
+- `justification:` strings state intent. Leave out facts a tool checks (no `test`, no and-imm64, rsp alignment).
+- Commit messages: a subject line plus a few bullets. Narrative goes in issue comments.
+- STATUS.md and `caps.decl`: add only what changed, in one line per item.
+
+## Build and test
+
+- `bash tools/build.sh`: full build and all gates. A no-op build takes under 1 s.
+  When nothing is cached, expect about 30 s.
+- `bash tools/run-qemu.sh`: interactive boot.
+- `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
+  Set `SMOKE_FULL_TIMEOUT=1` to run it to the limit.
+- `bash .githooks/pre-push`: push gate, about 2–3 min. Enable it once with `git config core.hooksPath .githooks`.
+- Capture exit codes with `cmd >log 2>&1; echo $?` or `set -o pipefail`.
+  A pipe to `tail` hides the status.
+- A green kernel build covers `src/` only. `tools/user` satellites are compiled by `tools/verify-user-satellites.sh`.
+  `libpdx-volume` and `libpdx-pipeline-rt` are not covered yet.
+
+## paideia-as pitfalls (until the encoder is fixed)
+
+| Wrong | Error | Write instead |
+|---|---|---|
+| `test rN, rN` | U1605 | `cmp rN, 0` |
+| `and/or/xor r11, imm64` | U1615 | another register; `shl r11,32; shr r11,32` for the low 32 bits |
+| `imul r, imm` | — | `imul r, r, imm` |
+| `cmp r, [mem]` | B1705 | `mov scratch, [mem]; cmp r, scratch`. Check that scratch is dead. |
+| `mov r, -1` | U1606 | `mov r, 0xFFFFFFFFFFFFFFFF` (not `xor`) |
+| `[r + 0 * 1]` | U1606 | `[r + 0]` |
+| `record`, `loop`, `if`, … as names or labels | P0100 | `rec`; prefix labels with the function name |
+| `\|`, `\'` in strings | E0008 | standard escapes only |
+| module name ≠ file basename | M0305 | `foo_bar.pdx` → `module FooBar`; `lib.pdx` → `module Lib` |
+| `add/and/shl… r32, …` (narrow ALU) | U1624 | the 64-bit form; `mov r32, r32` is fine and zero-extends |
+
+More rules:
+
+- `mov_b reg, [mem]` writes only the low byte. Put `xor reg, reg` first when the full register is read.
+- A fingerprint tag `[u8; N]` needs N = string bytes + 1, and the whole declaration on one line.
+- rcx, rsi, rdi, r8–r11 die at every `call` (`*_note` helpers write r10). Keep values in rbx/r12–r15,
+  the stack, or recompute. `tools/verify-call-clobber.py` gates this; `// clobber-ok: <reason>` silences a reviewed read.
