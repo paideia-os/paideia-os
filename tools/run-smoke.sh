@@ -130,6 +130,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 EXPECTED="${1:-}"
+SMOKE_MODE="${EXPECTED}"
 FINGERPRINT_MODE=0
 FINGERPRINT_FILE=""
 TIMEOUT=5
@@ -2628,8 +2629,13 @@ else
 fi
 KERNEL="${REPO_ROOT}/build/kernel.elf"
 
-LOG="/tmp/paideia-os-smoke.log"
+# Per-mode log, kept for diagnosis; /tmp/paideia-os-smoke.log links to the latest.
+SMOKE_LOG_DIR="${SMOKE_LOG_DIR:-${REPO_ROOT}/build/smoke}"
+_smoke_name="${SMOKE_MODE//[^A-Za-z0-9_.-]/_}"
+LOG="${SMOKE_LOG_DIR}/${_smoke_name:-default}.log"
+mkdir -p "${SMOKE_LOG_DIR}"
 rm -f "${LOG}"
+ln -sfn "${LOG}" /tmp/paideia-os-smoke.log 2>/dev/null || true
 
 # R53.M4-002 (#1749): PDXB disk-image lifecycle. When --with-disk is
 # set (WITH_DISK=1 — flag parser owned by sibling R53.M4-001 #1748),
