@@ -618,6 +618,17 @@ find "${KERNEL_SRC}" -name '*.pdx' -print0 \
   | xargs -0 -n1 -P "${PARALLEL_JOBS}" -I{} \
         "${REPO_ROOT}/tools/compile-one.sh" "{}" "${KERNEL_SRC}"
 
+# Host tools under src/tools (Linux ELF, used by the disk smokes): one
+# directory per tool, linked static.
+for tool_dir in "${REPO_ROOT}"/src/tools/*/; do
+    tool="$(basename "${tool_dir}")"
+    find "${tool_dir}" -name '*.pdx' -print0 \
+      | BUILD_DIR="${BUILD_DIR}/tools-obj/${tool}" \
+        xargs -0 -P "${PARALLEL_JOBS}" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${tool_dir%/}"
+    mkdir -p "${BUILD_DIR}/tools"
+    ld -static -nostdlib -o "${BUILD_DIR}/tools/${tool}" "${BUILD_DIR}/tools-obj/${tool}"/*.o
+done
+
 # Derive OBJECTS[] from the .pdx list (not `find *.o`) so stale objects
 # from deleted sources don't get linked.
 OBJECTS=()
