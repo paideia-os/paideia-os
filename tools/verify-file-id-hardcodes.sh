@@ -67,15 +67,24 @@ fi
 LITERAL_RE='mov[[:space:]]+[a-z][a-z0-9]+[[:space:]]*,[[:space:]]*([0-9]+)[[:space:]]*;.*(FILE_ID_[A-Za-z0-9_]+)'
 
 fail=0
-scanned=0
 matched=0
 
-while IFS= read -r -d '' path; do
+# Every kernel source except the generated table counts as scanned.
+scanned=$(find "${KERNEL_SRC}" -type f -name '*.pdx' ! -path "${FILE_IDS}" | wc -l)
+
+# Candidate lines come from ONE grep pass using the same ERE, instead of
+# reading all ~660K kernel lines through a bash `while read` loop (34 s
+# per build; this pass takes well under a second). grep -E and bash `=~`
+# share POSIX ERE semantics, so the candidate set is identical; the bash
+# match below still runs on each candidate to capture the two fields.
+# See design/infrastructure/development-velocity-analysis.md (Q0).
+while IFS= read -r hit; do
+    path="${hit%%:*}"     # grep -H prints "path:line"; paths contain no ':'
+    line="${hit#*:}"
     # Skip the generated file itself: it declares the constants, it does
     # not consume them.
     [[ "${path}" == "${FILE_IDS}" ]] && continue
 
-    while IFS= read -r line; do
         # bash regex on the line; capture literal and symbol
         if [[ "${line}" =~ ${LITERAL_RE} ]]; then
             literal="${BASH_REMATCH[1]}"
@@ -106,9 +115,7 @@ while IFS= read -r -d '' path; do
                 fail=1
             fi
         fi
-    done < "${path}"
-    scanned=$((scanned + 1))
-done < <(find "${KERNEL_SRC}" -type f -name '*.pdx' -print0)
+done < <(grep -rHE --include='*.pdx' -- "${LITERAL_RE}" "${KERNEL_SRC}")
 
 if [[ ${fail} -ne 0 ]]; then
     echo "" >&2
