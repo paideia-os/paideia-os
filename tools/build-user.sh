@@ -169,6 +169,24 @@ if [[ ! -f "${SH_DISPATCH_LINK_SCRIPT}" ]]; then
     exit 1
 fi
 
+# Scoped stamp: skip the whole userland tier when none of its inputs changed
+# since the last complete run. The stamp lives in BUILD_DIR, so a partial run
+# (which wiped BUILD_DIR) never leaves a stale one.
+USER_STAMP="${BUILD_DIR}/.user-stamp"
+if [[ -z "${NO_INCREMENTAL:-}" && -f "${USER_STAMP}" ]]; then
+    newer=$(find "${USER_SRC}" "${BASH_SOURCE[0]}" "${PAIDEIA_AS}" \
+                 "${REPO_ROOT}/tools/compile-one.sh" "${REPO_ROOT}/tools/find-paideia-as.sh" \
+                 "${REPO_ROOT}/tools/init_userbin_embed.S" "${REPO_ROOT}"/tools/verify-*.sh \
+                 -newer "${USER_STAMP}" -print -quit 2>/dev/null)
+    if [[ -z "${newer}" ]]; then
+        echo "[build-user] up to date (no input newer than ${USER_STAMP#"${REPO_ROOT}"/})"
+        exit 0
+    fi
+fi
+mkdir -p "${REPO_ROOT}/build/user-obj"
+USER_START="${REPO_ROOT}/build/user-obj/.run-start"
+touch "${USER_START}"
+
 # Satellite-tool ELF preservation (design/build/satellite-elf-preservation.md).
 #
 # tools/build.sh's r64v2-tools block stages mkfs.pdxfs.elf /
@@ -234,12 +252,17 @@ LIBC_OBJECTS=()
 AML_OBJECTS=()
 LIBS_OBJECTS=()
 
+# Objects live outside the wiped BUILD_DIR so compile-one.sh can skip
+# unchanged sources; compile in parallel, then classify.
+OBJ_DIR="${REPO_ROOT}/build/user-obj"
+find "${USER_SRC}" -name '*.pdx' -print0 \
+  | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${OBJ_DIR}" NO_INCREMENTAL="${NO_INCREMENTAL:-}" \
+    xargs -0 -n1 -P "${PARALLEL_JOBS:-$(nproc)}" -I{} \
+        "${REPO_ROOT}/tools/compile-one.sh" "{}" "${USER_SRC}"
+
 while IFS= read -r -d '' pdx; do
     rel="${pdx#"${USER_SRC}"/}"
-    obj="${BUILD_DIR}/${rel%.pdx}.o"
-    mkdir -p "$(dirname "${obj}")"
-    echo "[build-user] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
-    "${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}"
+    obj="${OBJ_DIR}/${rel%.pdx}.o"
     ALL_OBJECTS+=("${obj}")
 
     # Separate init / child_hello / true from shell objects; shared libraries
@@ -1163,3 +1186,6 @@ if [[ ${#AML_OBJECTS[@]} -gt 0 ]]; then
     ar rcs "${BUILD_DIR}/libaml.a" "${AML_OBJECTS[@]}"
     echo "[ok] ${BUILD_DIR}/libaml.a"
 fi
+
+# Inputs older than this run's start are covered by this build.
+mv "${USER_START}" "${USER_STAMP}"
