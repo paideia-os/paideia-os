@@ -2623,7 +2623,10 @@ fi
 # 14-mode witness matrix keeps building in TEST mode as before.
 BUILD_MODE_OVERRIDE="${BUILD_MODE_OVERRIDE:-}"
 CHECK_RELEASE_BUDGET="${CHECK_RELEASE_BUDGET:-0}"
-if [[ -n "${BUILD_MODE_OVERRIDE}" ]]; then
+# SMOKE_SKIP_BUILD=1: the caller already built (parallel smokes must not race build.sh).
+if [[ -n "${SMOKE_SKIP_BUILD:-}" && -z "${BUILD_MODE_OVERRIDE}" ]]; then
+    :
+elif [[ -n "${BUILD_MODE_OVERRIDE}" ]]; then
     if ! PAIDEIA_BUILD_MODE="${BUILD_MODE_OVERRIDE}" "${REPO_ROOT}/tools/build.sh" >/dev/null 2>&1; then
         echo "smoke: build failed (PAIDEIA_BUILD_MODE=${BUILD_MODE_OVERRIDE})" >&2
         exit 2
@@ -2826,6 +2829,8 @@ if (( img_end_mb > SMOKE_MEM_MB - 16 )); then
     exit 1
 fi
 
+# SMOKE_TIMEOUT_SCALE: callers running smokes concurrently slow TCG down; early stop keeps passes fast.
+TIMEOUT=$((TIMEOUT * ${SMOKE_TIMEOUT_SCALE:-1}))
 SMOKE_EARLY_FLAG="$(mktemp)"; rm -f "${SMOKE_EARLY_FLAG}"
 SMOKE_EARLY_OK=1
 if [[ "${SMOKE_FULL_TIMEOUT:-0}" == "1" || ${CHECK_NO_PANIC} -eq 1 \
