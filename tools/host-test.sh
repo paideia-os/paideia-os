@@ -30,9 +30,11 @@ if [[ "${1:-}" == --gated ]]; then
     # Kernel-runner suites (design/testing/kernel-test-runner.md), run natively.
     want compositor && suite --src "${REPO_ROOT}/src/user/compositor" --src "${REPO_ROOT}/src/user/a11y" \
         --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx
-    # ACPI table parsers against synthetic tables; madt/global_lock still need kernel services.
-    want acpi && suite --src "${REPO_ROOT}/src/kernel/acpi" \
-        "${REPO_ROOT}"/tests/kernel/acpi/{fadt,hpet,mcfg,rsdp,xsdt}_synth.pdx
+    # ACPI table parsers against synthetic tables; global_lock runs against the real EC driver.
+    want acpi && suite --src "${REPO_ROOT}/src/kernel/acpi" --src "${REPO_ROOT}/src/kernel/core/smp" \
+        --src "${REPO_ROOT}/src/kernel/core/drivers/ec" --src "${REPO_ROOT}/src/kernel/core/cap" \
+        --src "${REPO_ROOT}/src/kernel/core/driver" \
+        "${REPO_ROOT}"/tests/kernel/acpi/{fadt,hpet,mcfg,rsdp,xsdt,madt,global_lock}_synth.pdx
     if want kernel-misc; then
         suite --src "${REPO_ROOT}/src/kernel/mm" "${REPO_ROOT}/tests/kernel/mm/uefi_physmap_synthetic.pdx"
         suite --src "${REPO_ROOT}/src/kernel/core/syscall/handlers" \
@@ -65,13 +67,22 @@ mkdir -p "${out}/src" "${out}/tests"
 # Library objects -> archive, so each test links only what it calls.
 for src in "${srcs[@]}"; do
     find "${src}" -name '*.pdx' -print0 \
+      | BUILD_DIR="${out}/src/$(basename "${src}")" python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "${src}" \
       | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${out}/src/$(basename "${src}")" \
-        xargs -0 -P "$(nproc)" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${src}" >/dev/null
+        xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${src}" >/dev/null
 done
 rm -f "${out}/lib.a"
 for src in "${srcs[@]}"; do
     find "${out}/src/$(basename "${src}")" -name '*.o' -print0
 done | xargs -0 ar rcs "${out}/lib.a"
+
+# Witnesses log through klog: on the host each klog_* call is a weak no-op returning 0, and only
+# the data-only key/subsystem objects (and the rdtsc reader) link.
+KLOG="${REPO_ROOT}/src/kernel/core/klog"
+klog_fns=$(grep -hoP '^\s*pub let \Kklog_\w+(?= : \()' "${KLOG}"/*.pdx | sort -u)
+printf '%s\0' "${KLOG}"/{keys,subsys,file_ids,tsc}.pdx \
+  | BUILD_DIR="${out}/klog" xargs -0 -P 4 -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${KLOG}" >/dev/null
+rm -f "${out}/klog.a"; ar rcs "${out}/klog.a" "${out}"/klog/*.o
 
 # Test objects are cached like library objects, under their absolute source path.
 tobj() { local a; a="$(realpath "$1")"; echo "${out}/tobj/${a#/}"; }
@@ -102,6 +113,7 @@ for t in "${tests[@]}"; do
     {
         echo 'typedef unsigned long u64;'
         for f in ${fns}; do echo "u64 ${f}(void);"; done
+        for f in ${klog_fns}; do echo "__attribute__((weak)) u64 ${f}(void) { return 0; }"; done
         cat <<'C'
 static long sys3(long n, long a, long b, long c) {
     long r; __asm__ volatile ("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b), "d"(c) : "rcx", "r11", "memory");
@@ -119,10 +131,17 @@ C
         for f in ${fns}; do echo "    bad += check(\"${name}::${f}\", ${f}());"; done
         echo '    sys3(60, bad, 0, 0); for (;;) {}'
         echo '}'
-    } > "${c}"
-    gcc -c -O1 -ffreestanding -fno-stack-protector -fno-pie -mno-red-zone -o "${c%.c}.o" "${c}"
+    } > "${c}.new"
+    # The harness only changes when the test's function list does.
+    if [[ -f "${c%.c}.o" ]] && cmp -s "${c}.new" "${c}"; then
+        rm -f "${c}.new"
+    else
+        mv "${c}.new" "${c}"
+        gcc -c -O1 -ffreestanding -fno-stack-protector -fno-pie -mno-red-zone -o "${c%.c}.o" "${c}" \
+            || rm -f "${c%.c}.o" "${c}"
+    fi
     elf="${out}/tests/${name}.elf"
-    if ! ld -static -nostdlib -o "${elf}" "${c%.c}.o" "${obj}" "${out}/helpers.a" "${out}/lib.a" "${RUNTIME_A}" 2>"${out}/tests/${name}.ld.log"; then
+    if ! ld -static -nostdlib -o "${elf}" "${c%.c}.o" "${obj}" "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" 2>"${out}/tests/${name}.ld.log"; then
         echo "FAIL ${name}: link ($(grep -oP "undefined reference to \`\K[^']+" "${out}/tests/${name}.ld.log" | sort -u | head -3 | tr '\n' ' ')...; see ${out#"${REPO_ROOT}"/}/tests/${name}.ld.log)"
         fail=$((fail + 1)); continue
     fi
