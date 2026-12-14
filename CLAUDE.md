@@ -42,10 +42,10 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 | Wrong | Error | Write instead |
 |---|---|---|
 | `and/or/xor r11, imm64` | U1615 | another register; `shl r11,32; shr r11,32` for the low 32 bits |
-| `record`, `loop`, `if`, … as names or labels | P0100 | `rec`; prefix labels with the function name |
+| `record`, `loop`, `if`, … as binding names | P0100 | `rec` (asm labels may use them since v0.40.0) |
 | `\|`, `\'` in strings | E0008 | standard escapes only |
 | module name ≠ file basename | M0305 | `foo_bar.pdx` → `module FooBar`; `lib.pdx` → `module Lib` |
-| `add/and/shl… r32, …` (narrow ALU) | U1624 | the 64-bit form; `mov r32, r32` is fine and zero-extends |
+| mixed operand widths (`add eax, rcx`), 8-bit `imul` | U1624 | matching widths; 8/16/32-bit ALU encodes since v0.40.0 |
 
 More rules:
 
