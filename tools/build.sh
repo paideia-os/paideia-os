@@ -574,7 +574,8 @@ export NO_INCREMENTAL="${NO_INCREMENTAL:-}"
 PARALLEL_JOBS="${PARALLEL_JOBS:-$(nproc)}"
 
 find "${KERNEL_SRC}" -name '*.pdx' -print0 \
-  | xargs -0 -n1 -P "${PARALLEL_JOBS}" -I{} \
+  | python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "${KERNEL_SRC}" \
+  | xargs -0 -r -n1 -P "${PARALLEL_JOBS}" -I{} \
         "${REPO_ROOT}/tools/compile-one.sh" "{}" "${KERNEL_SRC}"
 
 # Host tools under src/tools (Linux ELF, used by the disk smokes): one
@@ -628,7 +629,8 @@ if [[ -d "${TESTS_KERNEL_DIR}" ]]; then
         -not -path '*/compositor/*' \
         -not -path '*/postui-desktop/*' \
         -print0 \
-      | xargs -0 -n1 -P "${PARALLEL_JOBS}" -I{} \
+      | python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "${REPO_ROOT}" \
+      | xargs -0 -r -n1 -P "${PARALLEL_JOBS}" -I{} \
             "${REPO_ROOT}/tools/compile-one.sh" "{}" "${REPO_ROOT}"
 
     while IFS= read -r -d '' pdx; do
