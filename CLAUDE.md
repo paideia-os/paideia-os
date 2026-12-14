@@ -55,5 +55,7 @@ More rules:
 - rsp % 16 == 0 at every `call` (paideia-as B1709); `tools/rules/stack-abi-baseline.tsv` (satellites: `stack-abi-satellites.tsv`) may only shrink.
 - An immediate outside i32 (and/or/xor/add/sub/cmp, `mov [mem], imm64`) is staged through r11;
   U1617 rejects it while r11 is live. `and r, 0xFFFFFFFF` needs no scratch.
+- A `call` needs the callee's effect and capability rows in the caller's signature rows;
+  `tools/verify-effect-rows.py` gates this (`tools/rules/effect-rows-baseline.tsv` may only shrink).
 - rcx, rsi, rdi, r8–r11 die at every `call` (`*_note` helpers write r10). Keep values in rbx/r12–r15,
   the stack, or recompute. `tools/verify-call-clobber.py` gates this; `// clobber-ok: <reason>` silences a reviewed read.

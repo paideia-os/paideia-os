@@ -214,6 +214,7 @@ __PRE_GATE_LABEL[call-clobber]="caller-saved register read after a clobbering ca
 __PRE_GATE_LABEL[implicit-sync]="implicit-sync display path (P1 invariant)"
 __PRE_GATE_LABEL[aud-kind-max]="AUD_KIND_MAX below the highest KIND_* tag"
 __PRE_GATE_LABEL[build-user]="tools/build-user.sh failed"
+__PRE_GATE_LABEL[effect-rows]="asm call outside the caller's effect/capability rows"
 
 declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/lint-no-kernel-aml.sh"      & __PRE_GATE_PID[no-aml-lint]=$!
@@ -230,6 +231,7 @@ declare -A __PRE_GATE_PID
 "${REPO_ROOT}/tools/verify-call-clobber.sh"    & __PRE_GATE_PID[call-clobber]=$!
 "${REPO_ROOT}/tools/verify-implicit-sync-forbidden.sh" & __PRE_GATE_PID[implicit-sync]=$!
 "${REPO_ROOT}/tools/verify-aud-kind-max.sh"    & __PRE_GATE_PID[aud-kind-max]=$!
+python3 -I "${REPO_ROOT}/tools/verify-effect-rows.py" "${REPO_ROOT}" --cache "${BUILD_DIR}/.effect-rows.pickle" & __PRE_GATE_PID[effect-rows]=$!
 # Not a gate, but independent of them: build the userland (build/user) alongside.
 "${REPO_ROOT}/tools/build-user.sh"             & __PRE_GATE_PID[build-user]=$!
 
