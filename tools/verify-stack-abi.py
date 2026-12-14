@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Stack-ABI ratchet: paideia-as B1709 (misaligned call) / B1710 (unbalanced ret)
+"""Stack-ABI ratchet: paideia-as B1709 (misaligned call) / B1710 (unbalanced ret) /
+B1711 (callee-saved register not restored)
 warnings in src/ and tests/, read from the per-object `.diag` files compile-one.sh
 writes, must be a subset of tools/rules/stack-abi-baseline.tsv. Fixed entries must be removed.
 --satellites: tools/user instead, from verify-user-satellites.sh's objects,
@@ -12,7 +13,9 @@ import pathlib
 import re
 import sys
 
-WARN = re.compile(r"^warning\[(B1709|B1710)\]: \w+ in `([^`]+)`")
+WARN = re.compile(r"^warning\[(B1709|B1710|B1711)\]: \w+ in `([^`]+)`")
+FIX = {"B1709": "push/sub rsp so rsp % 16 == 0 at the call", "B1710": "balance the stack before ret",
+       "B1711": "save and restore the callee-saved register (push/pop)"}
 LOC = re.compile(r"^\s*--> (.+?):\d+:\d+")
 
 
@@ -68,7 +71,7 @@ def main():
     new, fixed = sorted(hits - base), sorted(base - hits)
     for path, fn, code in new:
         print(f"[stack-abi] FAIL - new {code} in {fn} ({path}); "
-              f"{'push/sub rsp so rsp % 16 == 0 at the call' if code == 'B1709' else 'balance the stack before ret'}",
+              f"{FIX[code]}",
               file=sys.stderr)
     for path, fn, code in fixed:
         print(f"[stack-abi] FAIL - {code} in {fn} ({path}) is fixed; delete its baseline row", file=sys.stderr)

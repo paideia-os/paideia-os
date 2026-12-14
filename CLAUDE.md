@@ -52,7 +52,7 @@ More rules:
 - `mov_b reg, [mem]` writes only the low byte. Put `xor reg, reg` first when the full register is read.
 - `[u8; N] = "…"`: N is the literal's byte length, `\0` included (T0579 warns when shorter).
   Keep a fingerprint tag's declaration on one line.
-- rsp % 16 == 0 at every `call` (paideia-as B1709); `tools/rules/stack-abi-baseline.tsv` (satellites: `stack-abi-satellites.tsv`) may only shrink.
+- rsp % 16 == 0 at every `call` (paideia-as B1709); rbx/rbp/r12–r15 restored before `ret` (B1711); `tools/rules/stack-abi-baseline.tsv` (satellites: `stack-abi-satellites.tsv`) may only shrink.
 - An immediate outside i32 (and/or/xor/add/sub/cmp, `mov [mem], imm64`) is staged through r11;
   U1617 rejects it while r11 is live. `and r, 0xFFFFFFFF` needs no scratch.
 - A `call` needs the callee's effect and capability rows in the caller's signature rows;

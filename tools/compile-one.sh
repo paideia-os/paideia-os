@@ -81,5 +81,5 @@ if [[ ${rc} -eq 0 ]]; then
 else
     rm -f "${obj}" "${obj}.new.$$"
 fi
-awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10)\]/) } !skip' "${obj}.diag" >&2
+awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10|11)\]/) } !skip' "${obj}.diag" >&2
 exit "${rc}"

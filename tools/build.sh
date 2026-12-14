@@ -355,7 +355,7 @@ if [[ -z "${NO_INCREMENTAL:-}" && "${__SAT_CC}" == "${PAIDEIA_AS_ID}" ]]; then
 fi
 
 # Satellite stack-ABI warnings (B1709/B1710) are not ratcheted yet; keep them out of the log.
-sat_run() { "$@" 2> >(awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10)\]/) } !skip' >&2); }
+sat_run() { "$@" 2> >(awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10|11)\]/) } !skip' >&2); }
 if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
     echo "[r64v2-tools] building sibling libs: ${SAT_LIBS[*]}"
     for lib in "${SAT_LIBS[@]}"; do
