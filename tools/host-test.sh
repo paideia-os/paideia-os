@@ -21,22 +21,27 @@ RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
 L1_LIBS=(libpdx-unicode-tables cat libpdx-audit shell)
 # --gated [name...]: run the gated libraries (only those named, if any).
 if [[ "${1:-}" == --gated ]]; then
-    shift; rc=0
-    for l in "${L1_LIBS[@]}"; do
-        if [[ $# -eq 0 || " $* " == *" ${l} "* ]]; then
-            "$0" "${REPO_ROOT}/tools/user/${l}" || rc=1
-        fi
-    done
+    shift; rc=0; logs=(); pids=()
+    want() { [[ ${NAMES} -eq 0 || " ${ARGS} " == *" $1 "* ]]; }
+    # Suites write to distinct build/host-test/<name> dirs, so they run concurrently.
+    suite() { local log; log="$(mktemp)"; logs+=("${log}"); "$0" "$@" >"${log}" 2>&1 & pids+=($!); }
+    NAMES=$#; ARGS="$*"
+    for l in "${L1_LIBS[@]}"; do want "${l}" && suite "${REPO_ROOT}/tools/user/${l}"; done
     # Kernel-runner suites (design/testing/kernel-test-runner.md), run natively.
-    if [[ $# -eq 0 || " $* " == *" compositor "* ]]; then
-        "$0" --src "${REPO_ROOT}/src/user/compositor" --src "${REPO_ROOT}/src/user/a11y" \
-             --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx || rc=1
-    fi
+    want compositor && suite --src "${REPO_ROOT}/src/user/compositor" --src "${REPO_ROOT}/src/user/a11y" \
+        --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx
     # ACPI table parsers against synthetic tables; madt/global_lock still need kernel services.
-    if [[ $# -eq 0 || " $* " == *" acpi "* ]]; then
-        "$0" --src "${REPO_ROOT}/src/kernel/acpi" \
-             "${REPO_ROOT}"/tests/kernel/acpi/{fadt,hpet,mcfg,rsdp,xsdt}_synth.pdx || rc=1
+    want acpi && suite --src "${REPO_ROOT}/src/kernel/acpi" \
+        "${REPO_ROOT}"/tests/kernel/acpi/{fadt,hpet,mcfg,rsdp,xsdt}_synth.pdx
+    if want kernel-misc; then
+        suite --src "${REPO_ROOT}/src/kernel/mm" "${REPO_ROOT}/tests/kernel/mm/uefi_physmap_synthetic.pdx"
+        suite --src "${REPO_ROOT}/src/kernel/core/syscall/handlers" \
+            "${REPO_ROOT}/tests/kernel/syscall/sched_affinity_synth.pdx"
     fi
+    for i in "${!pids[@]}"; do
+        wait "${pids[$i]}" || rc=1
+        cat "${logs[$i]}"; rm -f "${logs[$i]}"
+    done
     exit "${rc}"
 fi
 
