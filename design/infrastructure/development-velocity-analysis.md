@@ -730,7 +730,9 @@ Re-measure monthly and record here:
 | Confinement / pin rules in data | 0 / 0 | 853 / 633 (`tools/rules/`) |
 | `build.sh` lines | ~9,000 | 2,036 |
 | Opt-in `PAIDEIA_*` gates | 25, unrun | 3 (release, OVMF, hardware); r86/r87 promoted, the rest redundant, SKIP stubs or tracked in #2737/#2738 |
-| Call-site effect/capability closure | unchecked | gated; 824 gaps baselined |
+| Call-site effect/capability closure | unchecked | gated; 439 gaps baselined (824 at introduction) |
+| T3.3 ABI verifier | none | B1709/B1710/B1711 ratcheted; callee-saved violations 45 -> 4 (trampoline-restored handlers) |
+| T3.4 encoder pitfalls | 6 classes | test, imul r,imm, cmp r,[m], negative imm, narrow ALU, keyword labels: all accepted |
 
 ## 6. Risks and non-goals
 
