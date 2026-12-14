@@ -25,11 +25,16 @@ obj="${BUILD_DIR}/${rel%.pdx}.o"
 
 mkdir -p "$(dirname "${obj}")"
 
+# An object is reused only if the same compiler binary built it: switching to an
+# older binary (release vs dev-opt, PAIDEIA_AS override) must still rebuild.
+cc_id="${PAIDEIA_AS_ID:-$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")}"
+built_by=""
+[[ -f "${obj}.cc" ]] && read -r built_by <"${obj}.cc" || true
 if [[ -z "${NO_INCREMENTAL:-}" \
       && -f "${obj}" \
+      && "${built_by}" == "${cc_id}" \
       && ! "${pdx}" -nt "${obj}" \
-      && ! "${BASH_SOURCE[0]}" -nt "${obj}" \
-      && ! "${PAIDEIA_AS}" -nt "${obj}" ]]; then
+      && ! "${BASH_SOURCE[0]}" -nt "${obj}" ]]; then
     exit 0
 fi
 
@@ -37,6 +42,9 @@ echo "[build] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
 # Diagnostics are kept beside the object so cached objects keep them;
 # stack-ABI warnings (B1709/B1710) are ratcheted by verify-stack-abi.py, not echoed.
 rc=0
+rm -f "${obj}.cc"
 "${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}" 2>"${obj}.diag" || rc=$?
+# A failed compile must not leave an older object behind for the link to pick up.
+if [[ ${rc} -eq 0 ]]; then printf '%s\n' "${cc_id}" >"${obj}.cc"; else rm -f "${obj}"; fi
 awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10)\]/) } !skip' "${obj}.diag" >&2
 exit "${rc}"

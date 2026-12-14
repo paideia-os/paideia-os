@@ -7,9 +7,15 @@ const LIBS: &[&str] = &["libpdx-unicode-tables"];
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let pas = Command::new(root.join("tools/find-paideia-as.sh")).current_dir(&root).output().unwrap();
-    assert!(pas.status.success(), "find-paideia-as.sh: {}", String::from_utf8_lossy(&pas.stderr));
-    let pas = String::from_utf8(pas.stdout).unwrap().trim().to_string();
+    println!("cargo:rerun-if-env-changed=PAIDEIA_AS");
+    let pas = match std::env::var("PAIDEIA_AS") {
+        Ok(p) => p,
+        Err(_) => {
+            let o = Command::new(root.join("tools/find-paideia-as.sh")).current_dir(&root).output().unwrap();
+            assert!(o.status.success(), "find-paideia-as.sh: {}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8(o.stdout).unwrap().trim().to_string()
+        }
+    };
     println!("cargo:rerun-if-changed={pas}");
     for lib in LIBS {
         let src = root.join("tools/user").join(lib).join("src");

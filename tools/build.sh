@@ -8,6 +8,9 @@ set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 PAIDEIA_AS="$("${REPO_ROOT}/tools/find-paideia-as.sh")"
+# Compiler identity; stamps and per-object .cc sidecars must match it to be reused.
+PAIDEIA_AS_ID="$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")"
+export PAIDEIA_AS_ID
 BUILD_DIR="${REPO_ROOT}/build"
 KERNEL_SRC="${REPO_ROOT}/src/kernel"
 LINK_SCRIPT="${KERNEL_SRC}/link.ld"
@@ -125,7 +128,8 @@ STAMP="${BUILD_DIR}/.verified-stamp"
 case "${PAIDEIA_BUILD_MODE:-test}" in release|RELEASE|1) __WANT_MODE=release ;; *) __WANT_MODE=test ;; esac
 __MODE_SAME=0
 grep -q "PAIDEIA_BUILD_MODE=${__WANT_MODE}\$" "${KERNEL_SRC}/core/config/build_mode.pdx" 2>/dev/null && __MODE_SAME=1
-if [[ -z "${NO_INCREMENTAL:-}" && ${__MODE_SAME} -eq 1 && -f "${STAMP}" && -f "${BUILD_DIR}/kernel.elf" ]]; then
+__STAMP_CC=""; [[ -f "${STAMP}" ]] && read -r __STAMP_CC <"${STAMP}" || true
+if [[ -z "${NO_INCREMENTAL:-}" && ${__MODE_SAME} -eq 1 && "${__STAMP_CC}" == "${PAIDEIA_AS_ID}" && -f "${BUILD_DIR}/kernel.elf" ]]; then
     # All of src/, not just src/kernel: src/user, src/boot, ... are embedded
     # in kernel.elf, and an edit there must not be reported as a no-op.
     NEWEST_DEP=$(find \
@@ -163,7 +167,7 @@ if [[ -z "${NO_INCREMENTAL:-}" && ${__MODE_SAME} -eq 1 && -f "${STAMP}" && -f "$
         "${REPO_ROOT}/tools/verify-user-satellites.sh"
         # shellcheck disable=SC2086
         "${REPO_ROOT}/tools/host-test.sh" --gated ${CHANGED_SATS}
-        touch "${STAMP}"
+        printf '%s\n' "${PAIDEIA_AS_ID}" >"${STAMP}"
         echo "[ok] ${BUILD_DIR}/kernel.elf (kernel unaffected)"
         exit 0
     fi
@@ -329,7 +333,8 @@ SAT_STAMP="${BUILD_DIR}/user/.r64v2-tools-stamp"
 # the submodule now guarantees presence, so any absence is a submodule-
 # init failure that must hard-fail the build rather than paper over.
 SAT_NEEDS_BUILD=1
-if [[ -z "${NO_INCREMENTAL:-}" && -f "${SAT_STAMP}" ]]; then
+__SAT_CC=""; [[ -f "${SAT_STAMP}" ]] && read -r __SAT_CC <"${SAT_STAMP}" || true
+if [[ -z "${NO_INCREMENTAL:-}" && "${__SAT_CC}" == "${PAIDEIA_AS_ID}" ]]; then
     SAT_NEWEST=$(find \
         "${SAT_TOOLS_DIR}/libpdx-volume" \
         "${SAT_TOOLS_DIR}/libpdx-audit" \
@@ -425,7 +430,7 @@ if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
             echo "[r64v2-tools]   ${app}.elf -> 512 bytes (stub — link failed, see paideia-os#2348)"
         fi
     done
-    touch "${SAT_STAMP}"
+    printf '%s\n' "${PAIDEIA_AS_ID}" >"${SAT_STAMP}"
     echo "[r64v2-tools] OK -> build/user/{mkfs,mount,umount}.pdxfs.elf staged (real or stub per tool)"
 else
     echo "[r64v2-tools] skip (stamp fresh)"
@@ -2466,6 +2471,6 @@ fi
 
 # Fast-path stamp: touched only after every gate passes above. See
 # the fast-path check at the top of this script for the invariant.
-touch "${STAMP}"
+printf '%s\n' "${PAIDEIA_AS_ID}" >"${STAMP}"
 
 echo "[ok] ${BUILD_DIR}/kernel.elf"

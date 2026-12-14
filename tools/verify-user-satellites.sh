@@ -101,6 +101,10 @@ for lib in "${LIBS[@]}"; do
             # First diagnostic code, e.g. P0100 / B1705 / U1606.
             code="$(grep -oE '\b[A-Z][0-9]{4}\b' "${WORK}/${key}.log" | head -1 || true)"
             FAILURES+=("${lib}/src/${base}.pdx|${code:-?}|${key}")
+        elif grep -q '^warning\[B1710\]' "${WORK}/${key}.log"; then
+            # An unbalanced ret returns through a saved register: always a crash here.
+            failed=$((failed + 1))
+            FAILURES+=("${lib}/src/${base}.pdx|B1710|${key}")
         fi
     done
 done

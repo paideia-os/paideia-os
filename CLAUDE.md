@@ -23,8 +23,8 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - `bash tools/run-qemu.sh`: interactive boot.
 - Compiler fixes: `(cd tools/paideia-as && cargo build --profile dev-opt -p paideia-as)` rebuilds in seconds;
   `find-paideia-as.sh` uses whichever of dev-opt/release is newer (identical output).
-- `bash tools/host-test.sh <lib-dir>`: L1, runs a library's `*_run_all` / `*_case_*` functions
-  (`() -> u64 !{mem} @{}`, 0 = pass) natively on the host. Under 1 s.
+- `bash tools/host-test.sh <lib-dir>` (or `--src <dir>… <tests>`): L1, runs `() -> u64 !{mem} @{}` tests
+  (0 = pass) natively on the host. `--gated` runs every suite the push gate runs, in about 2 s.
 - `cargo test --offline --release --manifest-path tools/l2/Cargo.toml`: L2, proptest/differential tests of
   `.pdx` libraries against Rust references (`tools/l2/tests/`). Seconds.
 - `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
@@ -51,5 +51,7 @@ More rules:
 - `[u8; N] = "…"`: N is the literal's byte length, `\0` included (T0579 warns when shorter).
   Keep a fingerprint tag's declaration on one line.
 - rsp % 16 == 0 at every `call` (paideia-as B1709); `tools/rules/stack-abi-baseline.tsv` may only shrink.
+- An immediate outside i32 (and/or/xor/add/sub/cmp, `mov [mem], imm64`) is staged through r11;
+  U1617 rejects it while r11 is live. `and r, 0xFFFFFFFF` needs no scratch.
 - rcx, rsi, rdi, r8–r11 die at every `call` (`*_note` helpers write r10). Keep values in rbx/r12–r15,
   the stack, or recompute. `tools/verify-call-clobber.py` gates this; `// clobber-ok: <reason>` silences a reviewed read.

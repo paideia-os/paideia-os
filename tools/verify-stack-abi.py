@@ -16,7 +16,8 @@ LOC = re.compile(r"^\s*--> (.+?):\d+:\d+")
 def collect(root, build):
     hits = set()
     for diag in build.rglob("*.o.diag"):
-        if not diag.with_suffix("").exists():
+        # host-test compiles the same sources with whatever compiler it was given.
+        if not diag.with_suffix("").exists() or "host-test" in diag.relative_to(build).parts:
             continue
         pending = None
         for line in diag.read_text(errors="replace").splitlines():

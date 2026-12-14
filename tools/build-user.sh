@@ -173,7 +173,8 @@ fi
 # since the last complete run. The stamp lives in BUILD_DIR, so a partial run
 # (which wiped BUILD_DIR) never leaves a stale one.
 USER_STAMP="${BUILD_DIR}/.user-stamp"
-if [[ -z "${NO_INCREMENTAL:-}" && -f "${USER_STAMP}" ]]; then
+__USER_CC=""; [[ -f "${USER_STAMP}" ]] && read -r __USER_CC <"${USER_STAMP}" || true
+if [[ -z "${NO_INCREMENTAL:-}" && "${__USER_CC}" == "${PAIDEIA_AS_ID:-$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")}" ]]; then
     newer=$(find "${USER_SRC}" "${BASH_SOURCE[0]}" "${PAIDEIA_AS}" \
                  "${REPO_ROOT}/tools/compile-one.sh" "${REPO_ROOT}/tools/find-paideia-as.sh" \
                  "${REPO_ROOT}/tools/init_userbin_embed.S" "${REPO_ROOT}"/tools/verify-*.sh \
@@ -185,7 +186,7 @@ if [[ -z "${NO_INCREMENTAL:-}" && -f "${USER_STAMP}" ]]; then
 fi
 mkdir -p "${REPO_ROOT}/build/user-obj"
 USER_START="${REPO_ROOT}/build/user-obj/.run-start"
-touch "${USER_START}"
+stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}" >"${USER_START}"
 
 # Satellite-tool ELF preservation (design/build/satellite-elf-preservation.md).
 #
