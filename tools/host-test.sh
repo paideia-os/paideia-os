@@ -137,10 +137,17 @@ run_one() {
     if [[ -z "${fns}" ]]; then
         echo "skip ${name}: no host-runnable test functions"; echo 2 >"${out}/tests/${slug}.rc"; return
     fi
+    # `// host-test: prelude f...` runs the boot-order predecessors whose state the test reads.
+    local pre pobj=()
+    pre=$(grep -oP '^\s*// host-test: prelude \K.*' "${t}" | tr '\n' ' ' || true)
+    for f in ${pre}; do
+        local d; d=$(xargs -0 grep -lP "^\s*pub let ${f} :" <"${out}/tests.list" | head -1)
+        [[ -n "${d}" && "${d}" != "${t}" ]] && { d="${out}/tobj/${d#/}"; pobj+=("${d%.pdx}.o"); }
+    done
     c="${out}/tests/${slug}_main.c"
     {
         echo 'typedef unsigned long u64;'
-        for f in ${fns}; do echo "u64 ${f}(void);"; done
+        for f in ${pre} ${fns}; do echo "u64 ${f}(void);"; done
         for f in ${klog_fns}; do echo "__attribute__((weak)) u64 ${f}(void) { return 0; }"; done
         cat <<'C'
 static long sys3(long n, long a, long b, long c) {
@@ -159,6 +166,7 @@ static int check(const char *n, u64 r) { put(r ? "FAIL " : "ok   "); put(n); if 
 __attribute__((force_align_arg_pointer)) void _start(void) {
     int bad = 0;
 C
+        for f in ${pre}; do echo "    bad += check(\"prelude::${f}\", ${f}());"; done
         for f in ${fns}; do echo "    bad += check(\"${name}::${f}\", ${f}());"; done
         echo '    sys3(60, bad, 0, 0); for (;;) {}'
         echo '}'
@@ -173,7 +181,7 @@ C
     fi
     elf="${out}/tests/${slug}.elf"
     # shellcheck disable=SC2086
-    if ! ld -t -t -static -nostdlib ${ld_defsyms} -o "${elf}" "${c%.c}.o" "${obj}" "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" \
+    if ! ld -t -t -static -nostdlib ${ld_defsyms} -o "${elf}" "${c%.c}.o" "${obj}" ${pobj[@]+"${pobj[@]}"} "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" \
             >"${out}/tests/${slug}.deps" 2>"${out}/tests/${slug}.ld.log"; then
         echo "FAIL ${name}: link ($(grep -oP "undefined reference to \`\K[^']+" "${out}/tests/${slug}.ld.log" | sort -u | head -3 | tr '\n' ' ')...; see ${out#"${REPO_ROOT}"/}/tests/${slug}.ld.log)"
         echo 1 >"${out}/tests/${slug}.rc"; return
@@ -181,6 +189,7 @@ C
     rc=0; timeout 10 "${elf}" || rc=1
     echo "${rc}" >"${out}/tests/${slug}.rc"
 }
+printf '%s\0' "${tests[@]}" >"${out}/tests.list"
 export -f run_one tobj
 export out sig klog_fns RUNTIME_A REPO_ROOT ld_defsyms
 declare -A xfail=()

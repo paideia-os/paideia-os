@@ -27,6 +27,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - `bash tools/host-test.sh <lib-dir>` (or `--src <dir>… <tests>`): L1, runs `() -> u64 !{mem} @{}` tests
   (0 = pass) natively on the host. `--gated` runs every suite the push gate runs, in about 4 s; its `kernel` suite runs
   every `tests/kernel` witness, except those in `tools/rules/l1-kernel-xfail.tsv` (that list may only shrink).
+  A witness that reads state an earlier boot witness sets up declares it: `// host-test: prelude <fn>…`.
 - `cargo test --offline --release --manifest-path tools/l2/Cargo.toml`: L2, proptest/differential tests of
   `.pdx` libraries against Rust references (`tools/l2/tests/`). Seconds.
 - `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
