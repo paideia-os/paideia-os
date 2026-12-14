@@ -348,11 +348,13 @@ if [[ -z "${NO_INCREMENTAL:-}" && -f "${SAT_STAMP}" ]]; then
     fi
 fi
 
+# Satellite stack-ABI warnings (B1709/B1710) are not ratcheted yet; keep them out of the log.
+sat_run() { "$@" 2> >(awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10)\]/) } !skip' >&2); }
 if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
     echo "[r64v2-tools] building sibling libs: ${SAT_LIBS[*]}"
     for lib in "${SAT_LIBS[@]}"; do
         echo "[r64v2-tools] lib ${lib}"
-        "${SAT_TOOLS_DIR}/${lib}/tools/build.sh"
+        sat_run "${SAT_TOOLS_DIR}/${lib}/tools/build.sh"
     done
 
     # Stage filtered lib obj dirs — the raw build-out/ carries
@@ -390,7 +392,7 @@ if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
     declare -A SAT_APP_PID
     for app in "${SAT_APPS[@]}"; do
         (
-            "${SAT_TOOLS_DIR}/${app}/tools/build.sh" \
+            sat_run "${SAT_TOOLS_DIR}/${app}/tools/build.sh" \
                 --extra-obj-dir "${BUILD_DIR}/user/libpdx-volume-link" \
                 --extra-obj-dir "${BUILD_DIR}/user/libpdx-audit-link" \
                 --extra-obj-dir "${BUILD_DIR}/user/libpdx-argv-link" \
@@ -748,6 +750,7 @@ echo "[opregion-confine] _op_region_table confined to core/cap/kind_op_region.o"
 
 # Symbol confinement and signature pins: data in tools/rules/, one pass over every object.
 python3 -I "${REPO_ROOT}/tools/verify-rules.py" "${REPO_ROOT}" "${BUILD_DIR}" "${OBJECTS[@]}"
+python3 -I "${REPO_ROOT}/tools/verify-stack-abi.py" "${REPO_ROOT}" "${BUILD_DIR}"
 
 # ---------------------------------------------------------------------------
 # R30.M5-003 (#1072): I²C REGISTER-PATH CONFINEMENT.

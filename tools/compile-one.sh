@@ -34,4 +34,9 @@ if [[ -z "${NO_INCREMENTAL:-}" \
 fi
 
 echo "[build] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
-"${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}"
+# Diagnostics are kept beside the object so cached objects keep them;
+# stack-ABI warnings (B1709/B1710) are ratcheted by verify-stack-abi.py, not echoed.
+rc=0
+"${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}" 2>"${obj}.diag" || rc=$?
+awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10)\]/) } !skip' "${obj}.diag" >&2
+exit "${rc}"

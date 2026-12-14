@@ -46,5 +46,6 @@ More rules:
 - `mov_b reg, [mem]` writes only the low byte. Put `xor reg, reg` first when the full register is read.
 - `[u8; N] = "…"`: N is the literal's byte length, `\0` included (T0579 warns when shorter).
   Keep a fingerprint tag's declaration on one line.
+- rsp % 16 == 0 at every `call` (paideia-as B1709); `tools/rules/stack-abi-baseline.tsv` may only shrink.
 - rcx, rsi, rdi, r8–r11 die at every `call` (`*_note` helpers write r10). Keep values in rbx/r12–r15,
   the stack, or recompute. `tools/verify-call-clobber.py` gates this; `// clobber-ok: <reason>` silences a reviewed read.

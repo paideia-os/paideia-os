@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Stack-ABI ratchet: paideia-as B1709 (misaligned call) / B1710 (unbalanced ret)
+warnings in src/ and tests/, read from the per-object `.diag` files compile-one.sh
+writes, must be a subset of tools/rules/stack-abi-baseline.tsv. Fixed entries must be removed.
+
+Usage: verify-stack-abi.py <repo-root> <build-dir> [--update]
+"""
+import pathlib
+import re
+import sys
+
+WARN = re.compile(r"^warning\[(B1709|B1710)\]: \w+ in `([^`]+)`")
+LOC = re.compile(r"^\s*--> (.+?):\d+:\d+")
+
+
+def collect(root, build):
+    hits = set()
+    for diag in build.rglob("*.o.diag"):
+        if not diag.with_suffix("").exists():
+            continue
+        pending = None
+        for line in diag.read_text(errors="replace").splitlines():
+            m = WARN.match(line)
+            if m:
+                pending = (m.group(1), m.group(2))
+                continue
+            m = LOC.match(line)
+            if m and pending:
+                path = pathlib.Path(m.group(1))
+                if path.is_absolute():
+                    path = path.relative_to(root) if path.is_relative_to(root) else path
+                # Satellites (tools/user) are not ratcheted yet.
+                if path.parts[:1] in (("src",), ("tests",)) and (root / path).exists():
+                    hits.add((str(path), pending[1], pending[0]))
+                pending = None
+    return hits
+
+
+def main():
+    root, build = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
+    base_file = root / "tools/rules/stack-abi-baseline.tsv"
+    hits = collect(root, build)
+    if "--update" in sys.argv:
+        rows = sorted(hits)
+        base_file.write_text("# path\tfunction\tcode -- existing stack-ABI violations; may only shrink.\n"
+                             + "".join("\t".join(r) + "\n" for r in rows))
+        print(f"[stack-abi] baseline written: {len(rows)} entries")
+        return 0
+    base = {tuple(l.split("\t")) for l in base_file.read_text().splitlines()
+            if l and not l.startswith("#")}
+    new, fixed = sorted(hits - base), sorted(base - hits)
+    for path, fn, code in new:
+        print(f"[stack-abi] FAIL - new {code} in {fn} ({path}); "
+              f"{'push/sub rsp so rsp % 16 == 0 at the call' if code == 'B1709' else 'balance the stack before ret'}",
+              file=sys.stderr)
+    for path, fn, code in fixed:
+        print(f"[stack-abi] FAIL - {code} in {fn} ({path}) is fixed; delete its baseline row", file=sys.stderr)
+    if new or fixed:
+        print(f"[stack-abi] {len(new)} new, {len(fixed)} fixed; baseline: {base_file.relative_to(root)}",
+              file=sys.stderr)
+        return 1
+    print(f"[stack-abi] OK ({len(hits)} baselined violations, none new)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
