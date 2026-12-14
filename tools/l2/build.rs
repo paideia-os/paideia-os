@@ -1,0 +1,39 @@
+//! Compiles each library under test into a static archive with the build's paideia-as.
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const LIBS: &[&str] = &["libpdx-unicode-tables"];
+
+fn main() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let pas = Command::new(root.join("tools/find-paideia-as.sh")).current_dir(&root).output().unwrap();
+    assert!(pas.status.success(), "find-paideia-as.sh: {}", String::from_utf8_lossy(&pas.stderr));
+    let pas = String::from_utf8(pas.stdout).unwrap().trim().to_string();
+    println!("cargo:rerun-if-changed={pas}");
+    for lib in LIBS {
+        let src = root.join("tools/user").join(lib).join("src");
+        println!("cargo:rerun-if-changed={}", src.display());
+        let mut objs = Vec::new();
+        for entry in std::fs::read_dir(&src).unwrap() {
+            let p = entry.unwrap().path();
+            if p.extension().is_some_and(|e| e == "pdx") {
+                let obj = out.join(format!("{lib}-{}.o", p.file_stem().unwrap().to_string_lossy()));
+                compile(&pas, &p, &obj);
+                objs.push(obj);
+            }
+        }
+        let name = lib.replace(['-', '.'], "_");
+        let archive = out.join(format!("lib{name}.a"));
+        let _ = std::fs::remove_file(&archive);
+        let st = Command::new("ar").arg("rcs").arg(&archive).args(&objs).status().unwrap();
+        assert!(st.success(), "ar failed for {lib}");
+        // Tests reference the symbols directly; the (empty) lib crate does not.
+        println!("cargo:rustc-link-arg-tests={}", archive.display());
+    }
+}
+
+fn compile(pas: &str, src: &Path, obj: &Path) {
+    let o = Command::new(pas).args(["build", "--emit", "elf64"]).arg(src).arg("-o").arg(obj).output().unwrap();
+    assert!(o.status.success(), "paideia-as {}: {}", src.display(), String::from_utf8_lossy(&o.stderr));
+}

@@ -25,6 +25,8 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
   `find-paideia-as.sh` uses whichever of dev-opt/release is newer (identical output).
 - `bash tools/host-test.sh <lib-dir>`: L1, runs a library's `*_run_all` / `*_case_*` functions
   (`() -> u64 !{mem} @{}`, 0 = pass) natively on the host. Under 1 s.
+- `cargo test --offline --release --manifest-path tools/l2/Cargo.toml`: L2, proptest/differential tests of
+  `.pdx` libraries against Rust references (`tools/l2/tests/`). Seconds.
 - `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
   Set `SMOKE_FULL_TIMEOUT=1` to run it to the limit.
 - `bash .githooks/pre-push`: push gate, under a minute. Enable it once with `bash tools/setup-dev.sh`.
