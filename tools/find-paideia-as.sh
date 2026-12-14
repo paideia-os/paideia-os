@@ -42,8 +42,8 @@ fi
 # Freshness gate: binary mtime must be >= submodule HEAD commit time.
 # Prevents silent staleness when submodule advances but target/ wasn't rebuilt.
 # (Surfaced by PA8-m1-002c #903: stale binary masqueraded as encoder bug.)
-# Newest commit touching compiler inputs; docs-only commits leave the binary current.
-SUBMODULE_HEAD_TIME=$(git -C "${REPO_ROOT}/tools/paideia-as" log -1 --format=%ct HEAD -- crates Cargo.toml Cargo.lock 2>/dev/null || echo "0")
+# Newest commit touching compiler inputs; docs- and test-only commits leave the binary current.
+SUBMODULE_HEAD_TIME=$(git -C "${REPO_ROOT}/tools/paideia-as" log -1 --format=%ct HEAD -- crates ':(exclude,glob)crates/*/tests/**' Cargo.toml Cargo.lock 2>/dev/null || echo "0")
 BINARY_TIME=$(stat -c %Y "${SUBMODULE_BIN}" 2>/dev/null || echo "0")
 if [[ "${BINARY_TIME}" -lt "${SUBMODULE_HEAD_TIME}" ]]; then
     echo "paideia-as binary is older than submodule HEAD; rebuild required" >&2
