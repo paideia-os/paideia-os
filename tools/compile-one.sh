@@ -28,7 +28,11 @@ mkdir -p "$(dirname "${obj}")"
 
 # An object is reused only if the same compiler binary built it: switching to an
 # older binary (release vs dev-opt, PAIDEIA_AS override) must still rebuild.
-cc_id="${PAIDEIA_AS_ID:-$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")}"
+# In-tree kernel and user code binds private data LOCAL (T3.2); satellites migrate later.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+flags=""
+case "${pdx}" in "${root}"/src/* | "${root}"/tests/kernel/*) flags="--strict-binding" ;; esac
+cc_id="${PAIDEIA_AS_ID:-$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")}${flags:+ ${flags}}"
 built_by=""
 [[ -f "${obj}.cc" ]] && read -r built_by <"${obj}.cc" || true
 # Early cutoff: the .cc stamp marks when the object was last verified current; the
@@ -51,7 +55,7 @@ if [[ "${cas}" != off ]]; then
         mkdir -p "${cas}/cc"
         sha256sum <"${PAIDEIA_AS}" | cut -c1-64 >"${memo}.$$" && mv "${memo}.$$" "${memo}"
     fi
-    key="$(cat "${memo}" "${pdx}" "${BASH_SOURCE[0]}" | sha256sum | cut -c1-64)"
+    key="$({ cat "${memo}" "${pdx}" "${BASH_SOURCE[0]}"; printf '%s' "${flags}"; } | sha256sum | cut -c1-64)"
     ent="${cas}/${key:0:2}/${key}"
     if [[ -z "${NO_INCREMENTAL:-}" && -f "${ent}.o" && -f "${ent}.diag" ]]; then
         rm -f "${obj}.cc"
@@ -68,7 +72,7 @@ echo "[build] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
 # stack-ABI warnings (B1709/B1710) are ratcheted by verify-stack-abi.py, not echoed.
 rc=0
 rm -f "${obj}.cc"
-"${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}.new.$$" 2>"${obj}.diag" || rc=$?
+"${PAIDEIA_AS}" build --emit elf64 ${flags} "${pdx}" -o "${obj}.new.$$" 2>"${obj}.diag" || rc=$?
 # A failed compile must not leave an older object behind for the link to pick up.
 if [[ ${rc} -eq 0 ]]; then
     if cmp -s "${obj}.new.$$" "${obj}"; then rm -f "${obj}.new.$$"; else mv "${obj}.new.$$" "${obj}"; fi

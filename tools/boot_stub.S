@@ -1328,34 +1328,7 @@ tag_m1_s1d1: .ascii "M1 S1D1\0"
 .align 8
 tag_m1_sxd: .ascii "M1 SXD\0"
 
-# M1-004 (#686): per-arity wrappers witness KV keys
-.global k_cr2
-.align 8
-k_cr2: .ascii "cr2\0"
-
-.global k_vec
-.align 8
-k_vec: .ascii "vec\0"
-
-.global k_err
-.align 8
-k_err: .ascii "err\0"
-
-.global k_rip
-.align 8
-k_rip: .ascii "rip\0"
-
-.global k_cs
-.align 8
-k_cs: .ascii "cs\0"
-
-.global k_pid
-.align 8
-k_pid: .ascii "pid\0"
-
-.global k_line
-.align 8
-k_line: .ascii "line\0"
+# Per-arity witness KV keys (k_cr2 … k_line) are defined once, in core/klog/keys.pdx.
 
 
 # R20b.M1-001 (#1552): KIND_IPC_ENDPOINT capability witness — post-R20 IPC
