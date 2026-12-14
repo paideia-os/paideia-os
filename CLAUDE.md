@@ -19,7 +19,8 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 ## Build and test
 
 - `bash tools/build.sh`: full build and all gates. A no-op build takes under 1 s.
-  When nothing is cached, expect about 30 s.
+  When nothing is cached, expect about 30 s. Objects are also kept in a content-addressed store shared by
+  worktrees and compiler switches (`~/.cache/paideia/cas`; `PAIDEIA_CAS=off` disables).
 - `bash tools/run-qemu.sh`: interactive boot.
 - Compiler fixes: `(cd tools/paideia-as && cargo build --profile dev-opt -p paideia-as)` rebuilds in seconds;
   `find-paideia-as.sh` uses whichever of dev-opt/release is newer (identical output).

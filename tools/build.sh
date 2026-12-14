@@ -573,6 +573,13 @@ export PAIDEIA_AS BUILD_DIR
 export NO_INCREMENTAL="${NO_INCREMENTAL:-}"
 PARALLEL_JOBS="${PARALLEL_JOBS:-$(nproc)}"
 
+# Object-store entries (compile-one.sh) unused for 30 days are pruned, at most once a day.
+CAS="${PAIDEIA_CAS:-${HOME}/.cache/paideia/cas}"
+if [[ "${CAS}" != off && -d "${CAS}" && -z "$(find "${CAS}/.pruned" -mtime -1 2>/dev/null)" ]]; then
+    touch "${CAS}/.pruned"
+    (find "${CAS}" -name '*.o' -mtime +30 -exec sh -c 'rm -f "$1" "${1%.o}.diag"' _ {} \; &) >/dev/null 2>&1
+fi
+
 find "${KERNEL_SRC}" -name '*.pdx' -print0 \
   | python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "${KERNEL_SRC}" \
   | xargs -0 -r -n1 -P "${PARALLEL_JOBS}" -I{} \

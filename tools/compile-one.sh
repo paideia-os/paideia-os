@@ -10,6 +10,7 @@
 #   PAIDEIA_AS       — compiler binary
 #   BUILD_DIR        — build output root
 #   NO_INCREMENTAL   — if non-empty, always compile
+#   PAIDEIA_CAS      — object store shared by worktrees (default ~/.cache/paideia/cas; "off" disables)
 #
 # Rebuild key: source, compiler binary, and this script (which holds the
 # compile flags). Files compile standalone (no imports), so that is complete.
@@ -38,6 +39,28 @@ if [[ -z "${NO_INCREMENTAL:-}" \
     exit 0
 fi
 
+# Content-addressed store: objects are path-independent, so any worktree or compiler switch that saw
+# these bytes before reuses them. Diagnostics carry the source path, stored as @SRC@.
+cas="${PAIDEIA_CAS:-${HOME}/.cache/paideia/cas}"
+key=""
+if [[ "${cas}" != off ]]; then
+    memo="${cas}/cc/$(printf '%s' "${cc_id}" | sha256sum | cut -c1-32)"
+    if [[ ! -s "${memo}" ]]; then
+        mkdir -p "${cas}/cc"
+        sha256sum <"${PAIDEIA_AS}" | cut -c1-64 >"${memo}.$$" && mv "${memo}.$$" "${memo}"
+    fi
+    key="$(cat "${memo}" "${pdx}" "${BASH_SOURCE[0]}" | sha256sum | cut -c1-64)"
+    ent="${cas}/${key:0:2}/${key}"
+    if [[ -z "${NO_INCREMENTAL:-}" && -f "${ent}.o" && -f "${ent}.diag" ]]; then
+        rm -f "${obj}.cc"
+        cp "${ent}.o" "${obj}.tmp.$$" && mv "${obj}.tmp.$$" "${obj}"
+        sed "s|@SRC@|${pdx//|/\\|}|g" "${ent}.diag" >"${obj}.diag"
+        touch "${ent}.o"
+        printf '%s\n' "${cc_id}" >"${obj}.cc"
+        exit 0
+    fi
+fi
+
 echo "[build] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
 # Diagnostics are kept beside the object so cached objects keep them;
 # stack-ABI warnings (B1709/B1710) are ratcheted by verify-stack-abi.py, not echoed.
@@ -45,6 +68,15 @@ rc=0
 rm -f "${obj}.cc"
 "${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}" 2>"${obj}.diag" || rc=$?
 # A failed compile must not leave an older object behind for the link to pick up.
-if [[ ${rc} -eq 0 ]]; then printf '%s\n' "${cc_id}" >"${obj}.cc"; else rm -f "${obj}"; fi
+if [[ ${rc} -eq 0 ]]; then
+    printf '%s\n' "${cc_id}" >"${obj}.cc"
+    if [[ -n "${key}" ]]; then
+        mkdir -p "${cas}/${key:0:2}"
+        cp "${obj}" "${ent}.o.$$" && mv "${ent}.o.$$" "${ent}.o"
+        sed "s|${pdx//|/\\|}|@SRC@|g" "${obj}.diag" >"${ent}.diag.$$" && mv "${ent}.diag.$$" "${ent}.diag"
+    fi
+else
+    rm -f "${obj}"
+fi
 awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10)\]/) } !skip' "${obj}.diag" >&2
 exit "${rc}"
