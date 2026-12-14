@@ -143,7 +143,7 @@ script's own header for the exact contract.
 | `acpi` | 7 of 9 | `*_synth_witness` | `!{mem}@{}` | none (host L1 only) | Run natively via `host-test.sh --gated`; klog calls are weak no-ops there. `gpe_synth` and `evt_route_synth` need privileged effects (L3). |
 
 Every other `tests/kernel` witness runs natively in the `kernel` suite (`host-test.sh --gated kernel`, any effect row):
-362 of 421 files pass; `tools/rules/l1-kernel-xfail.tsv` lists the rest with the reason, and may only shrink.
+370 of 421 files pass; `tools/rules/l1-kernel-xfail.tsv` lists the rest with the reason, and may only shrink.
 
 A new subsystem's test battery should target the `compositor` row's
 shape from its first file, not the `postui-desktop` row's.

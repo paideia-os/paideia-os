@@ -151,6 +151,9 @@ static void put(const char *s) { long n = 0; while (s[n]) n++; sys3(1, 1, (long)
 static void hex(u64 v) { char b[19] = "0x"; for (int i = 0; i < 16; i++) b[2 + i] = "0123456789abcdef"[(v >> (60 - 4 * i)) & 15]; b[18] = 0; put(b); }
 // Kernel witnesses log through uart_puts; on the host the log is dropped.
 __attribute__((weak)) void uart_puts(const char *s) { (void)s; }
+__attribute__((weak)) void uart_putc(u64 c) { (void)c; }
+// The host runs as CPU 0 (the kernel reads the index from the GS base MSR).
+__attribute__((weak)) u64 gs_base_read_cpu_idx(void) { return 0; }
 static int check(const char *n, u64 r) { put(r ? "FAIL " : "ok   "); put(n); if (r) { put(" -> "); hex(r); } put("\n"); return r != 0; }
 // The kernel enters _start with rsp % 16 == 0, not the 8 a call would leave.
 __attribute__((force_align_arg_pointer)) void _start(void) {
