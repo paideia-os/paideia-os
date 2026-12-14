@@ -81,8 +81,10 @@ if [[ ! -x "${PAS}" ]]; then
     exit 1
 fi
 
-WORK="$(mktemp -d)"
-trap 'rm -rf "${WORK}"' EXIT
+# Persistent object dir: compile-one.sh's cache skips unchanged modules (same compiler only).
+WORK="${REPO_ROOT}/build/user-satellites"
+export PAIDEIA_AS="${PAS}"
+export PAIDEIA_AS_ID="${PAIDEIA_AS_ID:-$(stat -Lc '%n:%s:%Y' "${PAS}")}"
 
 total=0
 failed=0
@@ -98,25 +100,28 @@ for lib in "${LIBS[@]}"; do
     fi
 
     # Slug the library path so two satellites' same-named modules get
-    # distinct log and object files.
-    slug="${lib//\//_}"
+    # distinct object files.
+    out="${WORK}/${lib//\//_}"
+    printf '%s\0' "${src}"/*.pdx \
+      | BUILD_DIR="${out}" python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "${src}" \
+      | BUILD_DIR="${out}" xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${src}" \
+          >/dev/null 2>&1 || true
 
     for f in "${src}"/*.pdx; do
         [[ -e "${f}" ]] || continue
         base="$(basename "${f}" .pdx)"
-        key="${slug}__${base}"
+        diag="${out}/${base}.o.diag"
         total=$((total + 1))
 
-        if ! "${PAS}" build --emit elf64 "${f}" -o "${WORK}/${key}.o" \
-                >"${WORK}/${key}.log" 2>&1; then
+        if [[ ! -f "${out}/${base}.o" ]]; then
             failed=$((failed + 1))
             # First diagnostic code, e.g. P0100 / B1705 / U1606.
-            code="$(grep -oE '\b[A-Z][0-9]{4}\b' "${WORK}/${key}.log" | head -1 || true)"
-            FAILURES+=("${lib}/src/${base}.pdx|${code:-?}|${key}")
-        elif grep -q '^warning\[B1710\]' "${WORK}/${key}.log"; then
+            code="$(grep -oE '\b[A-Z][0-9]{4}\b' "${diag}" 2>/dev/null | head -1 || true)"
+            FAILURES+=("${lib}/src/${base}.pdx|${code:-?}|${diag}")
+        elif grep -q '^warning\[B1710\]' "${diag}"; then
             # An unbalanced ret returns through a saved register: always a crash here.
             failed=$((failed + 1))
-            FAILURES+=("${lib}/src/${base}.pdx|B1710|${key}")
+            FAILURES+=("${lib}/src/${base}.pdx|B1710|${diag}")
         fi
     done
 done
@@ -134,7 +139,7 @@ if [[ ${failed} -ne 0 ]]; then
         echo "  ${path}  [${code}]" >&2
         # Replay the compiler's own diagnostic so the failure is actionable
         # from the build log alone, without a second manual invocation.
-        sed -n '1,12p' "${WORK}/${key}.log" | sed 's/^/      /' >&2
+        sed -n '1,12p' "${key}" | sed 's/^/      /' >&2
     done
     exit 1
 fi

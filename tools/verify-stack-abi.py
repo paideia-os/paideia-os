@@ -2,7 +2,7 @@
 """Stack-ABI ratchet: paideia-as B1709 (misaligned call) / B1710 (unbalanced ret)
 warnings in src/ and tests/, read from the per-object `.diag` files compile-one.sh
 writes, must be a subset of tools/rules/stack-abi-baseline.tsv. Fixed entries must be removed.
---satellites: tools/user instead, from verify-user-satellites.sh's `*.log` files,
+--satellites: tools/user instead, from verify-user-satellites.sh's objects,
 against tools/rules/stack-abi-satellites.tsv.
 
 Usage: verify-stack-abi.py <repo-root> <build-dir> [--update] [--satellites]
@@ -18,9 +18,9 @@ LOC = re.compile(r"^\s*--> (.+?):\d+:\d+")
 def collect(root, build, satellites):
     hits = set()
     scope = (("tools", "user"),) if satellites else (("src",), ("tests",))
-    for diag in build.rglob("*.log" if satellites else "*.o.diag"):
+    for diag in build.rglob("*.o.diag"):
         # host-test compiles the same sources with whatever compiler it was given.
-        if not satellites and (not diag.with_suffix("").exists() or "host-test" in diag.relative_to(build).parts):
+        if not diag.with_suffix("").exists() or (not satellites and "host-test" in diag.relative_to(build).parts):
             continue
         pending = None
         for line in diag.read_text(errors="replace").splitlines():

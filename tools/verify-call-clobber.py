@@ -6,11 +6,13 @@ Heuristic: no CFG; a label ends the scan; push/pop pairs in a callee count as
 preserved; rdx is exempt (rax:rdx pair returns). Silence a reviewed read with
 `// clobber-ok: <reason>` on the reading line.
 
-Usage: verify-call-clobber.py <dir-or-file>...   (exit 1 on any hit)
+Usage: verify-call-clobber.py [--cache <file>] <dir-or-file>...   (exit 1 on any hit)
 """
 import collections
 import functools
+import os
 import pathlib
+import pickle
 import re
 import sys
 
@@ -32,10 +34,36 @@ BLOCK = re.compile(r"^\s*block:\s*\{")
 ARGSPLIT = re.compile(r",(?![^\[]*\])")
 
 
-def parse(paths):
-    """{(file, fn): [(line, stmt, suppressed)]}"""
-    bodies = {}
+def parse(paths, cache_file=None):
+    """{(file, fn): [(line, stmt, suppressed)]}; per-file results cached by (mtime, size)."""
+    cache, fresh, bodies = {}, {}, {}
+    if cache_file and os.path.exists(cache_file):
+        try:
+            with open(cache_file, "rb") as f:
+                cache = pickle.load(f)
+        except Exception:
+            cache = {}
     for p in paths:
+        st = os.stat(p)
+        stamp = (st.st_mtime_ns, st.st_size)
+        hit = cache.get(str(p))
+        if hit and hit[0] == stamp:
+            fresh[str(p)] = hit
+            bodies.update(hit[1])
+            continue
+        mine = parse_one(p)
+        fresh[str(p)] = (stamp, mine)
+        bodies.update(mine)
+    if cache_file:
+        with open(cache_file + ".tmp", "wb") as f:
+            pickle.dump(fresh, f)
+        os.replace(cache_file + ".tmp", cache_file)
+    return bodies
+
+
+def parse_one(p):
+    bodies = {}
+    if True:
         key, inblock = None, False
         for i, raw in enumerate(p.read_text(errors="replace").splitlines(), 1):
             m = FN.match(raw) if "let" in raw else None
@@ -93,11 +121,14 @@ def effects(stmt):
 
 
 def main(argv):
+    cache_file = None
+    if argv[:1] == ["--cache"]:
+        cache_file, argv = argv[1], argv[2:]
     paths = []
     for a in argv:
         p = pathlib.Path(a)
         paths += sorted(p.rglob("*.pdx")) if p.is_dir() else [p]
-    bodies = parse(paths)
+    bodies = parse(paths, cache_file)
     by_name = collections.defaultdict(list)
     for key in bodies:
         by_name[key[1]].append(key)
