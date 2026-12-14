@@ -5,6 +5,13 @@
 
 set -euo pipefail
 
+# PAIDEIA_AS_BIN pins a specific binary (e.g. a verified copy while the compiler is being changed).
+if [[ -n "${PAIDEIA_AS_BIN:-}" ]]; then
+    [[ -x "${PAIDEIA_AS_BIN}" ]] || { echo "PAIDEIA_AS_BIN is not executable: ${PAIDEIA_AS_BIN}" >&2; exit 1; }
+    echo "${PAIDEIA_AS_BIN}"
+    exit 0
+fi
+
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 SUBMODULE_BIN="${REPO_ROOT}/tools/paideia-as/target/release/paideia-as"
 # The dev-opt profile (fast compiler iteration) wins when it is the newer build.

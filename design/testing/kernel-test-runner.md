@@ -144,3 +144,9 @@ script's own header for the exact contract.
 
 A new subsystem's test battery should target the `compositor` row's
 shape from its first file, not the `postui-desktop` row's.
+
+## 5. Witnesses out of `kernel.elf` (measured 2026-12-13)
+
+All 421 `tests/kernel` objects and 104 `src/kernel/boot/witness` files link into every kernel; release mode only flips `_kernel_build_mode`.
+Production code reaches them through two edges: `kernel_main.o` calls 91 witness entry points, and `boot/witness/r30_platform.o` makes 369 of the 375 references into `tests/kernel`.
+Blocker: some entry points do real bring-up (`witness_bin_seeds`, `witness_r102_init_spawn`, `witness_r106_shell_tty_seed`, `witness_early_mm`, `fd_hygiene_witness_bringup`). Move those into a bring-up module first; the remaining calls then become one `boot_witnesses()` call that a production link resolves to a stub.
