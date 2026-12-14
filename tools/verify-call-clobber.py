@@ -24,6 +24,9 @@ ALIAS = {r: r for r in _SUBS}
 for r64, subs in _SUBS.items():
     for s in subs.split():
         ALIAS[s] = r64
+# 8/16-bit writes (and mov_b/mov_w) merge into the register, so they also read it.
+NARROW = {s for subs in _SUBS.values() for s in subs.split() if not s.startswith("e") and not s.endswith("d")}
+MERGE_OPS = {"mov_b", "mov_w", "sete", "setne", "setz", "setnz"}
 REG = re.compile(r"\b(" + "|".join(sorted(ALIAS, key=len, reverse=True)) + r")\b")
 FN = re.compile(r"^\s*(?:pub\s+)?let\s+([A-Za-z_]\w*)\s*:")
 LABEL = re.compile(r"^[A-Za-z_]\w*:$")
@@ -101,11 +104,11 @@ def effects(stmt):
         regs = {ALIAS[x] for x in REG.findall(a)}
         if k == 0 and not a.startswith("[") and op not in NO_DEST and not op.startswith("j"):
             w |= regs
-            if op not in PURE_DEST:
+            if op not in PURE_DEST or op in MERGE_OPS or a in NARROW:
                 r |= regs
         else:
             r |= regs
-    if op in ("xor", "sub") and len(args) == 2 and args[0] == args[1]:
+    if op in ("xor", "sub") and len(args) == 2 and args[0] == args[1] and args[0] not in NARROW:
         r = set()
     if op in ("rdtsc", "rdmsr"):
         w |= {"rax", "rdx"}
