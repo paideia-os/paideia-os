@@ -91,29 +91,22 @@ done
 # symbol that is NOT on the exempt list, require the file to
 # also reference KIND_DISPLAY_TIMELINE or dpt_row_signal or
 # dpy_timeline_wait_le.
+# Files that commit or present but never name the timeline substrate (two greps, not two per file).
 while IFS= read -r pdx; do
     rel="${pdx#"${REPO_ROOT}/"}"
-
-    # Skip exempt.
     for ex in "${EXEMPT_COMMIT_PAIRING[@]}"; do
         if [[ "${rel}" == "${ex}" ]]; then
             continue 2
         fi
     done
-
-    if ! grep -qE 'commit_frame|present_flush' "${pdx}"; then
-        continue
-    fi
-
-    if ! grep -qE 'KIND_DISPLAY_TIMELINE|dpt_row_signal|dpy_timeline_wait_le' "${pdx}"; then
-        echo "[implicit-sync-forbidden] FAIL: ${rel} commits or presents a" >&2
-        echo "    frame but does not reference the KIND_DISPLAY_TIMELINE" >&2
-        echo "    substrate. P1 (no implicit sync) requires every buffer" >&2
-        echo "    handoff to name a (timeline_id, value)." >&2
-        echo "    See design/roadmap/next-wave-synthesis.md §4 P1." >&2
-        FAIL=1
-    fi
-done < <(find "${SRC}" -name '*.pdx')
+    echo "[implicit-sync-forbidden] FAIL: ${rel} commits or presents a" >&2
+    echo "    frame but does not reference the KIND_DISPLAY_TIMELINE" >&2
+    echo "    substrate. P1 (no implicit sync) requires every buffer" >&2
+    echo "    handoff to name a (timeline_id, value)." >&2
+    echo "    See design/roadmap/next-wave-synthesis.md §4 P1." >&2
+    FAIL=1
+done < <(grep -rlE --include='*.pdx' 'commit_frame|present_flush' "${SRC}" \
+           | xargs -r grep -LE 'KIND_DISPLAY_TIMELINE|dpt_row_signal|dpy_timeline_wait_le' || true)
 
 if [[ ${FAIL} -ne 0 ]]; then
     echo "[implicit-sync-forbidden] one or more P1 violations found. Refusing." >&2

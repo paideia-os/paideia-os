@@ -654,17 +654,14 @@ fi
 # ---------------------------------------------------------------------------
 # Symbol → owners inverse index (perf #2 — see design/toolchain/build-sh-perf.md).
 #
-# One `objdump -r` per object fills __SYM_OWNERS[sym] for the inline confinement gates below.
-# Each child writes its own tempfile: a shared stdout interleaved block-buffered awk output.
+# One `objdump -r` per changed object fills __SYM_OWNERS[sym] for the inline confinement gates below;
+# each object's list is cached beside it as <obj>.relsyms.
 echo "[symidx] building symbol → owners inverse index (N=${#OBJECTS[@]} objects)"
 declare -A __SYM_OWNERS
-__SYMIDX_DIR="$(mktemp -d)"
 printf '%s\n' "${OBJECTS[@]}" \
-  | xargs -P "$(nproc)" -I{} sh -c '
-      obj="$1"
-      out_dir="$2"
-      # Per-child tempfile; ${obj//\//_} makes it unique per object.
-      out="${out_dir}/$(echo "${obj}" | tr / _)"
+  | xargs -P "$(nproc)" -I{} bash -c '
+      obj="$1"; out="${obj}.relsyms"
+      [ -f "${out}" ] && [ ! "${obj}" -nt "${out}" ] && exit 0
       objdump -r "$obj" 2>/dev/null \
         | awk -v OBJ="$obj" '\''
             /^[0-9a-f]+[[:space:]]+R_X86_64/ {
@@ -673,11 +670,10 @@ printf '%s\n' "${OBJECTS[@]}" \
                 sub(/[-+]0x[0-9a-fA-F]+$/, "", sym)
                 if (sym != "") print sym, OBJ
             }
-          '\'' > "${out}"
-    ' _ {} "${__SYMIDX_DIR}"
+          '\'' > "${out}.tmp" && mv "${out}.tmp" "${out}"
+    ' _ {}
 __SYMIDX_TMP="$(mktemp)"
-cat "${__SYMIDX_DIR}"/* > "${__SYMIDX_TMP}" 2>/dev/null || true
-rm -rf "${__SYMIDX_DIR}"
+printf '%s.relsyms\0' "${OBJECTS[@]}" | xargs -0 cat > "${__SYMIDX_TMP}" 2>/dev/null || true
 # One entry per (symbol, object), owners in OBJECTS[] order, so the stray
 # loops below (which iterate owners) report strays in the old order.
 while read -r sym owner; do
@@ -2450,13 +2446,13 @@ declare -A __POST_GATE_LABEL
 __POST_GATE_LABEL[syscall-dispatch]="syscall dispatch verification failed"
 __POST_GATE_LABEL[sched-guards]="sched guards verification failed"
 __POST_GATE_LABEL[tty-read-wrapper]="tty_read wrapper verification failed"
-__POST_GATE_LABEL[weak-conflicts]="weak constant defined with conflicting values"
+__POST_GATE_LABEL[weak-conflicts]="weak symbol conflicts with another definition"
 
 declare -A __POST_GATE_PID
 "${REPO_ROOT}/tools/verify-syscall-dispatch.sh" "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[syscall-dispatch]=$!
 "${REPO_ROOT}/tools/verify-sched-guards.sh"     "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[sched-guards]=$!
 "${REPO_ROOT}/tools/verify-tty-read-wrapper.sh"                            & __POST_GATE_PID[tty-read-wrapper]=$!
-python3 -I "${REPO_ROOT}/tools/verify-weak-conflicts.py" "${OBJECTS[@]}"     & __POST_GATE_PID[weak-conflicts]=$!
+python3 -I "${REPO_ROOT}/tools/verify-weak-conflicts.py" --cache "${BUILD_DIR}/.weak-conflicts.pickle" "${OBJECTS[@]}" & __POST_GATE_PID[weak-conflicts]=$!
 
 __POST_GATE_FAIL=0
 for gate in "${!__POST_GATE_PID[@]}"; do
