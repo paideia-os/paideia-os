@@ -725,10 +725,12 @@ Re-measure monthly and record here:
 | One kernel file edited | 195 s | 4.6 s; comment-only 3.7 s (early cutoff) |
 | One satellite file edited (incl. its L1 tests) | 180 s | 1.0 s |
 | Full rebuild | 256 s | 16 s |
-| Push gate (pre-push, all steps) | — | 24 s (7 boots in parallel, one build) |
+| Push gate (pre-push, all steps) | — | 31 s (9 boots in parallel, one build) |
 | L1 gated suites | none | 56 library test files + 370 kernel witnesses, ~4 s |
 | Confinement / pin rules in data | 0 / 0 | 853 / 633 (`tools/rules/`) |
 | `build.sh` lines | ~9,000 | 2,036 |
+| Opt-in `PAIDEIA_*` gates | 25, unrun | 3 (release, OVMF, hardware); r86/r87 promoted, the rest redundant, SKIP stubs or tracked in #2737/#2738 |
+| Call-site effect/capability closure | unchecked | gated; 824 gaps baselined |
 
 ## 6. Risks and non-goals
 
