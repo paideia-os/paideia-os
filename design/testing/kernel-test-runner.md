@@ -138,8 +138,9 @@ script's own header for the exact contract.
 
 | Subsystem | Witness count | `_run()` naming | Effects | Runner ELF | Status |
 |---|---|---|---|---|---|
-| `compositor` | 20 | `test_<name>_run` (uniform) | `!{mem}@{}` / `!{}@{}` | `tests/kernel/compositor/test_harness/main.pdx` → `build/tests/compositor-runner.elf` | **Conforms** (Wave π π-01/π-02, reference implementation) |
+| `compositor` | 20 | `test_<name>_run` (uniform) | `!{mem}@{}` / `!{}@{}` | `tests/kernel/compositor/test_harness/main.pdx` → `build/tests/compositor-runner.elf` | **Conforms**; executed natively by `tools/host-test.sh --gated` (L1, push gate) |
 | `postui-desktop` | 5 | per-file bespoke (`test_desktop_init_witness`, etc.) | `!{mem, sysreg}@{cap, sched}` (real syscalls) | none | **Gap.** Pre-dates this doc; needs a naming pass (`_run()` uniform entry point) and a decision on whether real-syscall witnesses can share a single ring-3 process safely (a failed `sys_*` call in witness N must not corrupt state for witness N+1) before a `test_harness/main.pdx` can be written for it. Tracked as follow-up, not blocking this wave. |
+| `acpi` | 5 of 7 | `*_synth_witness` | `!{mem}@{}` | none (host L1 only) | Parsers run natively via `host-test.sh --gated`; `madt_synth` and `global_lock_synth` still link klog/EC driver code. |
 
 A new subsystem's test battery should target the `compositor` row's
 shape from its first file, not the `postui-desktop` row's.

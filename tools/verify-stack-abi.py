@@ -2,8 +2,10 @@
 """Stack-ABI ratchet: paideia-as B1709 (misaligned call) / B1710 (unbalanced ret)
 warnings in src/ and tests/, read from the per-object `.diag` files compile-one.sh
 writes, must be a subset of tools/rules/stack-abi-baseline.tsv. Fixed entries must be removed.
+--satellites: tools/user instead, from verify-user-satellites.sh's `*.log` files,
+against tools/rules/stack-abi-satellites.tsv.
 
-Usage: verify-stack-abi.py <repo-root> <build-dir> [--update]
+Usage: verify-stack-abi.py <repo-root> <build-dir> [--update] [--satellites]
 """
 import pathlib
 import re
@@ -13,11 +15,12 @@ WARN = re.compile(r"^warning\[(B1709|B1710)\]: \w+ in `([^`]+)`")
 LOC = re.compile(r"^\s*--> (.+?):\d+:\d+")
 
 
-def collect(root, build):
+def collect(root, build, satellites):
     hits = set()
-    for diag in build.rglob("*.o.diag"):
+    scope = (("tools", "user"),) if satellites else (("src",), ("tests",))
+    for diag in build.rglob("*.log" if satellites else "*.o.diag"):
         # host-test compiles the same sources with whatever compiler it was given.
-        if not diag.with_suffix("").exists() or "host-test" in diag.relative_to(build).parts:
+        if not satellites and (not diag.with_suffix("").exists() or "host-test" in diag.relative_to(build).parts):
             continue
         pending = None
         for line in diag.read_text(errors="replace").splitlines():
@@ -30,8 +33,7 @@ def collect(root, build):
                 path = pathlib.Path(m.group(1))
                 if path.is_absolute():
                     path = path.relative_to(root) if path.is_relative_to(root) else path
-                # Satellites (tools/user) are not ratcheted yet.
-                if path.parts[:1] in (("src",), ("tests",)) and (root / path).exists():
+                if path.parts[:len(scope[0])] in scope and (root / path).exists():
                     hits.add((str(path), pending[1], pending[0]))
                 pending = None
     return hits
@@ -39,8 +41,9 @@ def collect(root, build):
 
 def main():
     root, build = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
-    base_file = root / "tools/rules/stack-abi-baseline.tsv"
-    hits = collect(root, build)
+    satellites = "--satellites" in sys.argv
+    base_file = root / ("tools/rules/stack-abi-satellites.tsv" if satellites else "tools/rules/stack-abi-baseline.tsv")
+    hits = collect(root, build, satellites)
     if "--update" in sys.argv:
         rows = sorted(hits)
         base_file.write_text("# path\tfunction\tcode -- existing stack-ABI violations; may only shrink.\n"

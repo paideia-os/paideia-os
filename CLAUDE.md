@@ -29,11 +29,11 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
   `.pdx` libraries against Rust references (`tools/l2/tests/`). Seconds.
 - `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
   Set `SMOKE_FULL_TIMEOUT=1` to run it to the limit.
-- `bash .githooks/pre-push`: push gate, under a minute. Enable it once with `bash tools/setup-dev.sh`.
+- `bash .githooks/pre-push </dev/null`: push gate, under a minute (it reads refs on stdin; without the redirect it waits). Enable it once with `bash tools/setup-dev.sh`.
 - Capture exit codes with `cmd >log 2>&1; echo $?` or `set -o pipefail`.
   A pipe to `tail` hides the status.
 - A green kernel build covers `src/` only. `tools/user` satellites are compiled by `tools/verify-user-satellites.sh`.
-  `libpdx-volume` and `libpdx-pipeline-rt` are not covered yet.
+  Every satellite with a `src/` is covered except `libpdx-pipeline-rt`.
 
 ## paideia-as pitfalls (until the encoder is fixed)
 
@@ -50,7 +50,7 @@ More rules:
 - `mov_b reg, [mem]` writes only the low byte. Put `xor reg, reg` first when the full register is read.
 - `[u8; N] = "…"`: N is the literal's byte length, `\0` included (T0579 warns when shorter).
   Keep a fingerprint tag's declaration on one line.
-- rsp % 16 == 0 at every `call` (paideia-as B1709); `tools/rules/stack-abi-baseline.tsv` may only shrink.
+- rsp % 16 == 0 at every `call` (paideia-as B1709); `tools/rules/stack-abi-baseline.tsv` (satellites: `stack-abi-satellites.tsv`) may only shrink.
 - An immediate outside i32 (and/or/xor/add/sub/cmp, `mov [mem], imm64`) is staged through r11;
   U1617 rejects it while r11 is live. `and r, 0xFFFFFFFF` needs no scratch.
 - rcx, rsi, rdi, r8–r11 die at every `call` (`*_note` helpers write r10). Keep values in rbx/r12–r15,

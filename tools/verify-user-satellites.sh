@@ -41,7 +41,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PAS="${REPO_ROOT}/tools/paideia-as/target/release/paideia-as"
+PAS="$("${REPO_ROOT}/tools/find-paideia-as.sh")"
 
 # Satellite libraries covered by this gate. Every satellite whose tree
 # currently assembles clean is listed; a satellite left out is a satellite
@@ -56,6 +56,18 @@ LIBS=(
     "tools/user/libpdx-audit"
     "tools/user/libpdx-elevate"
     "tools/user/libpdx-unicode-tables"
+    "tools/user/libpdx-volume"
+    "tools/user/shell"
+    "tools/user/cat"
+    "tools/user/cp"
+    "tools/user/doc"
+    "tools/user/mkdir"
+    "tools/user/mv"
+    "tools/user/rm"
+    "tools/user/pdxsock"
+    "tools/user/mkfs.pdxfs"
+    "tools/user/mount.pdxfs"
+    "tools/user/umount.pdxfs"
 )
 
 # Fail closed. A missing assembler means the gate cannot verify anything, and
@@ -128,3 +140,4 @@ if [[ ${failed} -ne 0 ]]; then
 fi
 
 echo "[user-satellites] ${total} satellite modules assemble clean"
+python3 -I "${REPO_ROOT}/tools/verify-stack-abi.py" "${REPO_ROOT}" "${WORK}" --satellites ${STACK_ABI_UPDATE:+--update}
