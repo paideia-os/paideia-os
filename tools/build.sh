@@ -8,6 +8,9 @@ set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 PAIDEIA_AS="$("${REPO_ROOT}/tools/find-paideia-as.sh")"
+# The runtime archive ships beside the compiler (release build or binary cache); a dev-opt build has none.
+SAT_RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
+[[ -f "${SAT_RUNTIME_A}" ]] || SAT_RUNTIME_A="${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
 # Compiler identity; stamps and per-object .cc sidecars must match it to be reused.
 PAIDEIA_AS_ID="$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")"
 export PAIDEIA_AS_ID
@@ -401,7 +404,7 @@ if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
                 --extra-obj-dir "${BUILD_DIR}/user/libpdx-volume-link" \
                 --extra-obj-dir "${BUILD_DIR}/user/libpdx-audit-link" \
                 --extra-obj-dir "${BUILD_DIR}/user/libpdx-argv-link" \
-                --extra-archive "${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
+                --extra-archive "${SAT_RUNTIME_A}"
         ) & SAT_APP_PID[${app}]=$!
     done
 
@@ -1969,7 +1972,6 @@ echo "[link] ld -T link.ld -> kernel.elf"
 # `nm --defined-only` vs `nm --undefined-only` (empty diff — compiler_
 # builtins is included), so it satisfies its own transitive symbol
 # graph and cannot break the kernel's -nostdlib link.
-SAT_RUNTIME_A="${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
 ld -nostdlib --warn-common --fatal-warnings -T "${LINK_SCRIPT}" -o "${BUILD_DIR}/kernel.elf" "${OBJECTS[@]}" "${SAT_RUNTIME_A}"
 
 echo "[audit] R_X86_64_32 relocations must not target high-VA (>= 0xffff800000000000) symbols"
