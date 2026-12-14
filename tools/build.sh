@@ -2008,12 +2008,15 @@ __POST_GATE_LABEL[syscall-dispatch]="syscall dispatch verification failed"
 __POST_GATE_LABEL[sched-guards]="sched guards verification failed"
 __POST_GATE_LABEL[tty-read-wrapper]="tty_read wrapper verification failed"
 __POST_GATE_LABEL[weak-conflicts]="weak symbol conflicts with another definition"
+__POST_GATE_LABEL[l1-kernel]="L1 kernel witnesses failed (build/l1-kernel.log)"
 
 declare -A __POST_GATE_PID
 "${REPO_ROOT}/tools/verify-syscall-dispatch.sh" "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[syscall-dispatch]=$!
 "${REPO_ROOT}/tools/verify-sched-guards.sh"     "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[sched-guards]=$!
 "${REPO_ROOT}/tools/verify-tty-read-wrapper.sh"                            & __POST_GATE_PID[tty-read-wrapper]=$!
 python3 -I "${REPO_ROOT}/tools/verify-weak-conflicts.py" --cache "${BUILD_DIR}/.weak-conflicts.pickle" "${OBJECTS[@]}" & __POST_GATE_PID[weak-conflicts]=$!
+{ HOST_TEST_QUICK=1 "${REPO_ROOT}/tools/host-test.sh" --gated kernel >"${BUILD_DIR}/l1-kernel.log" 2>&1 \
+    || { grep -E '^(FAIL|XPASS)' "${BUILD_DIR}/l1-kernel.log" >&2; false; }; } & __POST_GATE_PID[l1-kernel]=$!
 
 __POST_GATE_FAIL=0
 for gate in "${!__POST_GATE_PID[@]}"; do

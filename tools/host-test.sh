@@ -30,16 +30,10 @@ if [[ "${1:-}" == --gated ]]; then
     # Kernel-runner suites (design/testing/kernel-test-runner.md), run natively.
     want compositor && suite --src "${REPO_ROOT}/src/user/compositor" --src "${REPO_ROOT}/src/user/a11y" \
         --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx
-    # ACPI table parsers against synthetic tables; global_lock runs against the real EC driver.
-    want acpi && suite --src "${REPO_ROOT}/src/kernel/acpi" --src "${REPO_ROOT}/src/kernel/core/smp" \
-        --src "${REPO_ROOT}/src/kernel/core/drivers/ec" --src "${REPO_ROOT}/src/kernel/core/cap" \
-        --src "${REPO_ROOT}/src/kernel/core/driver" \
-        "${REPO_ROOT}"/tests/kernel/acpi/{fadt,hpet,mcfg,rsdp,xsdt,madt,global_lock}_synth.pdx
-    if want kernel-misc; then
-        suite --src "${REPO_ROOT}/src/kernel/mm" "${REPO_ROOT}/tests/kernel/mm/uefi_physmap_synthetic.pdx"
-        suite --src "${REPO_ROOT}/src/kernel/core/syscall/handlers" \
-            "${REPO_ROOT}/tests/kernel/syscall/sched_affinity_synth.pdx"
-    fi
+    # Every kernel witness, linked against the whole kernel archive; the xfail file is a ratchet.
+    want kernel && suite --any-row --xfail "${REPO_ROOT}/tools/rules/l1-kernel-xfail.tsv" --src "${REPO_ROOT}/src/kernel" \
+        $(find "${REPO_ROOT}/tests/kernel" -name '*.pdx' -not -path '*/drivers/elaborator/*' \
+              -not -path '*/compositor/*' -not -path '*/postui-desktop/*' | sort)
     for i in "${!pids[@]}"; do
         wait "${pids[$i]}" || rc=1
         cat "${logs[$i]}"; rm -f "${logs[$i]}"
@@ -47,6 +41,13 @@ if [[ "${1:-}" == --gated ]]; then
     exit "${rc}"
 fi
 
+# --any-row: also run witnesses whose rows name sysreg/boot/cap; a privileged instruction faults,
+# so such a test can fail but never pass falsely. --xfail <file>: "<test path>\t<reason>" lines
+# expected to fail; one that passes must be removed from the file.
+any_row=0; xfail_file=""
+while [[ "${1:-}" == --any-row || "${1:-}" == --xfail ]]; do
+    if [[ "$1" == --any-row ]]; then any_row=1; shift; else xfail_file="$(realpath "${2:?}")"; shift 2; fi
+done
 srcs=()
 while [[ "${1:-}" == --src ]]; do
     srcs+=("$(cd "${2:?--src needs a directory}" && pwd)"); shift 2
@@ -71,10 +72,13 @@ for src in "${srcs[@]}"; do
       | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${out}/src/$(basename "${src}")" \
         xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${src}" >/dev/null
 done
-rm -f "${out}/lib.a"
-for src in "${srcs[@]}"; do
-    find "${out}/src/$(basename "${src}")" -name '*.o' -print0
-done | xargs -0 ar rcs "${out}/lib.a"
+# Rebuilt only when an object is newer or the source set changed.
+lib_objs() { for src in "${srcs[@]}"; do find "${out}/src/$(basename "${src}")" -name '*.o' "$@"; done; }
+if [[ ! -f "${out}/lib.a" ]] || [[ "$(<"${out}/lib.srcs" 2>/dev/null)" != "${srcs[*]}" ]] \
+   || [[ -n "$(lib_objs -newer "${out}/lib.a" -print -quit)" ]]; then
+    rm -f "${out}/lib.a"; lib_objs -print0 | xargs -0 ar rcs "${out}/lib.a"
+    [[ "$(<"${out}/lib.srcs" 2>/dev/null)" == "${srcs[*]}" ]] || echo "${srcs[*]}" >"${out}/lib.srcs"
+fi
 
 # Witnesses log through klog: on the host each klog_* call is a weak no-op returning 0, and only
 # the data-only key/subsystem objects (and the rdtsc reader) link.
@@ -82,34 +86,43 @@ KLOG="${REPO_ROOT}/src/kernel/core/klog"
 klog_fns=$(grep -hoP '^\s*pub let \Kklog_\w+(?= : \()' "${KLOG}"/*.pdx | sort -u)
 printf '%s\0' "${KLOG}"/{keys,subsys,file_ids,tsc}.pdx \
   | BUILD_DIR="${out}/klog" xargs -0 -P 4 -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${KLOG}" >/dev/null
-rm -f "${out}/klog.a"; ar rcs "${out}/klog.a" "${out}"/klog/*.o
+if [[ ! -f "${out}/klog.a" || -n "$(find "${out}/klog" -name '*.o' -newer "${out}/klog.a" -print -quit)" ]]; then
+    rm -f "${out}/klog.a"; ar rcs "${out}/klog.a" "${out}"/klog/*.o
+fi
 
 # Test objects are cached like library objects, under their absolute source path.
-tobj() { local a; a="$(realpath "$1")"; echo "${out}/tobj/${a#/}"; }
-printf '%s\0' "${tests[@]}" | xargs -0 realpath -z \
-  | BUILD_DIR="${out}/tobj" xargs -0 -P "$(nproc)" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "" >/dev/null || true
+mapfile -d '' -t tests < <(printf '%s\0' "${tests[@]}" | xargs -0 -r realpath -z)
+tobj() { echo "${out}/tobj/${1#/}"; }
+printf '%s\0' "${tests[@]}" \
+  | BUILD_DIR="${out}/tobj" python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "" \
+  | BUILD_DIR="${out}/tobj" xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "" >/dev/null || true
 
 sig='^\s*pub let ([A-Za-z_]\w*) : \(\) -> u64 !\{(mem)?\} @\{\}'
+[[ ${any_row} -eq 1 ]] && sig='^\s*pub let ([A-Za-z_]\w*) : \(\) -> u64 !\{[^}]*\} @\{[^}]*\}'
 # Test files without host-runnable functions are helpers: archived and linked into every test.
-rm -f "${out}/helpers.a"
-for t in "${tests[@]}"; do
-    o="$(tobj "${t}")"; o="${o%.pdx}.o"
-    if ! grep -qP "${sig}" "${t}" && [[ -f "${o}" ]]; then ar rcs "${out}/helpers.a" "${o}"; fi
-done
-[[ -f "${out}/helpers.a" ]] || ar rcs "${out}/helpers.a"
+rm -f "${out}/helpers.a"; helpers=()
+while IFS= read -r t; do
+    [[ -f "${out}/tobj/${t#/}" ]] || continue; helpers+=("${out}/tobj/${t#/}")
+done < <(grep -LP "${sig}" "${tests[@]}" | sed 's/\.pdx$/.o/')
+ar rcs "${out}/helpers.a" ${helpers[@]+"${helpers[@]}"}
 
-pass=0; fail=0
-for t in "${tests[@]}"; do
-    name="$(basename "${t}" .pdx)"
-    obj="$(tobj "${t}")"; obj="${obj%.pdx}.o"
-    fns=$(grep -oP "${sig}" "${t}" | awk '{print $3}' | grep '_run_all$' || true)
-    [[ -z "${fns}" ]] && fns=$(grep -oP "${sig}" "${t}" | awk '{print $3}' | grep '_case_' || true)
-    [[ -z "${fns}" ]] && fns=$(grep -oP "${sig}" "${t}" | awk '{print $3}' | grep '^test_' || true)
-    [[ -z "${fns}" ]] && fns=$(grep -oP "${sig}" "${t}" | awk '{print $3}' | grep '_witness$' || true)
+# One test: harness, link, run. Output goes to <slug>.res, status (0 pass, 1 fail, 2 skip) to <slug>.rc.
+run_one() {
+    local t="$1" name slug obj fns all c elf rc
+    name="${t##*/}"; name="${name%.pdx}"
+    slug="${t#"${REPO_ROOT}"/}"; slug="${slug%.pdx}"; slug="${slug//\//__}"
+    obj="${out}/tobj/${t#/}"; obj="${obj%.pdx}.o"
+    all=$(grep -oP "${sig}" "${t}" | awk '{print $3}' || true)
+    fns=$(grep '_run_all$' <<<"${all}" || true)
+    [[ -z "${fns}" ]] && fns=$(grep '_case_' <<<"${all}" || true)
+    [[ -z "${fns}" ]] && fns=$(grep '^test_' <<<"${all}" || true)
+    [[ -z "${fns}" ]] && fns=$(grep '_witness$' <<<"${all}" || true)
+    rm -f "${out}/tests/${slug}.rc"
+    exec >"${out}/tests/${slug}.res" 2>&1
     if [[ -z "${fns}" ]]; then
-        echo "skip ${name}: no host-runnable test functions"; continue
+        echo "skip ${name}: no host-runnable test functions"; echo 2 >"${out}/tests/${slug}.rc"; return
     fi
-    c="${out}/tests/${name}_main.c"
+    c="${out}/tests/${slug}_main.c"
     {
         echo 'typedef unsigned long u64;'
         for f in ${fns}; do echo "u64 ${f}(void);"; done
@@ -140,12 +153,48 @@ C
         gcc -c -O1 -ffreestanding -fno-stack-protector -fno-pie -mno-red-zone -o "${c%.c}.o" "${c}" \
             || rm -f "${c%.c}.o" "${c}"
     fi
-    elf="${out}/tests/${name}.elf"
-    if ! ld -static -nostdlib -o "${elf}" "${c%.c}.o" "${obj}" "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" 2>"${out}/tests/${name}.ld.log"; then
-        echo "FAIL ${name}: link ($(grep -oP "undefined reference to \`\K[^']+" "${out}/tests/${name}.ld.log" | sort -u | head -3 | tr '\n' ' ')...; see ${out#"${REPO_ROOT}"/}/tests/${name}.ld.log)"
-        fail=$((fail + 1)); continue
+    elf="${out}/tests/${slug}.elf"
+    if ! ld -t -t -static -nostdlib -o "${elf}" "${c%.c}.o" "${obj}" "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" \
+            >"${out}/tests/${slug}.deps" 2>"${out}/tests/${slug}.ld.log"; then
+        echo "FAIL ${name}: link ($(grep -oP "undefined reference to \`\K[^']+" "${out}/tests/${slug}.ld.log" | sort -u | head -3 | tr '\n' ' ')...; see ${out#"${REPO_ROOT}"/}/tests/${slug}.ld.log)"
+        echo 1 >"${out}/tests/${slug}.rc"; return
     fi
-    if timeout 10 "${elf}"; then pass=$((pass + 1)); else fail=$((fail + 1)); fi
+    rc=0; timeout 10 "${elf}" || rc=1
+    echo "${rc}" >"${out}/tests/${slug}.rc"
+}
+export -f run_one tobj
+export out sig klog_fns RUNTIME_A REPO_ROOT
+declare -A xfail=()
+if [[ -n "${xfail_file}" ]]; then
+    while IFS=$'\t' read -r path why; do
+        [[ -z "${path}" || "${path}" == \#* ]] || xfail[${path}]="${why}"
+    done <"${xfail_file}"
+fi
+# HOST_TEST_QUICK=1 (build.sh): skip expected link failures and reuse results whose linked inputs are
+# unchanged (tools/l1-select.py); the push gate runs everything.
+run=()
+for t in "${tests[@]}"; do
+    why="${xfail[${t#"${REPO_ROOT}"/}]-}"
+    [[ -n "${HOST_TEST_QUICK:-}" && "${why}" == link:* ]] || run+=("${t}")
 done
-echo "[host-test] $(basename "${lib}"): ${pass} file(s) passed, ${fail} failed"
+if [[ -n "${HOST_TEST_QUICK:-}" ]]; then
+    mapfile -d '' -t run < <(printf '%s\0' ${run[@]+"${run[@]}"} | python3 -I "${REPO_ROOT}/tools/l1-select.py" "${out}" "${REPO_ROOT}")
+fi
+printf '%s\0' ${run[@]+"${run[@]}"} | xargs -0 -r -P "$(nproc)" -I{} bash -c 'run_one "$1"' _ {}
+pass=0; fail=0; xf=0
+for t in "${tests[@]}"; do
+    rel="${t#"${REPO_ROOT}"/}"; slug="${rel%.pdx}"; slug="${slug//\//__}"
+    rc=1; [[ -f "${out}/tests/${slug}.rc" ]] && rc="$(<"${out}/tests/${slug}.rc")"
+    if [[ -n "${xfail[${rel}]+set}" ]]; then
+        if [[ "${rc}" == 0 ]]; then
+            echo "XPASS ${rel}: now passes; remove it from ${xfail_file#"${REPO_ROOT}"/}"; fail=$((fail + 1))
+        else
+            xf=$((xf + 1))
+        fi
+        continue
+    fi
+    printf '%s\n' "$(<"${out}/tests/${slug}.res")"
+    case "${rc}" in 0) pass=$((pass + 1)) ;; 1) fail=$((fail + 1)) ;; esac
+done
+echo "[host-test] $(basename "${lib}"): ${pass} file(s) passed, ${fail} failed${xfail_file:+, ${xf} expected failures}"
 [[ ${fail} -eq 0 ]]

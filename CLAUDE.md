@@ -24,7 +24,8 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - Compiler fixes: `(cd tools/paideia-as && cargo build --profile dev-opt -p paideia-as)` rebuilds in seconds;
   `find-paideia-as.sh` uses whichever of dev-opt/release is newer (identical output).
 - `bash tools/host-test.sh <lib-dir>` (or `--src <dir>… <tests>`): L1, runs `() -> u64 !{mem} @{}` tests
-  (0 = pass) natively on the host. `--gated` runs every suite the push gate runs, in about 2 s.
+  (0 = pass) natively on the host. `--gated` runs every suite the push gate runs, in about 4 s; its `kernel` suite runs
+  every `tests/kernel` witness, except those in `tools/rules/l1-kernel-xfail.tsv` (that list may only shrink).
 - `cargo test --offline --release --manifest-path tools/l2/Cargo.toml`: L2, proptest/differential tests of
   `.pdx` libraries against Rust references (`tools/l2/tests/`). Seconds.
 - `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
