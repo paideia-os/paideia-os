@@ -89,7 +89,8 @@ def main(argv):
             continue
         n_conf += 1
         own = owners.split()
-        users = refs.get(sym, [])
+        sym, _, scope = sym.partition("@")
+        users = [o for o in refs.get(sym, []) if o.startswith(scope)]
         if own[0] not in users:
             bad.append(f"[{group}] FAIL - owner {own[0]} does not reference {sym}; "
                        f"the rule is vacuous {where}")
