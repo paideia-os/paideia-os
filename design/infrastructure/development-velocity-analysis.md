@@ -717,6 +717,19 @@ Re-measure monthly and record here:
 - share of satellite modules with executed tests
 - count of hand-written pins / confinement rules remaining
 
+### 5.1 Measured
+
+| Metric | Baseline (§1.2–1.3) | 2026-12-13 |
+|---|---:|---:|
+| No-op build | 0.08 s | 0.03 s |
+| One kernel file edited | 195 s | 4.6 s |
+| One satellite file edited (incl. its L1 tests) | 180 s | 1.0 s |
+| Full rebuild | 256 s | 16 s |
+| Push gate (pre-push, all steps) | — | 24 s (7 boots in parallel, one build) |
+| L1 gated suites | none | 56 test files, ~1.3 s |
+| Confinement / pin rules in data | 0 / 0 | 853 / 633 (`tools/rules/`) |
+| `build.sh` lines | ~9,000 | 2,036 |
+
 ## 6. Risks and non-goals
 
 - **Gate rewrites can silently weaken a guarantee.** Every gate change in
