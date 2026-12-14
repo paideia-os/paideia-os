@@ -726,13 +726,15 @@ Re-measure monthly and record here:
 | One satellite file edited (incl. its L1 tests) | 180 s | 1.0 s |
 | Full rebuild | 256 s | 16 s |
 | Push gate (pre-push, all steps) | — | 31 s (9 boots in parallel, one build) |
-| L1 gated suites | none | 56 library test files + 370 kernel witnesses, ~4 s |
+| L1 gated suites | none | 56 library test files + 385 kernel witnesses, ~4 s; 8 expected failures (boot-order coupling via `host-test: prelude`) |
 | Confinement / pin rules in data | 0 / 0 | 853 / 633 (`tools/rules/`) |
 | `build.sh` lines | ~9,000 | 2,036 |
 | Opt-in `PAIDEIA_*` gates | 25, unrun | 3 (release, OVMF, hardware); r86/r87 promoted, the rest redundant, SKIP stubs or tracked in #2737/#2738 |
 | Call-site effect/capability closure | unchecked | gated; 439 gaps baselined (824 at introduction) |
 | T3.3 ABI verifier | none | B1709/B1710/B1711 ratcheted; callee-saved violations 45 -> 4 (trampoline-restored handlers) |
 | T3.4 encoder pitfalls | 6 classes | test, imul r,imm, cmp r,[m], negative imm, narrow ALU, keyword labels: all accepted |
+| T3.5 compiler edit -> rebuilt `paideia-as` | unmeasured | 1.2 s (dev-opt, incremental) |
+| T3.2 duplicate `pub` data definitions in the kernel link | 268 names (20 conflicting) | 55 (private only); `--strict-binding` pending |
 
 ## 6. Risks and non-goals
 
