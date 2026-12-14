@@ -38,6 +38,16 @@ if cas != "off" and cc_id and os.environ.get("PAIDEIA_AS") and not os.environ.ge
             script_bytes = f.read()
 
 
+def same_bytes(a, b):
+    try:
+        if os.stat(a).st_size != os.stat(b).st_size:
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            return fa.read() == fb.read()
+    except OSError:
+        return False
+
+
 def restore(pdx, obj):
     """Copy a stored object for pdx into place; False on a miss."""
     with open(pdx, "rb") as f:
@@ -50,8 +60,9 @@ def restore(pdx, obj):
     for stale in (obj + ".cc",):
         if os.path.exists(stale):
             os.remove(stale)
-    shutil.copyfile(ent + ".o", obj + ".tmp")
-    os.replace(obj + ".tmp", obj)
+    if not same_bytes(ent + ".o", obj):  # early cutoff: unchanged bytes keep the old mtime
+        shutil.copyfile(ent + ".o", obj + ".tmp")
+        os.replace(obj + ".tmp", obj)
     with open(ent + ".diag", encoding="utf-8", errors="surrogateescape") as f:
         diag = f.read().replace("@SRC@", pdx)
     with open(obj + ".diag", "w", encoding="utf-8", errors="surrogateescape") as f:
@@ -68,7 +79,8 @@ def stale(pdx):
     rel = pdx[len(prefix):] if pdx.startswith(prefix) else pdx
     obj = os.path.join(build, rel[:-4] + ".o")
     try:
-        o = os.stat(obj).st_mtime_ns
+        os.stat(obj)
+        o = os.stat(obj + ".cc").st_mtime_ns  # verified-at stamp (compile-one.sh early cutoff)
         with open(obj + ".cc") as f:
             if f.readline().rstrip("\n") != cc_id:
                 return True

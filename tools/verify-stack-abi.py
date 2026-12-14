@@ -7,6 +7,7 @@ against tools/rules/stack-abi-satellites.tsv.
 
 Usage: verify-stack-abi.py <repo-root> <build-dir> [--update] [--satellites]
 """
+import os
 import pathlib
 import re
 import sys
@@ -15,15 +16,27 @@ WARN = re.compile(r"^warning\[(B1709|B1710)\]: \w+ in `([^`]+)`")
 LOC = re.compile(r"^\s*--> (.+?):\d+:\d+")
 
 
+def diags(build, satellites):
+    # host-test compiles the same sources with whatever compiler it was given.
+    for d, sub, files in os.walk(build):
+        if not satellites and d == str(build) and "host-test" in sub:
+            sub.remove("host-test")
+        for f in files:
+            if f.endswith(".o.diag"):
+                yield pathlib.Path(d, f)
+
+
 def collect(root, build, satellites):
     hits = set()
     scope = (("tools", "user"),) if satellites else (("src",), ("tests",))
-    for diag in build.rglob("*.o.diag"):
-        # host-test compiles the same sources with whatever compiler it was given.
-        if not diag.with_suffix("").exists() or (not satellites and "host-test" in diag.relative_to(build).parts):
+    for diag in diags(build, satellites):
+        if not diag.with_suffix("").exists():
+            continue
+        text = diag.read_text(errors="replace")
+        if "warning[B17" not in text:
             continue
         pending = None
-        for line in diag.read_text(errors="replace").splitlines():
+        for line in text.splitlines():
             m = WARN.match(line)
             if m:
                 pending = (m.group(1), m.group(2))

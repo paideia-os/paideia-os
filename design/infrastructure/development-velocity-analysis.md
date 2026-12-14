@@ -722,11 +722,11 @@ Re-measure monthly and record here:
 | Metric | Baseline (§1.2–1.3) | 2026-12-13 |
 |---|---:|---:|
 | No-op build | 0.08 s | 0.03 s |
-| One kernel file edited | 195 s | 4.6 s |
+| One kernel file edited | 195 s | 4.6 s; comment-only 3.7 s (early cutoff) |
 | One satellite file edited (incl. its L1 tests) | 180 s | 1.0 s |
 | Full rebuild | 256 s | 16 s |
 | Push gate (pre-push, all steps) | — | 24 s (7 boots in parallel, one build) |
-| L1 gated suites | none | 56 test files, ~1.3 s |
+| L1 gated suites | none | 56 library test files + 370 kernel witnesses, ~4 s |
 | Confinement / pin rules in data | 0 / 0 | 853 / 633 (`tools/rules/`) |
 | `build.sh` lines | ~9,000 | 2,036 |
 

@@ -235,17 +235,13 @@ declare -A __PRE_GATE_PID
 
 echo "[pre-compile lints] ${#__PRE_GATE_PID[@]} jobs in parallel (source gates + build-user)"
 
-__PRE_GATE_FAIL=0
-for gate in "${!__PRE_GATE_PID[@]}"; do
-    if ! wait "${__PRE_GATE_PID[$gate]}"; then
-        echo "[FAIL] ${__PRE_GATE_LABEL[$gate]}" >&2
-        __PRE_GATE_FAIL=1
-    fi
-done
-if [[ ${__PRE_GATE_FAIL} -ne 0 ]]; then
+# userbin_embed.S embeds build/user, so build-user is awaited here. The source gates
+# overlap the compile and are awaited before the link.
+if ! wait "${__PRE_GATE_PID[build-user]}"; then
+    echo "[FAIL] ${__PRE_GATE_LABEL[build-user]}" >&2
     exit 1
 fi
-echo "[pre-compile lints] all ${#__PRE_GATE_PID[@]} jobs passed"
+unset '__PRE_GATE_PID[build-user]'
 
 # R49.M1-002 (#1572): (re)generate the build-mode flag file that the
 # klog + uart emit paths gate on. Default is TEST (0), keeping the 14-
@@ -1972,6 +1968,18 @@ echo "[link] ld -T link.ld -> kernel.elf"
 # `nm --defined-only` vs `nm --undefined-only` (empty diff — compiler_
 # builtins is included), so it satisfies its own transitive symbol
 # graph and cannot break the kernel's -nostdlib link.
+__PRE_GATE_FAIL=0
+for gate in "${!__PRE_GATE_PID[@]}"; do
+    if ! wait "${__PRE_GATE_PID[$gate]}"; then
+        echo "[FAIL] ${__PRE_GATE_LABEL[$gate]}" >&2
+        __PRE_GATE_FAIL=1
+    fi
+done
+if [[ ${__PRE_GATE_FAIL} -ne 0 ]]; then
+    exit 1
+fi
+echo "[pre-compile lints] all source gates passed"
+
 ld -nostdlib --warn-common --fatal-warnings -T "${LINK_SCRIPT}" -o "${BUILD_DIR}/kernel.elf" "${OBJECTS[@]}" "${SAT_RUNTIME_A}"
 
 echo "[audit] R_X86_64_32 relocations must not target high-VA (>= 0xffff800000000000) symbols"

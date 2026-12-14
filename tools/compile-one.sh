@@ -31,11 +31,13 @@ mkdir -p "$(dirname "${obj}")"
 cc_id="${PAIDEIA_AS_ID:-$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")}"
 built_by=""
 [[ -f "${obj}.cc" ]] && read -r built_by <"${obj}.cc" || true
+# Early cutoff: the .cc stamp marks when the object was last verified current; the
+# object's own mtime changes only when its bytes do, so links and L1 selection skip it.
 if [[ -z "${NO_INCREMENTAL:-}" \
       && -f "${obj}" \
       && "${built_by}" == "${cc_id}" \
-      && ! "${pdx}" -nt "${obj}" \
-      && ! "${BASH_SOURCE[0]}" -nt "${obj}" ]]; then
+      && ! "${pdx}" -nt "${obj}.cc" \
+      && ! "${BASH_SOURCE[0]}" -nt "${obj}.cc" ]]; then
     exit 0
 fi
 
@@ -53,7 +55,7 @@ if [[ "${cas}" != off ]]; then
     ent="${cas}/${key:0:2}/${key}"
     if [[ -z "${NO_INCREMENTAL:-}" && -f "${ent}.o" && -f "${ent}.diag" ]]; then
         rm -f "${obj}.cc"
-        cp "${ent}.o" "${obj}.tmp.$$" && mv "${obj}.tmp.$$" "${obj}"
+        cmp -s "${ent}.o" "${obj}" || { cp "${ent}.o" "${obj}.tmp.$$" && mv "${obj}.tmp.$$" "${obj}"; }
         sed "s|@SRC@|${pdx//|/\\|}|g" "${ent}.diag" >"${obj}.diag"
         touch "${ent}.o"
         printf '%s\n' "${cc_id}" >"${obj}.cc"
@@ -66,9 +68,10 @@ echo "[build] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
 # stack-ABI warnings (B1709/B1710) are ratcheted by verify-stack-abi.py, not echoed.
 rc=0
 rm -f "${obj}.cc"
-"${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}" 2>"${obj}.diag" || rc=$?
+"${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}.new.$$" 2>"${obj}.diag" || rc=$?
 # A failed compile must not leave an older object behind for the link to pick up.
 if [[ ${rc} -eq 0 ]]; then
+    if cmp -s "${obj}.new.$$" "${obj}"; then rm -f "${obj}.new.$$"; else mv "${obj}.new.$$" "${obj}"; fi
     printf '%s\n' "${cc_id}" >"${obj}.cc"
     if [[ -n "${key}" ]]; then
         mkdir -p "${cas}/${key:0:2}"
@@ -76,7 +79,7 @@ if [[ ${rc} -eq 0 ]]; then
         sed "s|${pdx//|/\\|}|@SRC@|g" "${obj}.diag" >"${ent}.diag.$$" && mv "${ent}.diag.$$" "${ent}.diag"
     fi
 else
-    rm -f "${obj}"
+    rm -f "${obj}" "${obj}.new.$$"
 fi
 awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10)\]/) } !skip' "${obj}.diag" >&2
 exit "${rc}"
