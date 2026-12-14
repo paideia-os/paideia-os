@@ -86,6 +86,21 @@ KLOG="${REPO_ROOT}/src/kernel/core/klog"
 klog_fns=$(grep -hoP '^\s*pub let \Kklog_\w+(?= : \()' "${KLOG}"/*.pdx | sort -u)
 printf '%s\0' "${KLOG}"/{keys,subsys,file_ids,tsc}.pdx \
   | BUILD_DIR="${out}/klog" xargs -0 -P 4 -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${KLOG}" >/dev/null
+# Section-boundary symbols come from the kernel linker script; on the host they are 0, so code that
+# uses them faults (a failure, never a pass).
+ld_defsyms=$(grep -oP '^\s*\K[A-Za-z_]\w*(?=\s*=\s*[^=])' "${REPO_ROOT}/src/kernel/link.ld" | sort -u | sed 's/.*/--defsym=&=0/' | tr '\n' ' ')
+
+# Boot-witness messages live in tools/boot_stub.S beside 32-bit boot code; link only the strings.
+STUB_S="${REPO_ROOT}/tools/boot_stub.S"
+if [[ ! -f "${out}/klog/boot_msgs.o" || "${STUB_S}" -nt "${out}/klog/boot_msgs.o" ]]; then
+    { echo '.section .rodata, "a", @progbits'
+      grep -E '^[A-Za-z_][A-Za-z0-9_]*: *\.(ascii|asciz|string) ' "${STUB_S}" | sed -E 's/^([A-Za-z_][A-Za-z0-9_]*):/.global \1\n\1:/'
+      # Address slots (`label:` then `.quad sym`) are 0 here: a use faults rather than passes.
+      awk '/^[A-Za-z_][A-Za-z0-9_]*:$/ {l = substr($0, 1, length($0) - 1); next}
+           l != "" && /^[ \t]*\.quad/ {print ".global " l; print l ": .quad 0"} {l = ""}' "${STUB_S}"
+    } >"${out}/klog/boot_msgs.S"
+    as --64 -o "${out}/klog/boot_msgs.o" "${out}/klog/boot_msgs.S"
+fi
 if [[ ! -f "${out}/klog.a" || -n "$(find "${out}/klog" -name '*.o' -newer "${out}/klog.a" -print -quit)" ]]; then
     rm -f "${out}/klog.a"; ar rcs "${out}/klog.a" "${out}"/klog/*.o
 fi
@@ -154,7 +169,8 @@ C
             || rm -f "${c%.c}.o" "${c}"
     fi
     elf="${out}/tests/${slug}.elf"
-    if ! ld -t -t -static -nostdlib -o "${elf}" "${c%.c}.o" "${obj}" "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" \
+    # shellcheck disable=SC2086
+    if ! ld -t -t -static -nostdlib ${ld_defsyms} -o "${elf}" "${c%.c}.o" "${obj}" "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" \
             >"${out}/tests/${slug}.deps" 2>"${out}/tests/${slug}.ld.log"; then
         echo "FAIL ${name}: link ($(grep -oP "undefined reference to \`\K[^']+" "${out}/tests/${slug}.ld.log" | sort -u | head -3 | tr '\n' ' ')...; see ${out#"${REPO_ROOT}"/}/tests/${slug}.ld.log)"
         echo 1 >"${out}/tests/${slug}.rc"; return
@@ -163,7 +179,7 @@ C
     echo "${rc}" >"${out}/tests/${slug}.rc"
 }
 export -f run_one tobj
-export out sig klog_fns RUNTIME_A REPO_ROOT
+export out sig klog_fns RUNTIME_A REPO_ROOT ld_defsyms
 declare -A xfail=()
 if [[ -n "${xfail_file}" ]]; then
     while IFS=$'\t' read -r path why; do
@@ -175,7 +191,11 @@ fi
 run=()
 for t in "${tests[@]}"; do
     why="${xfail[${t#"${REPO_ROOT}"/}]-}"
-    [[ -n "${HOST_TEST_QUICK:-}" && "${why}" == link:* ]] || run+=("${t}")
+    if [[ -n "${HOST_TEST_QUICK:-}" && "${why}" == link:* ]]; then
+        slug="${t#"${REPO_ROOT}"/}"; slug="${slug%.pdx}"; rm -f "${out}/tests/${slug//\//__}.rc"
+    else
+        run+=("${t}")
+    fi
 done
 if [[ -n "${HOST_TEST_QUICK:-}" ]]; then
     mapfile -d '' -t run < <(printf '%s\0' ${run[@]+"${run[@]}"} | python3 -I "${REPO_ROOT}/tools/l1-select.py" "${out}" "${REPO_ROOT}")
