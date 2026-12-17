@@ -88,7 +88,7 @@ pub let dispatch_line : (u64, u64) -> u64 !{mem, sysreg} @{fs} =
 
 **Purpose**: Accept buf pointer and line length; return 0. Real implementation (parsing, command execution) deferred to #624.
 
-## Verification (tools/verify-user-shell.sh)
+## Verification (tools/gates/verify-user-shell.sh)
 
 Checks:
 - prompt_msg rodata symbol exists
@@ -132,7 +132,7 @@ Once #665/#668 are complete:
 
 ## Ground Rules Checklist
 
-✓ Deliver "R17 SHELL SKELETON OK" from verifier (tools/verify-user-shell.sh)  
+✓ Deliver "R17 SHELL SKELETON OK" from verifier (tools/gates/verify-user-shell.sh)  
 ✓ Extend shell.pdx with main loop (prompt, getline, dispatch_line stub, loop)  
 ✓ Create verify-user-shell.sh with byte-pattern and call-site checks  
 ✓ Append to build-user.sh (post verify-libc-test, pre final echo)  
@@ -145,7 +145,7 @@ Once #665/#668 are complete:
 Run:
 ```bash
 cargo build --release -p paideia-os
-tools/verify-user-shell.sh build/user/shell.elf
+tools/gates/verify-user-shell.sh build/user/shell.elf
 tools/run-smoke.sh boot_r17_init
 ```
 
@@ -180,4 +180,4 @@ Expected:
 - design/terminal/semantic-shell.md: shell architecture overview
 - src/user/shell.pdx: main loop implementation
 - src/user/io.pdx: puts_new, getline functions
-- tools/verify-user-shell.sh: verification script
+- tools/gates/verify-user-shell.sh: verification script

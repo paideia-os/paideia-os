@@ -78,7 +78,7 @@ INIT FORK COMPOSITOR OK
 COMP INIT OK
 ```
 
-Asserted by `tools/boot/compositor-smokes/boot_r113_compositor.sh`
+Asserted by `tools/smoke/boot/compositor-smokes/boot_r113_compositor.sh`
 (COMP-QM-01 in the smoke plan -- now runnable, no longer a design-stage
 stub). `COMPOSITOR_INIT=1` is accepted by `tools/run-qemu.sh` as a
 forward-compatible fw_cfg passthrough (see that flag's own composition
@@ -160,7 +160,7 @@ for svc-wm is the concrete next step here, not code.
 ### Stage 4 -- postui-desktop launch (G1-G4 -- NOT landed, NOT scoped to Wave β)
 
 `src/user/postui-desktop/entry.pdx` exists today as an explicitly
-unlinked "lifecycle-skeleton" (excluded from `tools/build-user.sh`'s
+unlinked "lifecycle-skeleton" (excluded from `tools/build/build-user.sh`'s
 link step). Once Stage 3's svc-wm is live, postui-desktop connects,
 brings up its status bar and terminal widgets:
 
@@ -170,7 +170,7 @@ PU-DT UP status_bar=OK terminal=OK
 
 Requires: init spawn wire for postui-desktop (mirrors Stage 2's
 pattern once a real target exists), re-inclusion in
-`tools/build-user.sh`'s link step (currently excluded on purpose, see
+`tools/build/build-user.sh`'s link step (currently excluded on purpose, see
 that script's `compositor/*` classification comment), and a live
 svc-wm connection to attach to.
 

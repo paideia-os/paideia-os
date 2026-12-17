@@ -27,7 +27,7 @@
   - Direct proof that user functions work as intended before user-land boots.
 
 **Option B: Build-Time Verifier (Fallback)**
-- Create `tools/verify-libc-test.sh` that runs all prior R17.M1 verifiers (verify-user-string.sh, verify-user-errno.sh, verify-syscall-shim.sh, verify-user-io.sh).
+- Create `tools/gates/verify-libc-test.sh` that runs all prior R17.M1 verifiers (verify-user-string.sh, verify-user-errno.sh, verify-syscall-shim.sh, verify-user-io.sh).
 - If all pass, emit `LIBC TEST OK` fingerprint to build output.
 - **Disadvantages:**
   - Checks only byte-patterns and symbol presence, not runtime behavior.
@@ -97,7 +97,7 @@ call uart_puts;
 libc_test_witness_done:
 ```
 
-### §2.3 Message Strings: `tools/boot_stub.S`
+### §2.3 Message Strings: `src/kernel/boot/boot_stub.S`
 
 Add success/failure messages:
 ```asm
@@ -110,14 +110,14 @@ libc_test_ok_msg: .ascii "LIBC TEST OK\n\0"
 libc_test_fail_msg: .ascii "LIBC TEST FAIL\n\0"
 ```
 
-### §2.4 Build-Time Verifier (Optional): `tools/verify-libc-test.sh`
+### §2.4 Build-Time Verifier (Optional): `tools/gates/verify-libc-test.sh`
 
 Script that:
 1. Runs all prior R17.M1 verifiers (verify-user-string.sh, verify-user-errno.sh, verify-syscall-shim.sh, verify-user-io.sh).
 2. If all pass, echoes `LIBC TEST OK` to stdout.
 3. Exits 0 on success, 1 on failure.
 
-Invoked by `tools/build-user.sh` or manually to gate builds.
+Invoked by `tools/build/build-user.sh` or manually to gate builds.
 
 ---
 

@@ -5,7 +5,7 @@ subsystem: 16 — libc-lite for userland
 prereq:
   - "R17.M1 syscall shim (#610) — sys_debug_puts wrapper"
   - "R15.M5 loader infrastructure — ring-3 entry point, memory layout"
-  - "tools/build-user.sh — user binary build pipeline"
+  - "tools/build/build-user.sh — user binary build pipeline"
 blocks:
   - "#617+ (R17.M2 loader into kernel) — init.bin embed + jump"
   - "R17.M3 shell (#622+) — once init runs"
@@ -13,7 +13,7 @@ blocks:
 touching:
   - src/user/init.pdx                    (new: minimal ring-3 init program)
   - src/user/init.ld                     (new: init linker script)
-  - tools/build-user.sh                  (extend: separate init.elf / init.bin build path)
+  - tools/build/build-user.sh                  (extend: separate init.elf / init.bin build path)
   - design/kernel/r17-m2-001-init-source-and-linker.md (this doc)
 related:
   - "#515 (R15-M1-003 shell linker design) — link.ld pattern"
@@ -101,7 +101,7 @@ Each section 4K-aligned (ALIGN(4K)) to match TLB page granule. The ENTRY(_start)
 asserts kernel jumps to _start symbol (e_entry in ELF header points to _start
 VA, typically 0x400000 + offset_of_text._start).
 
-### 3.3 tools/build-user.sh extension
+### 3.3 tools/build/build-user.sh extension
 
 The existing script builds `shell.elf` by linking **all** .pdx files (shell +
 builtins + io + syscall_shim + string + errno). This issue extends it to also
@@ -136,7 +136,7 @@ Both .bin files are ready for embedding via userbin_embed.S in R17.M2-002.
 
 ## 4. Acceptance criteria
 
-1. **Build succeeds:** `tools/build-user.sh` produces both shell.bin and init.bin
+1. **Build succeeds:** `tools/build/build-user.sh` produces both shell.bin and init.bin
    without error. ✓
 2. **init.bin size:** 393 bytes (minimal init: sys_debug_puts call + hlt loop) ✓
 3. **Smoke (5-mode):** byte-identical across 3 runs (2/3 acceptable per #659

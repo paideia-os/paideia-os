@@ -395,7 +395,7 @@ The following were explicitly out of scope for PFS-W and remain so:
 ### 9.1 PFS-16 harness summary
 
 ```
-tools/run-pdxfs-smoke.sh      — per-fixture QEMU launcher
+tools/smoke/run-pdxfs-smoke.sh      — per-fixture QEMU launcher
 tests/README-pdxfs-smoke.md   — fixture catalog + unblock routing
 tests/fixtures/pdxfs/01..10   — ten fixtures
 
@@ -432,7 +432,7 @@ action is:
 ## 10 New Fingerprint Allowlist Entries (Waves 96–100)
 
 Six substrate fingerprints were added to the allowlist in
-`tools/verify-fingerprint-coverage.sh` during the PFS-W band. Each is
+`tools/gates/verify-fingerprint-coverage.sh` during the PFS-W band. Each is
 emitted unconditionally on boot but has no asserting smoke-mode golden
 yet; each will retire from the allowlist when its named production
 consumer lands.

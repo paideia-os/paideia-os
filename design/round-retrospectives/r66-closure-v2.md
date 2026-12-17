@@ -208,7 +208,7 @@ convenience only, not because R106 is part of R66.
 
 The R66 body of work contributes exactly one runtime fingerprint
 (`shell history ok -- entries=<N>` from `history_ring_witness`). No
-paideia-os `tools/verify-fingerprint-coverage.sh` allowlist change is
+paideia-os `tools/gates/verify-fingerprint-coverage.sh` allowlist change is
 needed on this landing — the shell's fingerprints are its own
 observable surface, verified by the shell repo's harness. When the D1
 seat clears and the shell runs foreground in a paideia-os boot smoke,

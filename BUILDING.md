@@ -41,7 +41,7 @@ git submodule update --init --recursive
 ```
 
 The assembler binary lands at `tools/paideia-as/target/release/paideia-as`.
-`tools/find-paideia-as.sh` resolves it and enforces the v0.4.0+ minimum.
+`tools/lib/find-paideia-as.sh` resolves it and enforces the v0.4.0+ minimum.
 
 ## Build
 
@@ -93,7 +93,7 @@ an Entry point address of `0x100000` (1 MiB), matching `link.ld`.
 
 Works:
 
-- `paideia-as` submodule resolution via `tools/find-paideia-as.sh`.
+- `paideia-as` submodule resolution via `tools/lib/find-paideia-as.sh`.
 - `.pdx` assemble + ELF64 link chain.
 - QEMU `-kernel` direct load and execution to halt.
 

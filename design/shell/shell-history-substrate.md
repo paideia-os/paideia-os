@@ -324,7 +324,7 @@ fingerprint (pure read, no side effect worth a wire-visible line).
   SHELL_HISTORY READ OK      (unreachable at M4; R127.M5 drives)
 ```
 
-Allowlist entries land in `tools/verify-fingerprint-coverage.sh` with
+Allowlist entries land in `tools/gates/verify-fingerprint-coverage.sh` with
 retire-when-R127.M5-job-control-lands reason. R127.M5 is the first
 wave with a shell parent task that drives the dispatch loop; its
 smoke-mode goldens assert each of these end-to-end.

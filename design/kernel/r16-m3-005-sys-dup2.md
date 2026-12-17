@@ -18,7 +18,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/handlers/sys_dup2.pdx          (new module — ~120 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                        (witness block ~170 LOC + `_sys_dup2_witness_task` slab)
-  - tools/boot_stub.S                                      (2 rodata additions: ok_msg, fail_msg — path + src_buf reused)
+  - src/kernel/boot/boot_stub.S                                      (2 rodata additions: ok_msg, fail_msg — path + src_buf reused)
   - tests/r14b/expected-boot-r14b-loader.txt               (marker: `R16 SYS DUP2 OK`)
   - tests/r15/expected-boot-r15-ring3.txt                  (marker)
   - tests/r15/expected-boot-r15-process.txt                (marker)
@@ -199,9 +199,9 @@ Return `dst_fd` in rax.
 | `vnode_slot`      | `core/fs/vnode_pool.pdx:148` (#571, LANDED)          | `(idx) -> u64` — returns `&_vnode_pool[idx*64]`. Called inline in phase 7 to reach the shared vnode's refcount field.                                                                                |
 | Packed fd_entry   | `design/kernel/r16-m3-001-sys-open.md` §3.2          | Encoding frozen: `entry = vnode_idx (low 16) | offset (high 48)`. `and rax, 0xFFFF` extracts vnode_idx (used in phase 5 for the optional close AND in phase 7 for the refcount++).                  |
 | `mov_w` mnemonic  | proven at `vfs_open.pdx:124,130`, `vfs_close.pdx:83,91` | u16 zero-extending load / u16 store — used in phase 7 for the refcount arithmetic (byte-identical to vfs_open's inline hold).                                                                        |
-| `witness_path_tmp_x` | `tools/boot_stub.S:670` (#589, LANDED)            | `"/tmp/x\0"`. Reused by the witness preamble to open fd=3.                                                                                                                                          |
-| `witness_path_slash` | `tools/boot_stub.S:645` (#587, LANDED)             | `"/\0"`. Used by the witness preamble to open fd=4 for sub-test F's pre-open-dst branch.                                                                                                             |
-| `witness_name_tmp` / `witness_name_any` | `tools/boot_stub.S:517, 525`   | `"tmp\0"`, `"x\0"`. Reused by the preamble's `tmpfs_lookup`/`unlink`/`create` chain (same shape as #590 preamble).                                                                                   |
+| `witness_path_tmp_x` | `src/kernel/boot/boot_stub.S:670` (#589, LANDED)            | `"/tmp/x\0"`. Reused by the witness preamble to open fd=3.                                                                                                                                          |
+| `witness_path_slash` | `src/kernel/boot/boot_stub.S:645` (#587, LANDED)             | `"/\0"`. Used by the witness preamble to open fd=4 for sub-test F's pre-open-dst branch.                                                                                                             |
+| `witness_name_tmp` / `witness_name_any` | `src/kernel/boot/boot_stub.S:517, 525`   | `"tmp\0"`, `"x\0"`. Reused by the preamble's `tmpfs_lookup`/`unlink`/`create` chain (same shape as #590 preamble).                                                                                   |
 | Vnode-pool wiring | Persisted from #589-#590 preambles                   | Root vnode, tmp_idx, x_idx vnode slots wired to `_tmpfs_vops`. Preamble re-wires defensively (same rationale as #590 §4.4).                                                                          |
 | `mount_root_vnode` | `core/fs/mount.pdx` (LANDED)                        | Used by preamble to recover root vnode idx (same idiom as #590 preamble line 3101).                                                                                                                 |
 | `tmpfs_lookup` / `tmpfs_unlink` / `tmpfs_create` | `core/fs/tmpfs/*` (LANDED) | Preamble uses the same unlink+create cycle as #590 to trim `/tmp/x` back to a fresh 0-size state (see §4.3 for why).                                                                                 |
@@ -1229,7 +1229,7 @@ sys_dup2_witness_fail:
 sys_dup2_witness_done:
 ```
 
-### 5.5 String data — `tools/boot_stub.S`
+### 5.5 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the sys_write messages (~line 632):
 
@@ -1523,7 +1523,7 @@ POSIX semantics. Filed for R17.
 |   - preamble (wire + reset + open fd=3 and fd=4)           |   ~50      |
 |   - 6 sub-tests (D/A/B/C/E/F with F.1/F.2/F.3)             |   ~95      |
 |   - inline comments + fail/success labels                  |   ~20      |
-| `tools/boot_stub.S` (2 strings)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 strings)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)        | ~3         |
 | `design/kernel/r16-m3-005-sys-dup2.md` (this doc)          | (this)     |
 | **Total executable / testing / test-data**                 | **~300**   |

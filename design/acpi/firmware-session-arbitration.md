@@ -21,7 +21,7 @@ and a release that lands too early.
 ## 2. The name
 
 The R30 catalog called this `KIND_AML_SESSION`. **That identifier cannot
-exist in `src/kernel/core/cap/`**, because `tools/lint-no-kernel-aml.sh`
+exist in `src/kernel/core/cap/`**, because `tools/gates/lint-no-kernel-aml.sh`
 refuses any identifier beginning `aml` anywhere under `src/kernel/**` —
 the Pillar 3 guardrail from #822, whose job is to keep a firmware
 bytecode interpreter out of ring 0 (`design/acpi/no-aml-in-kernel.md`).

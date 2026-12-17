@@ -288,7 +288,7 @@ reset counts and per-federation aggregate rates).
 | `REMOTE_FAILURE CASCADE OK` | 25 chars + NUL (N=26) | Every cascade step returned its own OK |
 | `REMOTE_FAILURE CASCADE REJ` | 26 chars + NUL (N=27) | Partial cascade; earliest step's errno in `errno=` KV |
 
-The three `*OK` tags are added to `tools/verify-fingerprint-coverage.sh`
+The three `*OK` tags are added to `tools/gates/verify-fingerprint-coverage.sh`
 as unreachable-at-M6 allowlist entries. They retire with R137.M7
 when the cap-invoke dispatch arm wires the handlers at the error-
 return sites of `_rrw_send_record` / `_rrw_recv_frame`.

@@ -77,7 +77,7 @@ Pillar 6 target: give the kernel exactly the substrate it needs so that every PC
 ### R22.M6 — Round closure + preflight for R23 (5 items)
 
 - **#870 T14 G4 VMD-off quirk row** — `design/hardware/quirks.md` §2.4 VMD row elevated: R22 PCI enumerator impact recorded, explicit BIOS Setup path added (`Storage → Intel VMD Controller → Disabled`), first-light verification recipe added (post-VMD-off `pci_enumerate_all(0)` should record an NVMe controller at ~`00:0E.0` instead of a RAID container). Row stays `PROVISIONAL` until real T14 G4 first-boot confirms.
-- **#871 T14 G4 PCI-tree capture doc + fixture placeholder** — `tools/capture-t14-g4-pci.md` (operator-side capture recipe; sibling to `tools/capture-t14-g4-acpi.md`), `tests/kernel/pci/t14_g4_fixture.pdx` (compilable placeholder reserving `t14g4_pci_fixture_ok_msg` / `_fail_msg` + `_t14g4_pci_expected : [u64; 64]` slot), `tests/kernel/pci/fixtures/t14g4/README.md` (fixture directory manifest).
+- **#871 T14 G4 PCI-tree capture doc + fixture placeholder** — `tools/hw/capture-t14-g4-pci.md` (operator-side capture recipe; sibling to `tools/hw/capture-t14-g4-acpi.md`), `tests/kernel/pci/t14_g4_fixture.pdx` (compilable placeholder reserving `t14g4_pci_fixture_ok_msg` / `_fail_msg` + `_t14g4_pci_expected : [u64; 64]` slot), `tests/kernel/pci/fixtures/t14g4/README.md` (fixture directory manifest).
 - **#872 DMA-fault regression fixture** — `tests/kernel/iommu/dma_fault_regression.pdx`. SKIP-mode witness reserving `vtd_dma_fault_ok_msg` (reason=0x22) / `_fail_msg` / `_skip_msg` markers + `_vtd_dma_fault_expected : [u64; 8]` slot. Full LIVE-mode fabrication documented in the module header for R23 flip.
 - **#873 IOMMU boot toggle** — `src/kernel/core/config/features.pdx` (new module `Features` exporting `IOMMU_ENABLED : u64 = 0`) + `design/kernel/iommu-boot-toggle.md` (full toggle mechanism + R23 wire-up checklist + R25 migration path to runtime command-line parser).
 - **#874 R22 closure** — this document + STATUS.md R22 CLOSED block + quirks-db pass + tag `r22-closed` + M5-debt run-smoke.sh entry (`boot_r22_msix_ir_round_robin` SKIP mode).
@@ -161,7 +161,7 @@ The R22.M5 "paideia-as-blocked" cross-repo label on #866 was reviewed and **down
 
 **R23 does NOT need from R22:**
 
-- Real T14 G4 hardware. R23's substrate work is QEMU-only (KVM optional, `-machine intel-iommu=on` mandatory). Hardware validation lands when the operator captures the T14 G4 first-light fixtures per `tools/capture-t14-g4-pci.md`.
+- Real T14 G4 hardware. R23's substrate work is QEMU-only (KVM optional, `-machine intel-iommu=on` mandatory). Hardware validation lands when the operator captures the T14 G4 first-light fixtures per `tools/hw/capture-t14-g4-pci.md`.
 - ACPICA. R23 remains AML-free (per the R20.M4 guardrail).
 - Higher-half kernel remap. Still needed but not scoped to R23; R24+ opens the kernel-space heap allocator on top of the existing physmap.
 - Runtime boot command-line parser. R22.M6 compile-time flag suffices for R23; runtime-parser migration is queued for R25.
@@ -193,7 +193,7 @@ Ledger of items deferred past R22 close:
 
 8. **DMA-fault regression fixture SKIP → LIVE flip** — deletes the M6 `Features.IOMMU_ENABLED == 0` guard once §3 steps 1–7 land. LIVE-mode acceptance: `VTD DMA FAULT OK reason=0x22` fingerprint on the deliberate out-of-domain DMA.
 
-9. **T14 G4 first-light PCI + ACPI capture** — GATED ON HARDWARE. Recipes ready (`tools/capture-t14-g4-acpi.md` + `tools/capture-t14-g4-pci.md`); fixture directories placeholder-populated (`tests/kernel/{acpi,pci}/fixtures/t14g4/`); both fixture witnesses (`t14_g4_fixture.pdx` in both trees) reserve their marker + expected-values slots. Capture happens alongside R23+ first-boot on the operator's T14 G4 unit.
+9. **T14 G4 first-light PCI + ACPI capture** — GATED ON HARDWARE. Recipes ready (`tools/hw/capture-t14-g4-acpi.md` + `tools/hw/capture-t14-g4-pci.md`); fixture directories placeholder-populated (`tests/kernel/{acpi,pci}/fixtures/t14g4/`); both fixture witnesses (`t14_g4_fixture.pdx` in both trees) reserve their marker + expected-values slots. Capture happens alongside R23+ first-boot on the operator's T14 G4 unit.
 
 10. **R21 debt items still open:**
     - `hpet_now_ns` precision widening (still 69ns period on Intel PCH; ~1.2% steady-state error).
@@ -208,7 +208,7 @@ Ledger of items deferred past R22 close:
 None (R22 ran under QEMU-TCG throughout). No rows in `design/hardware/quirks.md` promoted `PROVISIONAL → CONFIRMED` at this pass; the M6-001 (#870) VMD row was expanded in-scope but stays PROVISIONAL until first-light. The T14 G4 first-boot in R23+ will promote at least three rows (VMD-off, PCIe seg=0 ECAM base, hybrid P/E topology per §2.4 quirks-db entries) plus any new discoveries.
 
 Quirks-db discipline recap at M6:
-- Added cross-refs to `tools/capture-t14-g4-pci.md` + `tests/kernel/pci/fixtures/t14g4/README.md` under §4 Related documents.
+- Added cross-refs to `tools/hw/capture-t14-g4-pci.md` + `tests/kernel/pci/fixtures/t14g4/README.md` under §4 Related documents.
 - Elevated VMD row scope to include R22 PCI-enumerator impact + explicit BIOS toggle + first-light verification recipe.
 - No new rows added — R22 discovered nothing new about the T14 G4 that wasn't already anchor-documented at R20.M5.
 
@@ -239,9 +239,9 @@ The R22 substrate cannot be end-to-end verified under QEMU-TCG (no VT-d emulatio
    - `PCI HDR READY` (R22.M1).
    - (No VT-d fingerprints yet — R22.M6 leaves `IOMMU_ENABLED = 0`.)
 
-4. **Run PCI capture.** Follow `tools/capture-t14-g4-pci.md` from a side-installed Linux; land the config-*.bin blobs in `tests/kernel/pci/fixtures/t14g4/`.
+4. **Run PCI capture.** Follow `tools/hw/capture-t14-g4-pci.md` from a side-installed Linux; land the config-*.bin blobs in `tests/kernel/pci/fixtures/t14g4/`.
 
-5. **Run ACPI capture.** Follow `tools/capture-t14-g4-acpi.md`; land the *.bin tables in `tests/kernel/acpi/fixtures/t14g4/`. (Both captures can share a single Linux-boot session.)
+5. **Run ACPI capture.** Follow `tools/hw/capture-t14-g4-acpi.md`; land the *.bin tables in `tests/kernel/acpi/fixtures/t14g4/`. (Both captures can share a single Linux-boot session.)
 
 6. **Populate expected-values tables.** Flip `t14_g4_fixture.pdx` (both trees) from placeholder to active witness per each file's §"Acceptance criteria".
 

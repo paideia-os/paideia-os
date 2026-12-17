@@ -13,7 +13,7 @@ blocks:
   - "#552 (aspace_clone_cow — indirectly, via #553)"
   - "#554 (sys_fork end-to-end — indirectly, via #553)"
 touching:
-  - tools/boot_stub.S                                           (Phase A: CR0.WP bit in the long-mode CR0 write; Phase C: 2 rodata strings + 1 bss slot for _cow_witness_active)
+  - src/kernel/boot/boot_stub.S                                           (Phase A: CR0.WP bit in the long-mode CR0 write; Phase C: 2 rodata strings + 1 bss slot for _cow_witness_active)
   - src/kernel/core/mm/pf_handler.pdx                           (Phase C: 12-line stub → ~90 LOC fast-flip-only body; split path deferred to #553)
   - src/kernel/core/int/exceptions.pdx                          (Phase C: fix read_cr2 placeholder to real `mov rax, cr2`; rewrite _typed_handler_14 to dispatch on _cow_witness_active)
   - src/kernel/boot/kernel_main.pdx                             (Phase A: emit `R14B CR0 WP OK` marker; Phase C: sub-test B fast-flip witness ~110 LOC)
@@ -74,7 +74,7 @@ fork acceptance) remains intact and consumes this substrate.
 Three phases, each self-contained and independently witnessable:
 
 **Phase A — Enable CR0.WP (boot substrate).**
-One-line change in `tools/boot_stub.S`: extend the existing `movl %eax, %cr0`
+One-line change in `src/kernel/boot/boot_stub.S`: extend the existing `movl %eax, %cr0`
 with `PG|PE` at line 61 to also set bit 16 (WP). Emits `R14B CR0 WP OK`
 via `uart_puts` in `kernel_main_64` after IDT is armed but before any
 page-fault-generating witness runs.
@@ -117,8 +117,8 @@ Explicitly **out of scope**:
 
 | Primitive                              | Location                                | Contract used by #660                                                  |
 |----------------------------------------|-----------------------------------------|------------------------------------------------------------------------|
-| Boot PML4 with R+W 1 GiB huge pages    | `tools/boot_stub.S:26-33`               | All boot-mapped low+high VAs are R+W; WP=1 does not affect any kernel data page here. |
-| CR0.PG|PE write site                   | `tools/boot_stub.S:60-62`               | Phase A extends the same movl to also OR bit 16 (WP). |
+| Boot PML4 with R+W 1 GiB huge pages    | `src/kernel/boot/boot_stub.S:26-33`               | All boot-mapped low+high VAs are R+W; WP=1 does not affect any kernel data page here. |
+| CR0.PG|PE write site                   | `src/kernel/boot/boot_stub.S:60-62`               | Phase A extends the same movl to also OR bit 16 (WP). |
 | `_kernel_pml4_pa` populated at boot    | `src/kernel/boot/kernel_main.pdx:69-70` | Fast-flip witness references it for CR3 restore. |
 | `aspace_create` (KERNEL_PGD factory)   | `src/kernel/core/mm/aspace_create.pdx:38` | Sub-test B builds fresh PML4 with kernel higher-half copy. |
 | `aspace_map`                           | `src/kernel/core/mm/aspace_map.pdx:47`  | Sub-test B maps the test page with flags = 0x001 (P only). |
@@ -164,7 +164,7 @@ this design updates it to match the finalized flag/marker names.
 
 ### 3.1 Phase A — CR0.WP enablement
 
-**Placement decision: in `tools/boot_stub.S`, same `movl %eax, %cr0`
+**Placement decision: in `src/kernel/boot/boot_stub.S`, same `movl %eax, %cr0`
 write that sets PG|PE.**
 
 Alternatives considered:
@@ -186,7 +186,7 @@ VMA relocation) inherits R+W as well.
 **Change (single-line):**
 
 ```asm
-# tools/boot_stub.S — line 60-62 pre:
+# src/kernel/boot/boot_stub.S — line 60-62 pre:
 #     movl %cr0, %eax
 #     orl  $0x80000001, %eax
 #     movl %eax, %cr0
@@ -215,7 +215,7 @@ lea rdi, [rip + cr0_wp_ok_msg]
 call uart_puts
 ```
 
-Rodata addition to `tools/boot_stub.S` (near existing markers):
+Rodata addition to `src/kernel/boot/boot_stub.S` (near existing markers):
 
 ```asm
 .global cr0_wp_ok_msg
@@ -235,7 +235,7 @@ Every kernel-mode write must go to a page whose active-PT PTE has
 
 #### 3.2.1 Boot PML4 (active until first user process)
 
-Mapped via `tools/boot_stub.S:20-42`:
+Mapped via `src/kernel/boot/boot_stub.S:20-42`:
 - `PML4[0]` → `pdpt` with flags `0x03` = `P | RW`.
 - `PDPT[0..3]` → 1 GiB huge pages 0..3 GiB with flags `0x83` = `P | RW | PS`.
 - `PML4[256]` → same `pdpt` (higher-half alias) with flags `0x03`.
@@ -668,7 +668,7 @@ call uart_puts
 pf_flip_done:
 ```
 
-**Rodata additions in `tools/boot_stub.S`:**
+**Rodata additions in `src/kernel/boot/boot_stub.S`:**
 
 ```asm
 .global pf_flip_ok_msg
@@ -680,7 +680,7 @@ pf_flip_ok_msg: .ascii "R14B PF FLIP OK\n\0"
 pf_flip_fail_msg: .ascii "R14B PF FLIP FAIL\n\0"
 ```
 
-**BSS additions in `tools/boot_stub.S`** (or as `pub let mut` in `kernel_main.pdx`
+**BSS additions in `src/kernel/boot/boot_stub.S`** (or as `pub let mut` in `kernel_main.pdx`
 — match the `_ring3_witness_active` precedent, which is in `kernel_main.pdx`):
 
 ```
@@ -867,7 +867,7 @@ whether their fingerprints get the marker line or exit before it.
 
 | File                                                             | LOC delta |
 |------------------------------------------------------------------|-----------|
-| `tools/boot_stub.S` (CR0.WP bit + 4 rodata + 3 bss slots)        | +15       |
+| `src/kernel/boot/boot_stub.S` (CR0.WP bit + 4 rodata + 3 bss slots)        | +15       |
 | `src/kernel/core/mm/pf_handler.pdx` (12 → ~100 LOC)              | +90       |
 | `src/kernel/core/int/exceptions.pdx` (_typed_handler_14 + read_cr2) | +25    |
 | `src/kernel/boot/kernel_main.pdx` (sub-test A marker + sub-test B body + 3 flag/scratch slots) | +130 |
@@ -996,7 +996,7 @@ runs.
 
 Recommended commit granularity (each independently verifiable):
 
-1. **Commit A**: `tools/boot_stub.S` — CR0.WP bit + `cr0_wp_ok_msg` rodata.
+1. **Commit A**: `src/kernel/boot/boot_stub.S` — CR0.WP bit + `cr0_wp_ok_msg` rodata.
    `kernel_main.pdx` — emit marker. Fingerprint diffs.
    Verify: `qemu` boot reaches `R14B CR0 WP OK` and remaining witnesses
    still pass.
@@ -1011,7 +1011,7 @@ Recommended commit granularity (each independently verifiable):
    falls through to `handle_pf`).
 
 4. **Commit D**: `kernel_main.pdx` — sub-test B witness body.
-   `tools/boot_stub.S` — `pf_flip_ok_msg` / `pf_flip_fail_msg` rodata.
+   `src/kernel/boot/boot_stub.S` — `pf_flip_ok_msg` / `pf_flip_fail_msg` rodata.
    Fingerprint diffs.
    Verify: `qemu` boot reaches `R14B PF FLIP OK` after `R15 FRAME META OK`.
 

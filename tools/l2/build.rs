@@ -11,7 +11,7 @@ fn main() {
     let pas = match std::env::var("PAIDEIA_AS") {
         Ok(p) => p,
         Err(_) => {
-            let o = Command::new(root.join("tools/find-paideia-as.sh")).current_dir(&root).output().unwrap();
+            let o = Command::new(root.join("tools/lib/find-paideia-as.sh")).current_dir(&root).output().unwrap();
             assert!(o.status.success(), "find-paideia-as.sh: {}", String::from_utf8_lossy(&o.stderr));
             String::from_utf8(o.stdout).unwrap().trim().to_string()
         }

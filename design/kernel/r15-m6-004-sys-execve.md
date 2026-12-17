@@ -18,7 +18,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/handlers/sys_execve.pdx        (NEW module in existing handlers/ dir)
   - src/kernel/boot/kernel_main.pdx                        (witness block, ~110 LOC)
-  - tools/boot_stub.S                                      (2 rodata strings + 64B BAD_ELF stub)
+  - src/kernel/boot/boot_stub.S                                      (2 rodata strings + 64B BAD_ELF stub)
   - tests/r15/expected-boot-r15-process.txt                (marker line, contains-in-order)
   - tests/r15/expected-boot-r15-ring3.txt                  (marker line, contains-in-order)
   - tests/r14b/expected-boot-r14b-loader.txt               (marker line, contains-in-order)
@@ -173,7 +173,7 @@ Explicitly out of scope (deferred):
 | `elf_lite_load(pml4, ptr, len)` | `core/loader/elf_lite.pdx:205`                  | Returns rax = 0 on success, error code on failure   |
 | `aspace_teardown(pml4)`      | `core/mm/aspace_teardown.pdx:14`                   | Walks user PML4 [0..255], frees leaves + PT/PD/PDPT via phys_free; PML4 frame itself is left behind |
 | ELF e_entry @ image_ptr + 24 | ELF64 spec §4.1.1 (Elf64_Ehdr)                     | u64 load; extracted after elf_lite_load succeeds    |
-| `_shell_bin_start` / `_end`  | `tools/userbin_embed.S`                            | RIP-relative bracket around embedded shell.elf      |
+| `_shell_bin_start` / `_end`  | `tools/build/userbin_embed.S`                            | RIP-relative bracket around embedded shell.elf      |
 
 ### 2.2 What is not in place — required prerequisites this doc consumes on faith
 
@@ -668,7 +668,7 @@ Two sub-tests exercise the success + rollback paths:
   - `t->state @ 8 == pre_call_state` (unchanged)
 
 - **Sub-test B** (invalid ELF → rollback):
-  Create a 64-byte "BAD_ELF" stub in `tools/boot_stub.S`
+  Create a 64-byte "BAD_ELF" stub in `src/kernel/boot/boot_stub.S`
   rodata — a 64-byte block that starts with garbage magic
   (`\xDE\xAD\xBE\xEF...`). Task constructed via `task_new(NULL)`.
   Save `old_pml4 = t->user_pml4_pa`. Call `sys_execve_body(t,
@@ -685,11 +685,11 @@ on success.
 ### 4.2 Witness storage
 
 - **Sub-test A payload:** reuse `_shell_bin_start` /
-  `_shell_bin_end` (embedded via `tools/userbin_embed.S`).
+  `_shell_bin_end` (embedded via `tools/build/userbin_embed.S`).
   Already validated by the loader runtime witness — proves the
   embed is a well-formed ELF64.
 - **Sub-test B payload:** NEW 64-byte rodata stub in
-  `tools/boot_stub.S`. Contains deliberately-bad bytes:
+  `src/kernel/boot/boot_stub.S`. Contains deliberately-bad bytes:
 
   ```
   # R15-M6-004 (#555): sys_execve witness — bad-ELF stub for rollback test.
@@ -832,7 +832,7 @@ sys_execve_witness_fail:
 sys_execve_witness_exit:
 ```
 
-**Rodata strings (added to `tools/boot_stub.S`):**
+**Rodata strings (added to `src/kernel/boot/boot_stub.S`):**
 
 ```
 # R15-M6-004 (#555): sys_execve witness success message
@@ -965,7 +965,7 @@ matching stays byte-identically green.
 |-------------------------------------------------------------------|-----------|
 | `src/kernel/core/syscall/handlers/sys_execve.pdx` (NEW)           | +75       |
 | `src/kernel/boot/kernel_main.pdx` (witness block)                 | +110      |
-| `tools/boot_stub.S` (2 rodata strings + bad-ELF stub)             | +20       |
+| `src/kernel/boot/boot_stub.S` (2 rodata strings + bad-ELF stub)             | +20       |
 | `tests/r15/expected-boot-r15-process.txt`                         | +1        |
 | `tests/r15/expected-boot-r15-ring3.txt`                           | +1        |
 | `tests/r14b/expected-boot-r14b-loader.txt`                        | +1        |
@@ -1143,7 +1143,7 @@ resource). Deferred to wrapper landing.
   / `_end` LANDED (validates as ELF64 already). No mocks.
 - Marker line contains-in-order across three fingerprint files.
 - Bad-ELF stub is a 64-byte rodata block with symbol brackets
-  — trivial to add to `tools/boot_stub.S` (same class as the
+  — trivial to add to `src/kernel/boot/boot_stub.S` (same class as the
   existing witness message strings).
 
 Known follow-ups (not blockers for #555):
@@ -1229,7 +1229,7 @@ Known follow-ups (not blockers for #555):
   0xFFFFFFFF (ELF_BAD_HDR), which is the byte pattern the
   magic gate returns. Verified against elf_lite.pdx:47.
 - **`_bad_elf_stub_start` symbol availability at witness
-  time.** The stub is defined in `tools/boot_stub.S` in the
+  time.** The stub is defined in `src/kernel/boot/boot_stub.S` in the
   `.rodata` section (default from `.byte`/`.fill` after
   `.section .rodata`). If boot_stub.S organizes its rodata
   differently (e.g., a `.rodata.witnesses` subsection), the
@@ -1237,7 +1237,7 @@ Known follow-ups (not blockers for #555):
   `sys_execve_witness_ok_msg`. Mitigation: place the stub
   and its symbols right after `sys_execve_witness_fail_msg`
   in the existing witness-msgs cluster (verified per
-  `tools/boot_stub.S:374-392` for the existing
+  `src/kernel/boot/boot_stub.S:374-392` for the existing
   sys_exit/sys_wait messages).
 - **ELF e_entry field @ offset 24 alignment.** The ELF64
   header is 64-byte aligned overall, and e_entry is a u64
@@ -1301,7 +1301,7 @@ For the debugger-agent if the witness reports FAIL:
   - `design/kernel/r15-m5-007-fd-table-embed.md` §4.3
     (contains-in-order marker addition)
 - Prior-art rodata addition to boot_stub.S:
-  - `tools/boot_stub.S:374-392` (sys_exit / sys_wait witness msgs)
+  - `src/kernel/boot/boot_stub.S:374-392` (sys_exit / sys_wait witness msgs)
 - ELF64 specification:
   - `Elf64_Ehdr` struct — e_entry at offset 24, e_phoff at
     offset 32, e_phnum at offset 56, e_phentsize at offset 54.

@@ -202,7 +202,7 @@ share the same encoding; the operand size is 2 bytes for the selector in all mod
 - [x] `tss_install()` constructs TSS descriptor (limit=103, access=0x89) in GDT slots 6–7.
 - [x] `tss_install()` loads TR via `ltr 0x30` (paideia-as v0.12.0 ltr encoder).
 - [x] Call inserted in `kernel_main.pdx` after `idt_install` and before `smep_enable`.
-- [x] "TSS OK\n" message added to `tools/boot_stub.S` and printed after tss_install().
+- [x] "TSS OK\n" message added to `src/kernel/boot/boot_stub.S` and printed after tss_install().
 - [x] Build succeeds: `./tools/build.sh` completes without encoder errors.
 - [x] No regressions in smoke tests (5-mode: boot_r8_only, boot_r10, boot_r11, boot_r12, boot_r12_denial).
 - [x] Serial output shows "IDT OK\nTSS OK\nTASK A" sequence for boot_r10+.

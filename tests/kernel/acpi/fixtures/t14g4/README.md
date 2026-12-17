@@ -11,7 +11,7 @@ real-hardware regression corpus for the R20.M1..M3 kernel parsers
 
 ## Capture recipe
 
-See `tools/capture-t14-g4-acpi.md` for the operator-side procedure
+See `tools/hw/capture-t14-g4-acpi.md` for the operator-side procedure
 (boot Linux on the T14 G4, `dd` from `/sys/firmware/acpi/tables/*`).
 
 ## Expected files (post-capture)
@@ -36,7 +36,7 @@ Plus metadata:
 Run the harness against this directory:
 
 ```
-bash tools/parse-acpi-fixture.sh tests/kernel/acpi/fixtures/t14g4/
+bash tools/hw/parse-acpi-fixture.sh tests/kernel/acpi/fixtures/t14g4/
 ```
 
 At R20.M5 close the harness only verifies file-presence + SIG4 header

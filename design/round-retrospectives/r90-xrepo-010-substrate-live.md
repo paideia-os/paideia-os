@@ -311,7 +311,7 @@ paideia-os `3219699` unless otherwise flagged. Grouped by sub-issue.
 
 **Total new `X ok [legacy: X OK]` fingerprints:** 10 (10 per-call /
 witness pairs, minus the readdir re-use = 10 net texts). All are
-allowlist-clean per `tools/verify-fingerprint-coverage.sh` (checked
+allowlist-clean per `tools/gates/verify-fingerprint-coverage.sh` (checked
 against `24bed63` + `c32e9e1` + `3219699` diffs).
 
 ---

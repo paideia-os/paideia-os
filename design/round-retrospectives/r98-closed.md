@@ -40,7 +40,7 @@ R98 is a tooling round. No `.pdx` code lands; the changes are
      item #8).
   2. `boot_r93_udp_dns` (DHCP + DNS against SLIRP built-ins; no
      external responder).
-  3. `boot_r94_tcp_offbox` (needs `tools/net-smoke-httpd.sh` on host
+  3. `boot_r94_tcp_offbox` (needs `tools/smoke/net-smoke-httpd.sh` on host
      tcp/5555).
   Aborts on first failure. Emits `smoke: boot_net_smoke lane passed
   -- boot_r91_nic=ok boot_r93_udp_dns=ok boot_r94_tcp_offbox=ok` as
@@ -75,7 +75,7 @@ R98 is a tooling round. No `.pdx` code lands; the changes are
 
 ### R98.M2 -- net-smoke-httpd + tightened R94 golden -- LANDED
 
-* **#2102 (M2-001) -- `tools/net-smoke-httpd.sh`.**
+* **#2102 (M2-001) -- `tools/smoke/net-smoke-httpd.sh`.**
   New minimal single-shot TCP responder. Prefers `python3` (universal
   on Linux, byte-exact writes, supports `MODE=http` for future
   R100+ pdxcurl smokes); falls back to `nc -l ... -N` / `nc -l -q 1`
@@ -176,7 +176,7 @@ R98 is a tooling round. No `.pdx` code lands; the changes are
 |---|---|---|
 | `tools/run-smoke.sh` | edit | +boot_r91_nic mode; +boot_net_smoke composite; +PAIDEIA_NET_SMOKE gate on R91/R93/R94; header docstring updates |
 | `tools/run-qemu.sh` | edit | +--help / -h branch |
-| `tools/net-smoke-httpd.sh` | new (~90 lines) | R98.M2-001 responder |
+| `tools/smoke/net-smoke-httpd.sh` | new (~90 lines) | R98.M2-001 responder |
 | `tests/r91/expected-r91-nic-probe.golden` | new (1 line) | R98.M1-001 fingerprint |
 | `tests/expected-r94-tcp-offbox.golden` | edit | R98.M2-002 strict two-line ok pair |
 | `design/networking/qemu-net-invocation.md` | new doc (~180 lines) | R98.M3-002 catalogue |

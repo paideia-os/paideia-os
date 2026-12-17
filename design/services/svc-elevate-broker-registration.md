@@ -237,7 +237,7 @@ three recognised `ELV_OP_*` values.
   - Same 24-byte stack scratch discipline and same
     `justification:` comment shape the two sibling supervisors
     already use.
-- Extend `tools/userbin_embed.S` and the build so the daemon's
+- Extend `tools/build/userbin_embed.S` and the build so the daemon's
   `.elf` is embedded via `_elevate_broker_daemon_bin_start` /
   `_end` (mirrors `_echo_server_bin_start` and
   `_acpi_supervisor_bin_start`).
@@ -341,7 +341,7 @@ ELVB_DISPATCH_STUB)`
 | `src/user/elevate_broker_daemon.pdx` (new)              |    | +  |    |
 | `src/user/elevate_broker_daemon.ld` (new)               |    | +  |    |
 | `src/user/init.pdx` (spawn cycle)                       |    | +  |    |
-| `tools/userbin_embed.S` + tmpfs seed                    |    | +  |    |
+| `tools/build/userbin_embed.S` + tmpfs seed                    |    | +  |    |
 | `tests/kernel/ipc/elevate_broker_roundtrip_synth.pdx` (new) |    |    | +  |
 | `src/kernel/boot/witness/r30_platform.pdx` (witness call site) |    |    | +  |
 

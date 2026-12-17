@@ -5,11 +5,11 @@
 **Target hardware:** ThinkPad T14 Gen 4 (primary MVP target per
 `design/roadmap/r18-plus-bare-metal.md §7`).
 **Boot media:** `build/mvp/paideia-mvp.img` produced by
-`tools/build-image.sh` (R28.M1 #998).
+`tools/image/build-image.sh` (R28.M1 #998).
 **Status:** Landable pre-first-light — operator recipe. Live end-to-end
 execution deferred to physical T14 G4 in the lab (`gated:hardware`).
 **Complements:** `design/hardware/t14-g4-first-boot.md` (cold-boot
-walkthrough), `tools/hw-smoke-fingerprints.md` (fingerprint catalogue),
+walkthrough), `tools/hw/hw-smoke-fingerprints.md` (fingerprint catalogue),
 `design/round-retrospectives/r28-closure.md` (round retrospective).
 
 ---
@@ -38,7 +38,7 @@ hardening (R29–R40) or deferred (R41+).
 
 Before running the demo:
 
-1. **Image built.** `bash tools/build-image.sh` completes clean and
+1. **Image built.** `bash tools/image/build-image.sh` completes clean and
    produces `build/mvp/paideia-mvp.img` (~64 MiB). Verify:
    ```
    ls -la build/mvp/paideia-mvp.img
@@ -52,7 +52,7 @@ Before running the demo:
    - VMD: **disabled** (NVMe visible as plain PCIe).
    - Boot mode: **UEFI Only** (Legacy CSM off).
    - Boot order: USB HDD **first**.
-4. **Serial console attached** per `tools/run-smoke-hw.sh` file-header
+4. **Serial console attached** per `tools/smoke/run-smoke-hw.sh` file-header
    §Hardware-attachment. USB-C dock DB-9 -> null-modem -> operator dev
    box USB-serial adapter -> `/dev/ttyUSB0` (or override via
    `PAIDEIA_HW_SERIAL_DEV`).
@@ -111,7 +111,7 @@ $
 
 **Action.** Type `cat /etc/hello` at the shell prompt, press Enter.
 
-**Expected serial output** (per `tools/hw-smoke-fingerprints.md §2`):
+**Expected serial output** (per `tools/hw/hw-smoke-fingerprints.md §2`):
 
 ```
 $ cat /etc/hello
@@ -265,7 +265,7 @@ For a no-touch acceptance surface that does not require operator
 interaction during the capture window, use the composite mode:
 
 ```
-PAIDEIA_HW_SMOKE=1 tools/run-smoke-hw.sh boot_r28_hw_smoke
+PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh boot_r28_hw_smoke
 ```
 
 Reads the fingerprint file `tests/hw/expected-hw-r28-composite.txt`
@@ -283,11 +283,11 @@ windows.
 
 1. Run `boot_r28_hw_smoke` composite (no-touch, 240 s) — proves cold-
    boot substrate.
-2. Run `PAIDEIA_HW_SMOKE=1 tools/run-smoke-hw.sh pdxfs` and type
+2. Run `PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh pdxfs` and type
    `cat /etc/hello` at the prompt inside the capture window.
-3. Run `PAIDEIA_HW_SMOKE=1 tools/run-smoke-hw.sh net` and from the peer
+3. Run `PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh net` and from the peer
    host, issue `ping -c 3 10.0.0.2` inside the capture window.
-4. Run `PAIDEIA_HW_SMOKE=1 tools/run-smoke-hw.sh usb` and type `hello`
+4. Run `PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh usb` and type `hello`
    on the attached USB keyboard inside the capture window.
 
 ---
@@ -297,7 +297,7 @@ windows.
 The MVP demo is **complete** when:
 
 - [x] `bash tools/build.sh` produces `build/kernel.elf` clean.
-- [x] `bash tools/build-image.sh` produces `build/mvp/paideia-mvp.img`.
+- [x] `bash tools/image/build-image.sh` produces `build/mvp/paideia-mvp.img`.
 - [x] `bash tools/run-smoke.sh <all default modes>` — 15 QEMU-green.
 - [ ] Step 1 (cold boot to `$ ` prompt) executes on T14 G4.
 - [ ] Step 2 (`cat /etc/hello` -> `hello from paideia`) executes.
@@ -341,13 +341,13 @@ they gate steps 2, 3, 4, 7 from ticking green on real HW.
 
 ## 6. Cross-reference
 
-- `tools/build-image.sh` — the image producer.
-- `tools/mkfs-pdxfs-lite-seed.sh` — the rootfs blob producer with
+- `tools/image/build-image.sh` — the image producer.
+- `tools/image/mkfs-pdxfs-lite-seed.sh` — the rootfs blob producer with
   `/etc/hello` seed.
-- `tools/build-uefi-image.sh` — ESP layout with `/EFI/PAIDEIA/
+- `tools/image/build-uefi-image.sh` — ESP layout with `/EFI/PAIDEIA/
   PAIDEIA.EFI`.
-- `tools/run-smoke-hw.sh` — the fingerprint verifier.
-- `tools/hw-smoke-fingerprints.md` — the fingerprint catalogue.
+- `tools/smoke/run-smoke-hw.sh` — the fingerprint verifier.
+- `tools/hw/hw-smoke-fingerprints.md` — the fingerprint catalogue.
 - `design/hardware/t14-g4-first-boot.md` — cold-boot walkthrough +
   BIOS setup.
 - `design/kernel/serial-console-fallback.md` — screen/tio/picocom

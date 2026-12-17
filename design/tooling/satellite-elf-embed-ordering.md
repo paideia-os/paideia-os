@@ -14,17 +14,17 @@ shows a pinned commit, `v1.0.0-36-g8aae70d`) — the remaining work on
 
 ## 1. The hazard
 
-`tools/build.sh` and `tools/build-user.sh` populate the **same**
+`tools/build.sh` and `tools/build/build-user.sh` populate the **same**
 directory, `build/user/`, from two different scripts that run at two
 different points:
 
 ```
 tools/build.sh
   |
-  +-- line 207: tools/build-user.sh            <-- runs FIRST
+  +-- line 207: tools/build/build-user.sh            <-- runs FIRST
   |     `rm -rf "${BUILD_DIR}"`  (BUILD_DIR = build/user, line 126)
   |     ... builds shell.elf, init.elf, cat.elf, ls.elf, ps.elf, ...
-  |     ... (R113 #2441) assembles tools/init_userbin_embed.S and
+  |     ... (R113 #2441) assembles tools/build/init_userbin_embed.S and
   |         links init.elf AFTER ls.elf/cat.elf/ps.elf exist
   |
   +-- lines 244-356: r64v2-tools block                <-- runs SECOND
@@ -35,7 +35,7 @@ tools/build.sh
   |
   +-- lines 358-426: r102-tools block (skip stub today)
   |
-  +-- line 432-434: tools/userbin_embed.S -> userbin_embed.o
+  +-- line 432-434: tools/build/userbin_embed.S -> userbin_embed.o
         (KERNEL-side embed: .incbin build/user/{shell,init,...,
          mkfs.pdxfs,mount.pdxfs,umount.pdxfs}.elf — this already runs
          AFTER both blocks above, so it never hits the hazard.)
@@ -51,7 +51,7 @@ Two structurally identical hazards fall out of this:
    avoids this today purely because it happens to run *after*
    `build-user.sh`, not because anything enforces the ordering.
 2. **`build-user.sh` (and anything it assembles, e.g.
-   `tools/init_userbin_embed.S`) cannot `.incbin` a satellite-repo ELF
+   `tools/build/init_userbin_embed.S`) cannot `.incbin` a satellite-repo ELF
    that a *later*-running block (r64v2-tools, or a future
    shell-satellite block) has not produced yet.** `as` fails at
    assemble time with "no such file", not at link time, so this is a
@@ -70,9 +70,9 @@ kernel-side embed) to a `_shell_satellite_bin_start` symbol requires:
   `tools/user/shell/tools/build.sh` and copies its output to
   `build/user/shell-satellite.elf`;
 - a new `.incbin "build/user/shell-satellite.elf"` pair of symbols in
-  `tools/userbin_embed.S`.
+  `tools/build/userbin_embed.S`.
 
-The **hazard**: `tools/userbin_embed.S` is already correctly
+The **hazard**: `tools/build/userbin_embed.S` is already correctly
 positioned after both `build-user.sh` and r64v2-tools (line 432), so
 `.incbin`-ing a satellite ELF from *there* is safe by construction —
 **provided the new shell-satellite build block is placed after
@@ -100,7 +100,7 @@ Re-audited against HEAD, not just the original issue text (filed
 `src/user/rootfs_seed.pdx`'s own header (§ "R113 (paideia-os #2441)
 narrowed the stub's consumer set") documents that ls/cat/ps were
 already promoted to real ELFs, embedded via a **second**, distinct
-embed file — `tools/init_userbin_embed.S` — which targets `init.elf`'s
+embed file — `tools/build/init_userbin_embed.S` — which targets `init.elf`'s
 own `.rodata` (not the kernel's) via `_init_ls_bin_start` /
 `_init_cat_bin_start` / `_init_ps_bin_start` symbols.
 `build-user.sh` §694-707 assembles `init_userbin_embed.S` and links
@@ -111,9 +111,9 @@ because all four artifacts are produced by `build-user.sh` itself.
 `/bin/mount` is different in kind, not degree: the only real `mount`
 ELF in the tree today is `mount.pdxfs` (a `tools/user/mount.pdxfs`
 satellite build, `_mount_pdxfs_bin_start` on the **kernel** side via
-`tools/userbin_embed.S`). Promoting `rootfs_seed.pdx`'s `/bin/mount`
+`tools/build/userbin_embed.S`). Promoting `rootfs_seed.pdx`'s `/bin/mount`
 row to real bytes the same way ls/cat/ps were promoted means adding
-`_init_mount_pdxfs_bin_start` to `tools/init_userbin_embed.S` and
+`_init_mount_pdxfs_bin_start` to `tools/build/init_userbin_embed.S` and
 `.incbin`-ing `build/user/mount.pdxfs.elf` — but that file is produced
 by the r64v2-tools block, which runs in `tools/build.sh` **after**
 `build-user.sh` has already assembled `init_userbin_embed.S` and
@@ -132,7 +132,7 @@ to the ordering hazard and is out of scope for this document; see
 ### Fix A — reorder + preserve
 
 1. In `tools/build.sh`, move the r64v2-tools block (and any future
-   shell-satellite block) to run **before** the `tools/build-user.sh`
+   shell-satellite block) to run **before** the `tools/build/build-user.sh`
    call at line 207, so every satellite ELF (`mkfs.pdxfs.elf`,
    `mount.pdxfs.elf`, `umount.pdxfs.elf`, `shell-satellite.elf`)
    exists in `build/user/` before `build-user.sh` starts.
@@ -157,7 +157,7 @@ Keep `build-user.sh` running first (as today) and keep its `rm -rf`
 unconditional, but move any `.incbin` step that needs a satellite ELF
 **out of `build-user.sh` and into `tools/build.sh` proper**, positioned
 after the relevant satellite block — exactly where
-`tools/userbin_embed.S`'s assembly already lives (line 432, after
+`tools/build/userbin_embed.S`'s assembly already lives (line 432, after
 r64v2-tools). For #2443's `/bin/mount` leg, this means: don't grow
 `init_userbin_embed.S` / `init.elf`'s link step (owned by
 `build-user.sh`) with a `mount.pdxfs` row at all; instead point
@@ -190,7 +190,7 @@ capability regression relative to ls/cat/ps.
 - #2440: land the new shell-satellite block in `tools/build.sh`
   **after** `build-user.sh` and the r64v2-tools block (i.e., appended
   near line 357, before the r102-tools skip stub), so
-  `tools/userbin_embed.S`'s existing after-both-blocks position covers
+  `tools/build/userbin_embed.S`'s existing after-both-blocks position covers
   it for free. This needs **zero** changes to `build-user.sh` line 126
   — Fix A's reordering idea is unnecessary for this specific case once
   the block is placed correctly the first time. Fix A's `rm -rf`
@@ -207,13 +207,13 @@ green) or the submodule pin (already correct).
 - `tools/build.sh` — lines 206-207 (`build-user.sh` invocation),
   244-356 (r64v2-tools block), 432-434 (kernel-side
   `userbin_embed.S` assembly).
-- `tools/build-user.sh` — line 126 (`rm -rf "${BUILD_DIR}"`), 694-707
+- `tools/build/build-user.sh` — line 126 (`rm -rf "${BUILD_DIR}"`), 694-707
   (`init_userbin_embed.S` assembly + init.elf link, R113 #2441).
-- `tools/userbin_embed.S` — kernel-side embed; R102.MON-003's reserved
+- `tools/build/userbin_embed.S` — kernel-side embed; R102.MON-003's reserved
   (commented-out) symbol block documents the same satellite-ELF
   posture for the R102 graphical stack, worth reusing as the template
   for the shell-satellite symbol pair.
-- `tools/init_userbin_embed.S` — init-side embed (ls/cat/ps today).
+- `tools/build/init_userbin_embed.S` — init-side embed (ls/cat/ps today).
 - `src/user/rootfs_seed.pdx` — the userspace seed loop; header
   documents the #2441 promotion and the `/bin/mount` ambiguity.
 - `src/kernel/boot/witness/bin_seeds.pdx` — the kernel-side tmpfs

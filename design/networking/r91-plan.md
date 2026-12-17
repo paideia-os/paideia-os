@@ -677,7 +677,7 @@ already rules out).
 
 | Issue | One-liner | Files touched | Fingerprint | Effort | Effort | Deps |
 |---|---|---|---|---|---|---|
-| R98.M2-001 | `tools/net-smoke-httpd.sh` (or similar): a minimal local HTTP/1.0 responder (bash+nc, or a tiny paideia-as-independent script) the smoke harness starts before boot and stops after, bound to the port `hostfwd` forwards. | `tools/net-smoke-httpd.sh` (new) | n/a | S | — | R94.M6-003 |
+| R98.M2-001 | `tools/smoke/net-smoke-httpd.sh` (or similar): a minimal local HTTP/1.0 responder (bash+nc, or a tiny paideia-as-independent script) the smoke harness starts before boot and stops after, bound to the port `hostfwd` forwards. | `tools/smoke/net-smoke-httpd.sh` (new) | n/a | S | — | R94.M6-003 |
 | R98.M2-002 | Golden-file assertion on the exact byte count / a fixed known response body, not just "non-zero bytes" — tightens R94.M6-002's assertion now that the responder is deterministic. | `tests/expected-r94-tcp-offbox.golden` | n/a | S | — | R98.M2-001 |
 
 ### R98.M3 — permanent QEMU networking flags + docs (2 issues)

@@ -50,7 +50,7 @@ Silent for wake, terminal for block:
 - **Runtime (Sub-test D in block_wake_witness):** exercises the wake
   guard directly — calls sched_wake twice, asserts state + runq_next
   unchanged after the second call.
-- **Structural (tools/verify-sched-guards.sh):** confirms both guard
+- **Structural (tools/gates/verify-sched-guards.sh):** confirms both guard
   byte patterns present in compiled kernel + that sched_block
   references the fail-message symbol. The block guard fail path
   cannot be exercised at runtime without freezing boot — verifier

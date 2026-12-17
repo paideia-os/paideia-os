@@ -31,15 +31,15 @@ walkthrough), then panic-fb recovery + hardware quirks + regression
 matrix docs, then the final MVP closure work (fingerprint catalogue +
 MVP demo operator script + pre-push HW opt-in + this retrospective):
 
-- **M1:** MVP demo image assembly — `tools/build-image.sh` (#998,
+- **M1:** MVP demo image assembly — `tools/image/build-image.sh` (#998,
   producer of `build/mvp/paideia-mvp.img`, ~64 MiB), `tools/build-uefi-
   image.sh` (#999, ESP layout at `/EFI/PAIDEIA/PAIDEIA.EFI`),
-  `tools/mkfs-pdxfs-lite-seed.sh` (#1000, rootfs blob with `/etc/hello`
+  `tools/image/mkfs-pdxfs-lite-seed.sh` (#1000, rootfs blob with `/etc/hello`
   + `/bin/sh` + `/bin/true` seed entries). #1001 (PE Secure Boot
   signing) explicitly deferred to R32+ crypto substrate per
   `design/security/pe-secure-boot-signing.md`.
 - **M2:** HW smoke harness + serial fallback + T14 first-boot walk —
-  `tools/run-smoke-hw.sh` (#1002, PAIDEIA_HW_SMOKE-gated serial-
+  `tools/smoke/run-smoke-hw.sh` (#1002, PAIDEIA_HW_SMOKE-gated serial-
   fingerprint verifier with boot/pdxfs/net/all modes),
   `design/kernel/serial-console-fallback.md` (#1003, screen/tio/picocom
   operator recipes), `design/hardware/t14-g4-first-boot.md` (#1004,
@@ -47,14 +47,14 @@ MVP demo operator script + pre-push HW opt-in + this retrospective):
 - **M3:** Panic-FB recovery + quirks + regression matrix —
   `design/testing/panic-fb-photograph-recovery.md` (#1005, photograph-
   transcribability recipe for the R23.M3 fb-mirror panic path),
-  `tools/panic-fb-recovery-smoke.md` (operator quick-reference),
+  `tools/hw/panic-fb-recovery-smoke.md` (operator quick-reference),
   `design/hardware/quirks.md` (#1006, T14 G4 quirk row updates — four
   rows anchored/re-anchored), `design/testing/hw-regression-matrix.md`
   (#1007, seed rows for T14 G4 primary + Framework 13 secondary +
   QEMU-OVMF primary CI).
-- **M4:** Final MVP closure — `tools/hw-smoke-fingerprints.md` (#1008,
+- **M4:** Final MVP closure — `tools/hw/hw-smoke-fingerprints.md` (#1008,
   per-subsystem fingerprint catalogue + composite `boot_r28_hw_smoke`
-  mode in `tools/run-smoke-hw.sh`), `design/testing/mvp-demo-script.md`
+  mode in `tools/smoke/run-smoke-hw.sh`), `design/testing/mvp-demo-script.md`
   (#1009, 7-step operator recipe: cold-boot -> shell -> cat /etc/hello
   -> ping -> echo > file -> reboot -> cat file), `.githooks/pre-push`
   extension (#1010, PAIDEIA_HW_SMOKE=1 opt-in that invokes
@@ -75,16 +75,16 @@ output, R24 first-NVMe-touch, R26 first-keystroke, R27 first-ping).
 
 ### R28.M1 — MVP demo image assembly (3 issues + 1 deferred: #998, #999, #1000; #1001 -> R32)
 
-- **#998 tools/build-image.sh** — assembler pipeline: kernel.elf +
+- **#998 tools/image/build-image.sh** — assembler pipeline: kernel.elf +
   userland binaries + PdxFS-lite rootfs blob + ESP layout composited
   into a ~64 MiB `paideia-mvp.img` with GPT + FAT32 ESP + PdxFS-lite
   data partition. Reproducible across runs (no timestamp embedding).
-- **#999 tools/build-uefi-image.sh** — ESP layout producer.
+- **#999 tools/image/build-uefi-image.sh** — ESP layout producer.
   `/EFI/PAIDEIA/PAIDEIA.EFI` (self-hosted, no shim; brand-directory
   matches PBS-D2 in `design/security/pe-secure-boot-signing.md`).
   `/EFI/BOOT/BOOTX64.EFI` fallback for firmware that ignores custom
   BootOrder.
-- **#1000 tools/mkfs-pdxfs-lite-seed.sh** — rootfs blob emitter with
+- **#1000 tools/image/mkfs-pdxfs-lite-seed.sh** — rootfs blob emitter with
   seed entries: `/etc/hello` (contents `hello from paideia\n`),
   `/bin/sh` (R17 shell binary), `/bin/true` (R17 minimal binary).
 - **#1001 PE Secure Boot signing** — *deferred* to R32/R33 per
@@ -97,7 +97,7 @@ output, R24 first-NVMe-touch, R26 first-keystroke, R27 first-ping).
 
 ### R28.M2 — HW smoke harness + serial fallback + T14 G4 first-boot (3 issues: #1002, #1003, #1004)
 
-- **#1002 tools/run-smoke-hw.sh** — PAIDEIA_HW_SMOKE-gated real-HW
+- **#1002 tools/smoke/run-smoke-hw.sh** — PAIDEIA_HW_SMOKE-gated real-HW
   serial-fingerprint verifier. Refuses to run without the gate (rc=3),
   detects the USB-serial adapter (rc=2 on absent), applies 115200 8N1
   raw tty settings via stty, captures for a bounded window via
@@ -119,7 +119,7 @@ output, R24 first-NVMe-touch, R26 first-keystroke, R27 first-ping).
 ### R28.M3 — Panic-FB + quirks + regression matrix (3 issues: #1005, #1006, #1007)
 
 - **#1005 design/testing/panic-fb-photograph-recovery.md +
-  tools/panic-fb-recovery-smoke.md** — verification recipe for the
+  tools/hw/panic-fb-recovery-smoke.md** — verification recipe for the
   R23.M3 (#884) `klog_panic` fb-mirror path. Codifies photograph-
   transcribability acceptance criteria (banner legible; ring dump BEGIN
   / END markers legible; individual ring bytes transcribable within
@@ -140,14 +140,14 @@ output, R24 first-NVMe-touch, R26 first-keystroke, R27 first-ping).
 
 ### R28.M4 — Final MVP closure (4 issues: #1008, #1009, #1010, #1011)
 
-- **#1008 tools/hw-smoke-fingerprints.md +
+- **#1008 tools/hw/hw-smoke-fingerprints.md +
   boot_r28_hw_smoke mode extension** — per-subsystem fingerprint
   catalogue: §1 boot (`PaideiaOS R8`..`$`), §2 pdxfs (NVMe probe/reset
   + PDXFS MOUNT OK + `cat /etc/hello` roundtrip), §3 net (E1000E probe
   /reset + ARP CACHE + `[NET_] L2/L3 RX ARP/IPV4/ICMP`), §4 USB (XHCI
   probe/reset + SLOT ENABLED + CONFIGURE_EP OK + HID BOOT PROTOCOL +
   per-keypress HID KEY <ascii>), §5 composite (union of §1..§4 without
-  interactive tails). Extended `tools/run-smoke-hw.sh` with the
+  interactive tails). Extended `tools/smoke/run-smoke-hw.sh` with the
   `boot_r28_hw_smoke` mode + `usb` mode + updated `all` dispatch;
   DEFAULT_TIMEOUT=240s for composite.
 - **#1009 design/testing/mvp-demo-script.md** — 7-step operator recipe:
@@ -391,9 +391,9 @@ retrospectives under `design/round-retrospectives/rXX-closure.md`.
   Full TCP descoped from R27 to R28 or R30+ dedicated round. Closure
   commit + `r27-closed` tag.
 - **R28 (bootable distribution + real-HW smoke -> MVP DEMO).** 14
-  issues, 4 milestones. `tools/build-image.sh` +
-  `tools/build-uefi-image.sh` + `tools/mkfs-pdxfs-lite-seed.sh` +
-  `paideia-mvp.img`; `tools/run-smoke-hw.sh` with 5 modes (boot /
+  issues, 4 milestones. `tools/image/build-image.sh` +
+  `tools/image/build-uefi-image.sh` + `tools/image/mkfs-pdxfs-lite-seed.sh` +
+  `paideia-mvp.img`; `tools/smoke/run-smoke-hw.sh` with 5 modes (boot /
   pdxfs / net / usb / all / boot_r28_hw_smoke composite) +
   `PAIDEIA_HW_SMOKE=1` gate; T14 G4 first-boot walkthrough + serial
   console fallback recipes; panic-FB photograph recovery recipe +

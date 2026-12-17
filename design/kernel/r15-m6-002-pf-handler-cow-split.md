@@ -13,7 +13,7 @@ touching:
   - src/kernel/core/mm/pf_handler.pdx                          (REPLACE 12-line stub with ~180 LOC real body)
   - src/kernel/core/int/exceptions.pdx                          (_typed_handler_14 rewrite: check _cow_witness_active, dispatch to pf_handle_cow instead of handle_pf; ~15 LOC diff)
   - src/kernel/boot/kernel_main.pdx                             (witness block, ~120 LOC — two sub-tests)
-  - tools/boot_stub.S                                           (3 rodata strings, +12 lines; _cow_witness_active/_cow_test_page/_cow_shared_pa nobss slots)
+  - src/kernel/boot/boot_stub.S                                           (3 rodata strings, +12 lines; _cow_witness_active/_cow_test_page/_cow_shared_pa nobss slots)
   - tests/r15/expected-boot-r15-ring3.txt                       (marker line "R15 PF COW OK", contains-in-order)
   - tests/r15/expected-boot-r15-process.txt                     (marker line "R15 PF COW OK", contains-in-order)
   - design/kernel/r15-m6-002-pf-handler-cow-split.md            (this file)
@@ -897,7 +897,7 @@ then OR `PTE_COW = 0x200`. Handler expects PTE_PRESENT set (bit
 irrelevant to handler validation — the "preserved-flags" pipe
 carries whatever U bit was there through the promotion.
 
-### 5.6 Rodata / bss additions (`tools/boot_stub.S`)
+### 5.6 Rodata / bss additions (`src/kernel/boot/boot_stub.S`)
 
 ```asm
 # R15-M6-002 (#553): pf_handler CoW witness success message
@@ -964,7 +964,7 @@ the witness beyond scope-local scratches.
 | `src/kernel/core/mm/pf_handler.pdx` (12 → ~180 LOC)              | **+170**  |
 | `src/kernel/core/int/exceptions.pdx` (_typed_handler_14 rewrite) | +18       |
 | `src/kernel/boot/kernel_main.pdx` (2-sub-test witness block)     | +140      |
-| `tools/boot_stub.S` (3 rodata + 2 bss slots)                     | +20       |
+| `src/kernel/boot/boot_stub.S` (3 rodata + 2 bss slots)                     | +20       |
 | `tests/r15/expected-boot-r15-ring3.txt`                          | +1        |
 | `tests/r15/expected-boot-r15-process.txt`                        | +1        |
 | `design/kernel/r15-m6-002-pf-handler-cow-split.md` (this)        | +840      |
@@ -1276,7 +1276,7 @@ Not gating for #553.
     shape)
   - `src/kernel/boot/kernel_main.pdx` (post-frame_meta insertion at
     line 209)
-  - `tools/boot_stub.S:424+` (rodata + bss additions)
+  - `src/kernel/boot/boot_stub.S:424+` (rodata + bss additions)
 - Source (referenced, unmodified):
   - `src/kernel/core/mm/aspace_map.pdx:52-174` (walker template)
   - `src/kernel/core/mm/frame_meta.pdx:134` (`frame_meta_get`)

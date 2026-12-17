@@ -143,7 +143,7 @@ Before flipping `Features.CRYPTO_ML_DSA_ENABLED = 1`:
 - [ ] Real ML-DSA-65 verify primitive lands at `src/kernel/core/crypto/ml_dsa/verify.pdx` under the symbol `ml_dsa_verify(sb, msg, msg_len, pk_pa) -> u64` (returns 1 on pass, 0 on fail).
 - [ ] `src/kernel/core/fs/pdxfs_lite/verify.pdx` `pdxfs_sb_verify_sig` body revised: leading `call ml_dsa_verify` branch, dev-bypass path removed (or gated inside a `#ifdef DEV_KEY_ONLY` if we grow one).
 - [ ] `src/kernel/core/fs/pdxfs_lite/pubkey.pdx` asset file `assets/keys/pdxfs-lite-dev.pub` regenerated from a real ML-DSA-65 keypair.
-- [ ] `tools/mkfs-pdxfs-lite.sh` grows `--sign-with <priv-key>` producing real signatures (see the existing `#R32 signing not implemented` fatal in `tools/mkfs-pdxfs-lite.sh`).
+- [ ] `tools/image/mkfs-pdxfs-lite.sh` grows `--sign-with <priv-key>` producing real signatures (see the existing `#R32 signing not implemented` fatal in `tools/image/mkfs-pdxfs-lite.sh`).
 - [ ] `tests/kernel/fs/pdxfs_lite_corrupt_sb.pdx` revised: case (B) (bit-flip in signed region) now expects **rax == 0** (real verify catches the tampering). Case (C) (non-zero byte in sig) still expects rax == 0.
 - [ ] `Features.PDXFS_DEV_KEY_ONLY` flipped to 0 in the same commit as the CRYPTO flag flip.
 - [ ] Perf smoke `PAIDEIA_R32_VERIFY_PERF=1` added to `.githooks/pre-push` and passes on Raptor Lake reference hardware.

@@ -1,7 +1,7 @@
 ---
 audit_id: r14b-m3-003-boot-stub-high-mapping
 issue: 491
-file: tools/boot_stub.S
+file: src/kernel/boot/boot_stub.S
 function: (boot stub page-table setup)
 effects: []
 capabilities: [boot]
@@ -13,7 +13,7 @@ date: 2026-07-04
 
 ## Overview
 
-Issue #491 (r14b-m3-003-boot-stub-page-tables-add-high-mapping) stated the goal: ensure the kernel's higher-half virtual address space is mapped by installing a PML4[256] alias that resolves to the same PDPT as PML4[0]. Empirical verification post-#489 (linker VMA/LMA split) confirms that this alias was already installed during r13-m3-001 Phase 1 (#445). The boot stub at `tools/boot_stub.S:39–42` contains the alias population, and post-#489 kernel execution successfully runs `.text` at higher-half VMA `0xFFFF800000...` via this mapping. No code changes are required; the acceptance criteria are satisfied by pre-existing work.
+Issue #491 (r14b-m3-003-boot-stub-page-tables-add-high-mapping) stated the goal: ensure the kernel's higher-half virtual address space is mapped by installing a PML4[256] alias that resolves to the same PDPT as PML4[0]. Empirical verification post-#489 (linker VMA/LMA split) confirms that this alias was already installed during r13-m3-001 Phase 1 (#445). The boot stub at `src/kernel/boot/boot_stub.S:39–42` contains the alias population, and post-#489 kernel execution successfully runs `.text` at higher-half VMA `0xFFFF800000...` via this mapping. No code changes are required; the acceptance criteria are satisfied by pre-existing work.
 
 ## Current Mapping
 
@@ -42,7 +42,7 @@ Post-#489 verification via debugger (reported in #489) confirms that the walk fr
 
 ## Cross-Reference to Code
 
-1. **`tools/boot_stub.S:35–42`** — PML4[256] alias installation:
+1. **`src/kernel/boot/boot_stub.S:35–42`** — PML4[256] alias installation:
    ```asm
    # R13-m3-001 Phase 1 (#445): higher-half aliasing.
    # PML4[256] mirrors PML4[0] so VA 0xFFFF_8000_XXXX_XXXX resolves via
@@ -54,7 +54,7 @@ Post-#489 verification via debugger (reported in #489) confirms that the walk fr
    movl $0,   pml4 + (256 * 8) + 4  # PML4[256].hi = 0
    ```
 
-2. **`tools/boot_stub.S:25–33`** — PDPT huge-page setup (identity-mapped 1 GiB pages):
+2. **`src/kernel/boot/boot_stub.S:25–33`** — PDPT huge-page setup (identity-mapped 1 GiB pages):
    ```asm
    movl $0x00000083, pdpt + 0
    movl $0,          pdpt + 4
@@ -76,7 +76,7 @@ Post-#489 verification via debugger (reported in #489) confirms that the walk fr
 
 ## Cross-Reference to Milestones
 
-- **#445 (r13-m3-001 Phase 1)** — Landed the PML4[256] alias in `tools/boot_stub.S:35–42` under the original design scope. This issue (#491) audits the existing work's correctness post-#489.
+- **#445 (r13-m3-001 Phase 1)** — Landed the PML4[256] alias in `src/kernel/boot/boot_stub.S:35–42` under the original design scope. This issue (#491) audits the existing work's correctness post-#489.
 
 - **#489 (r14b-m3-001, Linker VMA/LMA split)** — Updated `src/kernel/link.ld` to map kernel `.text` at VMA `0xFFFF800000...` with LMA in the low region. This depends on the PML4[256] alias already existing; the audit confirms the dependency is satisfied.
 
@@ -90,7 +90,7 @@ Post-#489 verification via debugger (reported in #489) confirms that the walk fr
 
 The acceptance criteria for #491 are satisfied by pre-existing work:
 
-1. **PML4[256] alias installed:** Yes, by #445 at `tools/boot_stub.S:35–42`.
+1. **PML4[256] alias installed:** Yes, by #445 at `src/kernel/boot/boot_stub.S:35–42`.
 2. **Alias resolves to correct PDPT:** Yes, both PML4[0] and PML4[256] point to the same PDPT with identical flags (0x03).
 3. **Kernel executes at high VA:** Yes, post-#489, kernel `.text` at VMA `0xFFFF800000...` executes correctly via the alias walk.
 4. **No live bugs:** Confirmed by #489 debugger verification and smoke-test byte-identity.

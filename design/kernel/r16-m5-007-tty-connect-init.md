@@ -17,7 +17,7 @@ blocks:
 touching:
   - src/kernel/core/tty/connect.pdx                          (new file — ~65 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                          (witness block ~90 LOC + _tty_connect_witness_task slab ~5 LOC; insertion after tty_write_witness_done at line 4842)
-  - tools/boot_stub.S                                        (2 rodata additions: tty_connect_ok_msg, tty_connect_fail_msg)
+  - src/kernel/boot/boot_stub.S                                        (2 rodata additions: tty_connect_ok_msg, tty_connect_fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt                 (marker `R16 TTY CONNECT OK` after `R16 TTY WRITE OK`)
   - tests/r15/expected-boot-r15-ring3.txt                    (marker)
   - tests/r15/expected-boot-r15-process.txt                  (marker)
@@ -185,7 +185,7 @@ composed through the tty_write path #607 already witnessed.
   five existing `_sys_*_witness_task` slabs at
   `kernel_main.pdx:5373-5408` (see §4.2).
 - **No `tty_connect_ok_msg` / `tty_connect_fail_msg` in
-  `tools/boot_stub.S`.** Appended after `tty_write_ok_msg` /
+  `src/kernel/boot/boot_stub.S`.** Appended after `tty_write_ok_msg` /
   `tty_write_fail_msg` (currently at boot_stub.S line ~812 per
   #607's touching list).
 - **No `R16 TTY CONNECT OK` marker in the three fingerprint
@@ -726,7 +726,7 @@ R16 TTY CONNECT OK
 
 Emitted via `uart_puts` on `tty_connect_ok_msg`.
 
-### 5.5 String data — `tools/boot_stub.S`
+### 5.5 String data — `src/kernel/boot/boot_stub.S`
 
 Append after `tty_write_ok_msg` / `tty_write_fail_msg` (per #607
 touching list, currently ~line 812):
@@ -924,7 +924,7 @@ robustness.
 |   - `_tty_connect_witness_task` declaration                  |    ~5      |
 |   - 4 sub-tests + preamble + fail/success labels             |   ~70      |
 |   - inline comments                                          |   ~20      |
-| `tools/boot_stub.S` (2 messages)                             | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 messages)                             | ~8         |
 | 3 expected-output fingerprint files (1 marker each)          | ~3         |
 | `design/kernel/r16-m5-007-tty-connect-init.md` (this doc)    | (this)     |
 | **Total executable / testing / test-data**                   | **~171**   |

@@ -12,7 +12,7 @@ blocks:
 touching:
   - src/kernel/core/sched/wait.pdx                 (new; the primitive itself)
   - src/kernel/core/klog/keys.pdx                  (tag_sched_wait_ok, tag_sched_wake_ok, k_kind)
-  - tools/verify-fingerprint-coverage.sh           (allowlist entries for the two OK tokens)
+  - tools/gates/verify-fingerprint-coverage.sh           (allowlist entries for the two OK tokens)
 related:
   - design/kernel/r15-m7-006-block-wake.md         (sched_block / sched_wake -- the substrate reused)
   - src/kernel/core/sched/wake_block.pdx           (sched_block / sched_wake bodies)
@@ -71,7 +71,7 @@ Emitted from inside the primitive itself (not from a boot witness):
 - `sched wait ok [legacy: SCHED WAIT OK] -- kind=<n>` -- at `sched_wait` entry, after the wait-key store, before the `sched_block` call. Proves the primitive was entered with a well-formed key.
 - `sched wake ok [legacy: SCHED WAKE OK] -- kind=<n>` -- at `sched_wake_kind` exit, iff at least one waiter was woken. Proves the notify path fired and matched.
 
-Both tags carry a standalone uppercase `OK` token in their bracketed legacy alias, so `tools/verify-fingerprint-coverage.sh` demands either a golden line or an allowlist entry. This round lands the allowlist entries with the reason "no kernel-side witness exists yet -- the elevate broker dispatch loop that first invokes the primitive is R90-XREPO.011.M1-003"; the entries retire when the sibling milestone lands its own witness and a golden line pins the fingerprints.
+Both tags carry a standalone uppercase `OK` token in their bracketed legacy alias, so `tools/gates/verify-fingerprint-coverage.sh` demands either a golden line or an allowlist entry. This round lands the allowlist entries with the reason "no kernel-side witness exists yet -- the elevate broker dispatch loop that first invokes the primitive is R90-XREPO.011.M1-003"; the entries retire when the sibling milestone lands its own witness and a golden line pins the fingerprints.
 
 ## 6. Signatures + register discipline
 

@@ -426,7 +426,7 @@ coverage is deferred to the integration PR that lands:
 - unit smoke in `src/kernel/core/svc/smoke/cross_session_open_smoke.pdx`
   exercising allow -> request -> revoke -> revoke-allowance round-trip;
 - fingerprint allow-list entry for the five OK tags in
-  `tools/hw-smoke-fingerprints.md`.
+  `tools/hw/hw-smoke-fingerprints.md`.
 
 The module's correctness at M6 landing is proven by:
 

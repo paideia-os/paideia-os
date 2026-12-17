@@ -18,7 +18,7 @@ touching:
   - src/kernel/core/fs/fd_cloexec.pdx                 (new module — ~55 LOC incl. justification)
   - src/kernel/core/syscall/handlers/sys_execve.pdx   (+3 body LOC + justification note update)
   - src/kernel/boot/kernel_main.pdx                   (witness block ~120 LOC)
-  - tools/boot_stub.S                                 (2 rodata additions: ok_msg, fail_msg)
+  - src/kernel/boot/boot_stub.S                                 (2 rodata additions: ok_msg, fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt          (marker: `R16 FD CLOEXEC OK`)
   - tests/r15/expected-boot-r15-process.txt           (marker)
   - tests/r15/expected-boot-r15-ring3.txt             (marker)
@@ -181,9 +181,9 @@ fd_cloexec_walker(task) -> ()
 | `task_new`          | `core/proc/task_new.pdx` (LANDED)                                | Used in witness preamble to build a real parent with a live user_pml4_pa @ +16 (so sys_execve_body's aspace-swap has a valid old_pml4 to save).             |
 | `vnode_slot`        | `core/fs/vnode_pool.pdx:148` (#571, LANDED)                      | Used by witness for baseline + sub-test C refcount assertions.                                                                                              |
 | Mount + tmpfs       | LANDED through #586                                              | Witness preamble uses the same wire-and-trim pattern as #591/#592.                                                                                          |
-| `_shell_bin_start`  | `tools/boot_stub.S` (from #555 witness — LANDED)                 | Valid ELF64 blob. Reused verbatim for sys_execve_body's ELF payload.                                                                                        |
-| `witness_path_tmp_x`| `tools/boot_stub.S:680` (#589, LANDED)                            | `"/tmp/x\0"`. Reused verbatim.                                                                                                                              |
-| `witness_name_tmp` / `witness_name_any` | `tools/boot_stub.S:517, 525`                   | `"tmp\0"`, `"x\0"`. Reused verbatim.                                                                                                                        |
+| `_shell_bin_start`  | `src/kernel/boot/boot_stub.S` (from #555 witness — LANDED)                 | Valid ELF64 blob. Reused verbatim for sys_execve_body's ELF payload.                                                                                        |
+| `witness_path_tmp_x`| `src/kernel/boot/boot_stub.S:680` (#589, LANDED)                            | `"/tmp/x\0"`. Reused verbatim.                                                                                                                              |
+| `witness_name_tmp` / `witness_name_any` | `src/kernel/boot/boot_stub.S:517, 525`                   | `"tmp\0"`, `"x\0"`. Reused verbatim.                                                                                                                        |
 
 ### 2.2 What is NOT in place — just two rodata strings
 
@@ -1150,7 +1150,7 @@ sys_execve_body. Sub-tests A and B rely on this durability.
 |   - sys_execve_body call                                   |    ~10     |
 |   - 3 sub-tests A/B/C                                      |   ~25      |
 |   - inline comments + fail/success labels                  |   ~18      |
-| `tools/boot_stub.S` (2 strings)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 strings)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)        | ~3         |
 | `design/kernel/r16-m3-007-fd-cloexec.md` (this doc)        | (this)     |
 | **Total executable / testing / test-data**                 | **~190**   |

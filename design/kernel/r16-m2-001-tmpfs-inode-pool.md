@@ -18,7 +18,7 @@ blocks:
 touching:
   - src/kernel/core/fs/tmpfs/inode.pdx           (new module — pool + bitmap + slot helper)
   - src/kernel/boot/kernel_main.pdx              (witness block ~35 LOC)
-  - tools/boot_stub.S                            (2 message strings)
+  - src/kernel/boot/boot_stub.S                            (2 message strings)
   - tests/r14b/expected-boot-r14b-loader.txt     (marker: "R16 TMPFS INODE POOL OK")
   - tests/r15/expected-boot-r15-ring3.txt        (marker)
   - tests/r15/expected-boot-r15-process.txt      (marker)

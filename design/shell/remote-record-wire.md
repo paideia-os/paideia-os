@@ -290,7 +290,7 @@ Stack discipline — SysV, entry `rsp%16==8`:
 ## 8. Fingerprint allowlist
 
 Both `RRW SEND OK` and `RRW RECV OK` are allowlisted in
-`tools/verify-fingerprint-coverage.sh` with the retirement note "lands
+`tools/gates/verify-fingerprint-coverage.sh` with the retirement note "lands
 alongside R137.M5 asserting smoke-mode goldens".  At M4 no production
 caller reaches `_rrw_send_record` / `_rrw_recv_frame`: the TCP wire
 transport that would deposit RX frames and transmit TX frames is

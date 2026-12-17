@@ -40,7 +40,7 @@ blocks:
 touching:
   - src/kernel/core/fs/tmpfs/write.pdx           (new module — `tmpfs_write`; ~120 LOC)
   - src/kernel/boot/kernel_main.pdx              (witness block ~85 LOC)
-  - tools/boot_stub.S                            (100-byte source buf + 2 message strings; ~15 LOC)
+  - src/kernel/boot/boot_stub.S                            (100-byte source buf + 2 message strings; ~15 LOC)
   - tests/r14b/expected-boot-r14b-loader.txt     (marker: "R16 TMPFS WRITE OK")
   - tests/r15/expected-boot-r15-ring3.txt        (marker)
   - tests/r15/expected-boot-r15-process.txt      (marker)
@@ -906,7 +906,7 @@ invariant witnesses).
 
 ### 9.1 Witness fixture — source buffer + message strings
 
-In `tools/boot_stub.S`, immediately after the `tmpfs_create_*_msg`
+In `src/kernel/boot/boot_stub.S`, immediately after the `tmpfs_create_*_msg`
 pair (~line 545):
 
 ```s

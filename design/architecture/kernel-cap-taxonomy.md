@@ -192,7 +192,7 @@ consumer traced for this pass.
 | 0x152 | `KIND_I2C_BUS` | KIND_DEVICE (10) | `R_I2C_BUS_ALL`=0x618 | n/a (named fns; no transact op by design) | I2C controller driver. Deliberately non-transacting — see §4. |
 | 0x153 | `KIND_I2C_SLAVE` | KIND_I2C_BUS (0x152) | `R_I2C_SLAVE_ALL`=0x41B | n/a (named fns) | Per-device I2C driver (touchpad, fingerprint reader, sensor hub, battery gauge). |
 | 0x154 | `KIND_GPIO_LINE` | KIND_DEVICE (10) (`GPIO_LINE_PARENT_KIND`=10) | `R_GPIO_LINE_ALL`=0x41F | `GPIO_LINE_OP_MAX`=13 | Pad-controller pin driver (reset lines, power-rail enables, write-protect straps). |
-| 0x155 | `KIND_FW_SESSION` | KIND_IPC_ENDPOINT (5) | `R_FW_SESSION_ALL`=0x41B | `FW_SESSION_OP_MAX`=6 | ACPI supervisor conversation session; named to avoid the forbidden "AML" token per `tools/lint-no-kernel-aml.sh`. |
+| 0x155 | `KIND_FW_SESSION` | KIND_IPC_ENDPOINT (5) | `R_FW_SESSION_ALL`=0x41B | `FW_SESSION_OP_MAX`=6 | ACPI supervisor conversation session; named to avoid the forbidden "AML" token per `tools/gates/lint-no-kernel-aml.sh`. |
 | 0x156 | `KIND_EC_QUERY` | KIND_IPC_ENDPOINT (5) + 2nd-arg live `KIND_OP_REGION` (space=EC) | `R_EC_QUERY_ALL`=0x41A | `EC_QUERY_OP_MAX`=6 | Embedded-controller query-event subscriber. Not loader-seedable. |
 | 0x157 | `KIND_THERMAL_ZONE` | KIND_DEVICE (10) | `R_THERMAL_ALL`=0x41B | `THERMAL_OP_MAX`=8 | Thermal-management supervisor; unit is deci-Kelvin throughout. Not loader-seedable. |
 | 0x158 | `KIND_BATTERY` | KIND_DEVICE (10) | `R_BATTERY_ALL`=0x41B | `BATTERY_OP_MAX`=9 | Power-management supervisor; units are percent/mWh/mV. Not loader-seedable. |

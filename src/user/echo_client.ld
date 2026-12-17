@@ -25,7 +25,7 @@
  * invisible: with an empty .data, ld drops the zero-size section from the
  * segment and no hole appears in any program header at all.
  *
- * tools/verify-user-image-extent.sh now polices both forms -- the live
+ * tools/gates/verify-user-image-extent.sh now polices both forms -- the live
  * one from the linked ELF, and the latent one from the script source.
  */
 

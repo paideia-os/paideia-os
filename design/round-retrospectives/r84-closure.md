@@ -15,7 +15,7 @@ the R58/R59/R74/R78 precedent of closing honestly rather than blindly.
 Per `design/roadmap/post-r60-daily-use-roadmap.md:541-542`: "29-file
 scaffold (NHI + CM FSM + tunnels + per-dock IOMMU domain) written but
 never live-exercised." Corpus: `src/kernel/core/drivers/tb/`, 30 files,
-17,793 lines. `tools/hw-smoke-r35-hotplug.md:20-45` confirms the only
+17,793 lines. `tools/hw/hw-smoke-r35-hotplug.md:20-45` confirms the only
 prior QEMU-OVMF exercise was the generic PCIe-root-port hotplug
 substrate (R35.M1) — real TB4 router/dock discovery was explicitly
 deferred at that time ("that wiring is R35.M2+ scope") and never
@@ -97,7 +97,7 @@ None found.
 
 Driver corpus builds under its original R35 landing witnesses; no new
 observable produced by this audit (no code changes made, no TB4
-hardware available in this environment). `tools/hw-smoke-r35-hotplug.md`
+hardware available in this environment). `tools/hw/hw-smoke-r35-hotplug.md`
 remains the only real-hardware witness doc for anything in this
 family, and it explicitly covers only the generic PCIe-hotplug signal,
 not TB4-specific router/tunnel behavior.

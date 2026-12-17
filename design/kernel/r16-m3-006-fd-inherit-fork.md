@@ -16,7 +16,7 @@ touching:
   - src/kernel/core/fs/fd_inherit.pdx              (new module — ~50 LOC incl. justification)
   - src/kernel/core/syscall/handlers/sys_fork.pdx  (+3 body LOC + justification note update)
   - src/kernel/boot/kernel_main.pdx                (witness block ~110 LOC + `_fd_inherit_witness_task` optional slab)
-  - tools/boot_stub.S                              (2 rodata additions: ok_msg, fail_msg)
+  - src/kernel/boot/boot_stub.S                              (2 rodata additions: ok_msg, fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt       (marker: `R16 FD INHERIT OK`)
   - tests/r15/expected-boot-r15-ring3.txt          (marker)
   - tests/r15/expected-boot-r15-process.txt        (marker)
@@ -158,8 +158,8 @@ fd_inherit_hold(child_task) -> ()
 | aspace_clone_cow | `core/mem/aspace_clone.pdx` (LANDED)                | Called inside sys_fork_body before the fd_table copy. Unchanged by this issue.                                                                                                     |
 | _pid_table       | Persisted from #554                                 | Witness uses `_pid_table[child_pid]` to recover the child slab after sys_fork_body returns. Same idiom as sys_fork_witness (kernel_main.pdx:1570-1573).                             |
 | mount + tmpfs    | LANDED through #586                                 | Witness preamble uses the same wire-and-trim pattern as #591's sys_dup2 witness (see §4.3).                                                                                         |
-| `witness_path_tmp_x` | `tools/boot_stub.S:680` (#589)                  | `"/tmp/x\0"`. Reused verbatim.                                                                                                                                                     |
-| `witness_name_tmp` / `witness_name_any` | `tools/boot_stub.S:517, 525` | `"tmp\0"`, `"x\0"`. Reused verbatim.                                                                                                                                                |
+| `witness_path_tmp_x` | `src/kernel/boot/boot_stub.S:680` (#589)                  | `"/tmp/x\0"`. Reused verbatim.                                                                                                                                                     |
+| `witness_name_tmp` / `witness_name_any` | `src/kernel/boot/boot_stub.S:517, 525` | `"tmp\0"`, `"x\0"`. Reused verbatim.                                                                                                                                                |
 
 ### 2.2 What is NOT in place — nothing new
 
@@ -1051,7 +1051,7 @@ witness that the skip path is correct.
 |   - sys_fork_body call + child slab lookup                 |   ~12      |
 |   - 3 sub-tests A/B/C                                      |   ~25      |
 |   - inline comments + fail/success labels                  |   ~11      |
-| `tools/boot_stub.S` (2 strings)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 strings)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)        | ~3         |
 | `design/kernel/r16-m3-006-fd-inherit-fork.md` (this doc)   | (this)     |
 | **Total executable / testing / test-data**                 | **~180**   |

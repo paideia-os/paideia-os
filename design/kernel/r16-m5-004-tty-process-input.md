@@ -16,7 +16,7 @@ blocks:
 touching:
   - src/kernel/core/tty/process_input.pdx                  (new file — ~110 LOC incl. justifications)
   - src/kernel/boot/kernel_main.pdx                        (witness block after tty_line_witness_done at line 4414; ~90 LOC)
-  - tools/boot_stub.S                                      (2 rodata additions: tty_input_ok_msg, tty_input_fail_msg)
+  - src/kernel/boot/boot_stub.S                                      (2 rodata additions: tty_input_ok_msg, tty_input_fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt               (marker: `R16 TTY INPUT OK`)
   - tests/r15/expected-boot-r15-ring3.txt                  (marker)
   - tests/r15/expected-boot-r15-process.txt                (marker)
@@ -885,7 +885,7 @@ after the `R16 TTY LINE OK` line.
   reason. The `boot_r16_tty` end-to-end mode at #609 will
   observe echoed bytes on the harness's serial log.
 
-### 5.5 String data — `tools/boot_stub.S`
+### 5.5 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the R16.M5-003 witness strings (currently at lines
 784-792):
@@ -1019,7 +1019,7 @@ accesses. This issue's shape preserves the R18+ path.
 
 - [ ] `src/kernel/core/tty/process_input.pdx` — new file with
       the module contents at §3.11.
-- [ ] `tools/boot_stub.S` — append the two `tty_input_*_msg`
+- [ ] `src/kernel/boot/boot_stub.S` — append the two `tty_input_*_msg`
       rodata entries per §5.5.
 - [ ] `src/kernel/boot/kernel_main.pdx` — insert the witness
       block at §5.2 immediately after `tty_line_witness_done:`

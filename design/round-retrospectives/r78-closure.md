@@ -19,7 +19,7 @@ landed an 18-file, ~24,800-line native paideia-as AML interpreter under
 `src/user/aml/` — see `design/acpi/aml-parser.md` and
 `design/acpi/aml-evaluator.md`. The original `acpica-bubble.md` draft
 (hosting upstream C ACPICA) was superseded by this native
-implementation; `tools/lint-no-kernel-aml.sh` polices the
+implementation; `tools/gates/lint-no-kernel-aml.sh` polices the
 kernel/userspace boundary (Pillar 3) for it. This retro's job is to
 map each R78 sub-issue onto what that prior work already proves, not
 to re-implement it.
@@ -55,7 +55,7 @@ absolute namespace paths (`\_SB.PCI0...`) from the lexical tree,
 which is the mechanism that actually answers "populate `\_SB`,
 `\_TZ`, `\_PR`" — path computation is namespace-shape-agnostic, so it
 already handles any legal scope nesting the fuzz corpus exercises.
-**Gap:** `tools/capture-t14-g4-acpi.md` (R20.M5-001, #823) explicitly
+**Gap:** `tools/hw/capture-t14-g4-acpi.md` (R20.M5-001, #823) explicitly
 defers DSDT/SSDT *content* capture — "deferred to the R34 ACPICA
 [bubble]" — and no such capture ever landed (the bubble draft was
 superseded by the native interpreter above). There is **no real T14
@@ -174,7 +174,7 @@ auditing.
 
 1. **Real T14 G4 DSDT/SSDT capture** (blocks #1909's hardware slice,
    #1914's `_PSR`/`_BAT`, and #1917 entirely) — run
-   `tools/capture-t14-g4-acpi.md` on physical hardware; this was
+   `tools/hw/capture-t14-g4-acpi.md` on physical hardware; this was
    deferred once already at R20.M5 and never revisited.
 2. **`_PSR`/`_BAT` reader** (`aml_battery.pdx`, new file) — mechanism
    exists (`aml_eval_method`), decode logic for `_BST`/`_BIF` package

@@ -12,7 +12,7 @@ extended-cap walkers, KIND_PCI_DEV publisher).
 
 ## Capture recipe
 
-See `tools/capture-t14-g4-pci.md` for the operator-side procedure
+See `tools/hw/capture-t14-g4-pci.md` for the operator-side procedure
 (boot Linux on the T14 G4 with **Intel VMD Controller OFF** — see
 `design/hardware/quirks.md` §2.4 — then `dd` from
 `/sys/bus/pci/devices/*/config` and `lspci -vvv`).
@@ -46,7 +46,7 @@ Consumer parsers under `src/kernel/core/pci/`:
 
 Once populated, run the harness against this directory (harness lands
 alongside the first hardware capture — pattern-matches
-`tools/parse-acpi-fixture.sh`):
+`tools/hw/parse-acpi-fixture.sh`):
 
 ```
 bash tools/parse-pci-fixture.sh tests/kernel/pci/fixtures/t14g4/
@@ -81,7 +81,7 @@ the specific captured bytes.
 
 - `design/hardware/quirks.md` §2.4 (VMD-off row is the load-bearing
   prerequisite for this capture).
-- `tools/capture-t14-g4-pci.md` (the capture recipe).
+- `tools/hw/capture-t14-g4-pci.md` (the capture recipe).
 - `tests/kernel/pci/t14_g4_fixture.pdx` (the future fixture witness
   placeholder).
 - `tests/kernel/acpi/fixtures/t14g4/README.md` (sibling — ACPI

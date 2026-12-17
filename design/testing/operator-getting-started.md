@@ -36,7 +36,7 @@ At the `$` prompt the operator can:
 - Type any of the R17.M4 shell builtins (`pwd`, `cd`, `help`, `env`,
   `echo`, `exit`).
 - Fork+exec any `/bin/*` seeded into tmpfs. Currently only `/bin/sh`
-  and `/bin/true` have real ELF payloads (via `tools/userbin_embed.S`
+  and `/bin/true` have real ELF payloads (via `tools/build/userbin_embed.S`
   + `src/kernel/boot/witness/bin_seeds.pdx`). `/bin/ls`, `/bin/cat`,
   `/bin/ps`, `/bin/rm`, `/bin/mv`, `/bin/cp`, `/bin/mkdir`,
   `/bin/touch`, `/bin/dmesg` — landed in R57-R60 as ELF binaries but

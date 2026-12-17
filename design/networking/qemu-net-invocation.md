@@ -89,13 +89,13 @@ bash tools/run-smoke.sh boot_net_smoke
 That composite performs, in order:
 1. `PAIDEIA_NET_SMOKE=1 bash tools/run-smoke.sh boot_r91_nic`
 2. `PAIDEIA_NET_SMOKE=1 bash tools/run-smoke.sh boot_r93_udp_dns`
-3. Starts `tools/net-smoke-httpd.sh` on host tcp/5555 (PAYLOAD=`PONG`).
+3. Starts `tools/smoke/net-smoke-httpd.sh` on host tcp/5555 (PAYLOAD=`PONG`).
 4. `PAIDEIA_NET_SMOKE=1 PAIDEIA_HOSTFWD='tcp::5555-:5555' bash tools/run-smoke.sh boot_r94_tcp_offbox`.
 5. Kills the responder, emits `smoke: boot_net_smoke lane passed -- ...`.
 
 Manual invocation of the R94 leg alone (equivalent):
 ```bash
-PORT=5555 PAYLOAD=PONG bash tools/net-smoke-httpd.sh &
+PORT=5555 PAYLOAD=PONG bash tools/smoke/net-smoke-httpd.sh &
 sleep 0.2
 PAIDEIA_NET_SMOKE=1 \
 PAIDEIA_HOSTFWD='tcp::5555-:5555' \
@@ -135,8 +135,8 @@ the three-reason rationale (R99+ scope).
 | Tool     | Used by                        | Required for                              |
 |----------|--------------------------------|-------------------------------------------|
 | `qemu-system-x86_64` | every smoke        | boot                                       |
-| `python3`| `tools/net-smoke-httpd.sh` (preferred) | R94 lane + future HTTP smoke      |
-| `nc`     | `tools/net-smoke-httpd.sh` (fallback)  | R94 lane echo-mode only            |
+| `python3`| `tools/smoke/net-smoke-httpd.sh` (preferred) | R94 lane + future HTTP smoke      |
+| `nc`     | `tools/smoke/net-smoke-httpd.sh` (fallback)  | R94 lane echo-mode only            |
 | `timeout`| every smoke                    | bounded smoke wall-clock                   |
 | `mktemp` | every smoke                    | serial-log staging                         |
 
@@ -180,7 +180,7 @@ opted-in" state.
 
 - `tools/run-qemu.sh` — `--help` (R98.M3-001) prints a summary of §1.
 - `tools/run-smoke.sh` — mode headers cite this document.
-- `tools/net-smoke-httpd.sh` — the host responder for the R94 lane.
+- `tools/smoke/net-smoke-httpd.sh` — the host responder for the R94 lane.
 - `design/networking/r91-plan.md` — the wave plan §17 sysno reservations.
 - `design/round-retrospectives/r91-closed.md` .. `r98-closed.md` —
   per-round dispositions covering every line above.

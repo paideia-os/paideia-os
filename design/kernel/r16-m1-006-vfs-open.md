@@ -73,7 +73,7 @@ Emit `R16 VFS OPEN OK` after A, B, C pass.
 
 - `src/kernel/core/fs/vfs_open.pdx` (new, ~80 LOC)
 - `src/kernel/boot/kernel_main.pdx` (+~60 LOC witness)
-- `tools/boot_stub.S` (+2 rodata strings)
+- `src/kernel/boot/boot_stub.S` (+2 rodata strings)
 - 3 fingerprint files (+1 marker line each)
 
 # Tractability

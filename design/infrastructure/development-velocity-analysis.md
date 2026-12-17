@@ -206,7 +206,7 @@ and the remedy it motivates (cross-referenced to §3).
 **Evidence.**
 
 - `tools/build.sh` builds the kernel and `src/user/`. Until the
-  (still uncommitted) `tools/verify-user-satellites.sh`, nothing built the
+  (still uncommitted) `tools/gates/verify-user-satellites.sh`, nothing built the
   libraries under `tools/user/`. When `libpdx-pds-parser` was first
   compiled, 13 of its 62 modules failed (6 × reserved word `record`, 3 ×
   unsupported `cmp reg,[mem]`, 2 × negative immediate / zero index with a
@@ -275,7 +275,7 @@ Tier 3: retire the gates into the language (F4).
 
 **Evidence.**
 
-- `tools/compile-one.sh` recompiles an object if the source, **`build.sh`**,
+- `tools/lib/compile-one.sh` recompiles an object if the source, **`build.sh`**,
   or the paideia-as binary is newer. Any `build.sh` edit (196 commits have
   touched it) recompiles all 1,643 objects.
 - One whole-build stamp (`build/.verified-stamp`) watches `src/kernel`,
@@ -727,7 +727,7 @@ Re-measure monthly and record here:
 | Full rebuild | 256 s | 16 s |
 | Push gate (pre-push, all steps) | — | 31 s (9 boots in parallel, one build) |
 | L1 gated suites | none | 56 library test files + 385 kernel witnesses, ~4 s; 8 expected failures (boot-order coupling via `host-test: prelude`) |
-| Confinement / pin rules in data | 0 / 0 | 13 / 633 (`tools/rules/`); 840 confinement rows replaced by private symbols (T3.2) |
+| Confinement / pin rules in data | 0 / 0 | 13 / 633 (`tools/gates/rules/`); 840 confinement rows replaced by private symbols (T3.2) |
 | `build.sh` lines | ~9,000 | 2,036 |
 | Opt-in `PAIDEIA_*` gates | 25, unrun | 3 (release, OVMF, hardware); r86/r87 promoted, the rest redundant, SKIP stubs or tracked in #2737/#2738 |
 | Call-site effect/capability closure | unchecked | gated; 439 gaps baselined (824 at introduction) |

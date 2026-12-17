@@ -327,6 +327,6 @@ wrapper directly rather than open-coding the table.
   `kmb_hd_op_dump` handler.
 * `src/kernel/boot/kernel_main.pdx` — one `call _perf_sink_init;`
   after `call _mb_init;`.
-* `tools/verify-fingerprint-coverage.sh` — allowlist entries for
+* `tools/gates/verify-fingerprint-coverage.sh` — allowlist entries for
   `PERF SINK INIT OK` and `PERF SINK DUMP OK`.
 * `design/perf/perf-sink-logging.md` — THIS file.

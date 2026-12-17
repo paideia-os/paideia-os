@@ -9,7 +9,7 @@
 
 ## 1. Root cause
 
-The boot identity map is hard-coded in `tools/boot_stub.S` as four 1-GiB
+The boot identity map is hard-coded in `src/kernel/boot/boot_stub.S` as four 1-GiB
 PDPT entries covering `[0, 4 GiB)` (`pdpt+0..pdpt+24` at lines 26–33: physical
 bases 0/1/2/3 GiB, each with `PS | RW | P = 0x83`). The kernel has no
 subsequent code that widens this map or installs additional PTEs for
@@ -187,7 +187,7 @@ Order matters — each step compiles and boots before the next lands.
    turns a `nop`ped witness back into a live one and adds one line of
    fingerprint to the boot log.
 
-8. **Gate**: add a `tools/verify-no-raw-mmio.sh` grep — reject any
+8. **Gate**: add a `tools/gates/verify-no-raw-mmio.sh` grep — reject any
    `mov rax, 0xFE[C-F]?????` or `mov rdi, 0xFE[C-F]?????` literal in
    `src/kernel/core/` outside `src/kernel/core/mm/mmio_map.pdx`, HPET
    context init, and the four early-boot manifest rows. This is the
@@ -258,7 +258,7 @@ that was previously commented-out with an MMIO-window rationale is now
 active and passes. On T14 G4, the same log appears, differing only in the
 `n=` count of `PLATFORM MMIO EARLY OK` (T14 has extra ACPI-discovered
 IOAPICs) and in the ACPI table contents. The gate script
-`tools/verify-no-raw-mmio.sh` returns zero. The comment at
+`tools/gates/verify-no-raw-mmio.sh` returns zero. The comment at
 `witness/r30_platform.pdx` L6776–L6780 is deleted, along with every other
 "MMIO PA is outside the boot identity map" hedge in the tree.
 

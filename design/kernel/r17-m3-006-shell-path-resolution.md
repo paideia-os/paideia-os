@@ -154,7 +154,7 @@ Exercised and confirmed working:
 
 ## Verification
 
-`tools/verify-user-path-resolve.sh` (new). Wired into `tools/build-user.sh` after `verify-user-exec-child.sh`. Marker: `R17 PATH RESOLVE OK`. Twelve checks:
+`tools/gates/verify-user-path-resolve.sh` (new). Wired into `tools/build/build-user.sh` after `verify-user-exec-child.sh`. Marker: `R17 PATH RESOLVE OK`. Twelve checks:
 
 1. `resolve_path` symbol present, size ≥ 30 bytes.
 2. `resolved_path` in .bss, size 0x140 (320).
@@ -190,5 +190,5 @@ Rodata normalizer reused from `verify-user-dispatch.sh` line ~66 (awk stream ext
 - Prior: #621 (skeleton), #622 (reader), #623 (tokenizer), #624 (dispatch), #625 (fork/exec).
 - Feedback: `feedback_workerbee_verify_claims.md` (structural canary discipline), `feedback_cross_repo_escalation.md`, `feedback_paideia_as_reserved_labels.md` (label naming conventions).
 - AC Note: Kernel dispatch.pdx issue #668 (sys_execve error handling).
-- Files: `src/user/dispatch.pdx`, `src/user/shell.pdx`, `tools/verify-user-path-resolve.sh`, `tools/build-user.sh`, `design/kernel/r17-m3-006-shell-path-resolution.md`.
+- Files: `src/user/dispatch.pdx`, `src/user/shell.pdx`, `tools/gates/verify-user-path-resolve.sh`, `tools/build/build-user.sh`, `design/kernel/r17-m3-006-shell-path-resolution.md`.
 - Precedent: #625 (exec_child canary), shell.pdx #1248 mitigation (xor rax; mov al; and rax, 0xff pattern), tokenizer.pdx (indexed stores and byte scans).

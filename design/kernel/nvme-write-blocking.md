@@ -148,7 +148,7 @@ exercises the pdxfs write path, R54 exercises the raw block
 submit path.
 
 Off by default so unrelated pushes are not gated on the disk
-posture. Preflight probes `tools/mkfs-pdxb.sh` and skips with a
+posture. Preflight probes `tools/image/mkfs-pdxb.sh` and skips with a
 guidance line if the paideia-as #1730 binary is not built yet
 (same posture as R53) — the smoke cannot even reach the boot
 phase without a real image, and a hard failure on that state

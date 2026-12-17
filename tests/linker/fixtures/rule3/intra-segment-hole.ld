@@ -3,10 +3,10 @@
  * ===================================================================
  *
  * R31.M2-1601 (#1601). This file is a TEST FIXTURE for rule 3 of
- * tools/verify-user-image-extent.sh ("linker-script lint: no
+ * tools/gates/verify-user-image-extent.sh ("linker-script lint: no
  * location-counter jump between two output sections that share one
  * program header"). It is not a build input. Nothing under
- * tools/build-user.sh references it; every real link script is named
+ * tools/build/build-user.sh references it; every real link script is named
  * explicitly there, and this one is not and must never be.
  *
  * WHAT IS WRONG WITH IT, ON PURPOSE
@@ -23,7 +23,7 @@
  * Rule 3 must FLAG this file on every invocation of the gate. If it
  * ever stops flagging it, the gate fails with
  * `rule3-selftest-fixture-not-flagged`. See the #1601 comment block in
- * tools/verify-user-image-extent.sh for why a positive self-test is
+ * tools/gates/verify-user-image-extent.sh for why a positive self-test is
  * necessary here and not merely nice: rule 3's own vacuity guards all
  * pass on the buggy extractor, because the extractor still finds ONE
  * location-counter statement (the first, at the top of SECTIONS) and

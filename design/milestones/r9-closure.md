@@ -215,7 +215,7 @@ This allows IDT + exception handling to work end-to-end while deferring the full
 ## Boot Sequence (Observable)
 
 ```
-1. tools/boot_stub.S → 'B' on COM1
+1. src/kernel/boot/boot_stub.S → 'B' on COM1
 2. kernel_main_64 calls uart_init → uart_puts
 3. Banner output: "PaideiaOS R8"
 4. cap_smoke: "CAP OK"

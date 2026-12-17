@@ -25,7 +25,7 @@ Secure-Boot / PKCS#7 Certificate-Table path. This document describes the
 
 ---
 
-## 1. Section layout (kept in lockstep by `tools/sign-efi.sh` and `src/kernel/boot/verify_self.pdx`)
+## 1. Section layout (kept in lockstep by `tools/image/sign-efi.sh` and `src/kernel/boot/verify_self.pdx`)
 
 ```
 image_base +          section     size      contents
@@ -61,7 +61,7 @@ crypto primitive.
 
 ---
 
-## 2. Signing pipeline (`tools/sign-efi.sh`)
+## 2. Signing pipeline (`tools/image/sign-efi.sh`)
 
 ```
    +-------------------+
@@ -100,7 +100,7 @@ crypto primitive.
    +-------------------+
 ```
 
-The signed .efi is copied verbatim by `tools/build-uefi-image.sh` to
+The signed .efi is copied verbatim by `tools/image/build-uefi-image.sh` to
 BOTH ESP paths (`/EFI/BOOT/BOOTX64.EFI` and `/EFI/PAIDEIA/PAIDEIA.EFI`).
 
 ---
@@ -179,7 +179,7 @@ in shape to `kernel_main_uefi`'s own banner print (16550D §3.4 THRE-poll
 
 ### R32 (crypto substrate)
 - Real ML-DSA-65 keygen + sign + verify primitives.
-- `tools/sign-efi.sh` step "sig = all-zero" replaced with:
+- `tools/image/sign-efi.sh` step "sig = all-zero" replaced with:
   `pdx-sign --alg ml-dsa-65 --key <priv-key> --in <hash> --out sig.bin`
   where `<hash>` is the Authenticode PE image hash (see
   `design/security/pe-secure-boot-signing.md` §3).
@@ -199,10 +199,10 @@ in shape to `kernel_main_uefi`'s own banner print (16550D §3.4 THRE-poll
 
 ## 5. Cross-references
 
-- `tools/sign-efi.sh` — signing tool.
+- `tools/image/sign-efi.sh` — signing tool.
 - `src/kernel/boot/verify_self.pdx` — kernel-side verifier.
 - `src/kernel/kernel_main_uefi.pdx` — call site (Phase 4c).
-- `tools/build-uefi-image.sh` — invokes sign-efi.sh before ESP staging.
+- `tools/image/build-uefi-image.sh` — invokes sign-efi.sh before ESP staging.
 - `assets/keys/paideia-root-dev.pub` — 1952-byte dev PK fixture.
 - `src/kernel/core/fs/pdxfs_lite/verify.pdx` — the R25.M5 dev-bypass
   precedent this design mirrors.

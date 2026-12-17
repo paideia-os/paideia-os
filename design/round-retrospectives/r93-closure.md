@@ -205,5 +205,5 @@ Modified:
   `ip_b0..ip_b3`.
 
 All three lines are lowercase with no standalone uppercase OK token, so
-`tools/verify-fingerprint-coverage.sh`'s OK_TOK gate does not require an
+`tools/gates/verify-fingerprint-coverage.sh`'s OK_TOK gate does not require an
 allowlist entry.

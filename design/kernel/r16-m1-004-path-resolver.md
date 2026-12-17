@@ -13,7 +13,7 @@ blocks:
 touching:
   - src/kernel/core/fs/path.pdx                 (new module — resolver + scratch buffer + witness fixtures)
   - src/kernel/boot/kernel_main.pdx             (witness block ~200 LOC)
-  - tools/boot_stub.S                           (2 message strings)
+  - src/kernel/boot/boot_stub.S                           (2 message strings)
   - tests/r14b/expected-boot-r14b-loader.txt    (marker: "R16 PATH RESOLVE OK")
   - tests/r15/expected-boot-r15-ring3.txt       (marker: "R16 PATH RESOLVE OK")
   - tests/r15/expected-boot-r15-process.txt     (marker: "R16 PATH RESOLVE OK")

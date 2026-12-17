@@ -14,7 +14,7 @@ prereq:
   - "#616..#619 (init source + linker + fds + fork/exec + wait — LANDED)"
   - "#519 (userbin_embed.S — LANDED, embeds shell.elf via .incbin)"
 touching:
-  - tools/userbin_embed.S                              (extend: +2 symbols, +1 .incbin line)
+  - tools/build/userbin_embed.S                              (extend: +2 symbols, +1 .incbin line)
   - src/kernel/boot/kernel_main.pdx                    (extend: init_bootstrap witness block)
   - tools/run-smoke.sh                                 (extend: boot_r17_init dispatcher entry)
   - tests/r17/expected-boot-r17-init.txt               (new: fingerprint file for structural mode)
@@ -83,9 +83,9 @@ readiness now, runtime readiness once the substrate is honest.
 | aspace_create_user       | called inside task_new (step 4)                                         | Returns pml4_pa; written to slab @ +16                           |
 | elf_lite_load            | `src/kernel/core/loader/elf_lite.pdx:205`                                | Exercised at kernel_main.pdx:5516 (RUNTIME witness on shell.elf) |
 | enter_userland_initial   | `.text.syscall_trampoline`                                              | Exercised at kernel_main.pdx:851 (ring-3 hello witness)          |
-| userbin_embed.S          | `tools/userbin_embed.S`                                                  | Currently embeds `shell.elf` as `_shell_bin_start/_shell_bin_end` |
+| userbin_embed.S          | `tools/build/userbin_embed.S`                                                  | Currently embeds `shell.elf` as `_shell_bin_start/_shell_bin_end` |
 | .rodata.userbin section  | `src/kernel/link.ld:73`                                                  | `_shell_bin_section_start/_shell_bin_section_end`, 4KiB-aligned  |
-| init.elf artifact        | `build/user/init.elf` (produced by `tools/build-user.sh`)               | 6256 bytes; init.bin (raw) 640 bytes                             |
+| init.elf artifact        | `build/user/init.elf` (produced by `tools/build/build-user.sh`)               | 6256 bytes; init.bin (raw) 640 bytes                             |
 
 ### 2.2 Not in scope for Tier 1
 
@@ -108,7 +108,7 @@ The existing `_shell_bin_start`/`_shell_bin_end` pattern is a page-aligned
 `.incbin` inside `.rodata.userbin` (see `src/kernel/link.ld:73-78`). init.elf
 follows verbatim.
 
-**tools/userbin_embed.S** (delta):
+**tools/build/userbin_embed.S** (delta):
 
 ```
 # R15-M1-007 (#519): Embed user shell binary into kernel .rodata.userbin.
@@ -392,7 +392,7 @@ records the choice as pending.
 
 | File                                              | Delta                                      | LOC estimate |
 | ------------------------------------------------- | ------------------------------------------ | ------------ |
-| `tools/userbin_embed.S`                            | +5 lines (init symbols + `.incbin`)         | +5           |
+| `tools/build/userbin_embed.S`                            | +5 lines (init symbols + `.incbin`)         | +5           |
 | `src/kernel/boot/kernel_main.pdx`                  | init_bootstrap witness block, rodata, .bss  | +55..70      |
 | `tools/run-smoke.sh`                               | new mode dispatch + docstring update        | +8           |
 | `tests/r17/expected-boot-r17-init.txt`             | new fingerprint (~20 lines)                 | +20          |

@@ -52,7 +52,7 @@ touching:
   - src/kernel/core/fs/tmpfs/unlink.pdx        (new module — `tmpfs_unlink`; ~130 LOC)
   - src/kernel/core/fs/tmpfs/inode.pdx         (add `tmpfs_inode_free` leaf; ~50 LOC)
   - src/kernel/boot/kernel_main.pdx            (witness block ~80 LOC)
-  - tools/boot_stub.S                          (2 message strings; ~10 LOC)
+  - src/kernel/boot/boot_stub.S                          (2 message strings; ~10 LOC)
   - tests/r14b/expected-boot-r14b-loader.txt   (marker: "R16 TMPFS UNLINK OK")
   - tests/r15/expected-boot-r15-ring3.txt      (marker)
   - tests/r15/expected-boot-r15-process.txt    (marker)

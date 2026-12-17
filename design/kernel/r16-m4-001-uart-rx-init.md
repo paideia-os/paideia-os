@@ -15,7 +15,7 @@ blocks:
 touching:
   - src/kernel/core/uart/rx_init.pdx                    (new module — ~40 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                     (witness block — ~35 LOC after last-landed R16.M3 witness)
-  - tools/boot_stub.S                                   (2 rodata additions: ok_msg, fail_msg)
+  - src/kernel/boot/boot_stub.S                                   (2 rodata additions: ok_msg, fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt            (marker: `R16 UART RX INIT OK`)
   - tests/r15/expected-boot-r15-ring3.txt               (marker)
   - tests/r15/expected-boot-r15-process.txt             (marker)
@@ -399,7 +399,7 @@ subsystem-closure marker) and before the first R15 scheduler
 marker (`R15 IDLE TASK OK` in ring3/process; `LOADER OK` in
 r14b).
 
-### 5.4 String data — `tools/boot_stub.S`
+### 5.4 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the last R16.M3 witness string (currently the
 `fd_cloexec_*_msg` pair at approximately line 660):
@@ -578,7 +578,7 @@ completes and emits its marker, proving no fault occurred.
 |   - preceding/trailing comment banner                       |    ~6      |
 |   - fail/success emit                                       |   ~10      |
 |   - blank lines / structural spacing                        |    ~5      |
-| `tools/boot_stub.S` (2 messages)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 messages)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)         | ~3         |
 | `design/kernel/r16-m4-001-uart-rx-init.md` (this doc)       | (this)     |
 | **Total executable / testing / test-data**                  | **~86**    |

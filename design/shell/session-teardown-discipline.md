@@ -337,7 +337,7 @@ Three stats counters:
 The `_shell_session_stats` array is 16 u64 wide (bumped at R127.M3
 for the raw-mode slots); slot 15 remains reserved.
 
-Allowlist entry in `tools/verify-fingerprint-coverage.sh`: the
+Allowlist entry in `tools/gates/verify-fingerprint-coverage.sh`: the
 `SHELL_SESSION TEARDOWN OK` entry documents three reach paths
 (direct supervisor call, `KIND_SHELL_SESSION DESTROY` op, and
 `sys_exit` step 2.65) and retires with the first smoke mode that

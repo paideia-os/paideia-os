@@ -107,7 +107,7 @@ observation.
 `tools/run-smoke.sh --with-disk` (R53.M4) then:
 
 1. Notices `tests/qemu/disks/pdxb-root.img` is absent.
-2. Invokes `tools/mkfs-pdxb.sh` (R53.M1) which runs a host-side
+2. Invokes `tools/image/mkfs-pdxb.sh` (R53.M1) which runs a host-side
    `mkfs-pdxb` binary compiled from paideia-as source (Path A, §3.1).
    Output: a 128 MiB raw image with a valid PDXB superblock, empty
    allocator bitmap, empty journal (checkpoint = `journal_lba`), root
@@ -196,7 +196,7 @@ Rationale for the flags, one per line:
 directory under `tests/qemu/disks/`.  Added to `.gitignore` (never
 committed; the image is regenerated deterministically by mkfs and
 its content is boot-derivable).  The directory itself carries a
-`.gitkeep` so `tools/mkfs-pdxb.sh` can `install -d` into a fresh
+`.gitkeep` so `tools/image/mkfs-pdxb.sh` can `install -d` into a fresh
 clone without a mkdir dance.
 
 **Default size.**  **128 MiB.**  Sizing math:
@@ -286,7 +286,7 @@ an anti-pattern.
 
 ### 3.1 Path A — Host-side pre-format (recommended primary for R53)
 
-**Shape.**  `tools/mkfs-pdxb.sh` runs on the Linux dev host.  It
+**Shape.**  `tools/image/mkfs-pdxb.sh` runs on the Linux dev host.  It
 compiles (or, more likely, reuses a pre-built) `build/mkfs-pdxb`
 binary from paideia-as source under `src/tools/mkfs-pdxb/` and
 invokes it on a plain file:
@@ -576,7 +576,7 @@ cmp rdi, 73; je dispatch_mount;
 cmp rdi, 74; je dispatch_umount;
 ```
 
-`tools/verify-syscall-dispatch.sh` currently greps for
+`tools/gates/verify-syscall-dispatch.sh` currently greps for
 `cmp.*0x3d` (61 = wait4) as the fingerprint.  That grep does not
 break because 61 is still in the chain.  The `TOTAL_CHECKS`
 counter (currently 15 per the comment at dispatch.pdx line 297)
@@ -802,7 +802,7 @@ if [[ ${WITH_DISK} -eq 1 ]]; then
         mkdir -p "$(dirname "${DISK_IMAGE_PATH}")"
         if [[ -f "${DISK_IMAGE_PATH}" ]]; then rm -f "${DISK_IMAGE_PATH}"; fi
         PDXB_IMAGE_SIZE_MIB="${DISK_IMAGE_SIZE_MIB}" \
-            "${REPO_ROOT}/tools/mkfs-pdxb.sh" --file "${DISK_IMAGE_PATH}" \
+            "${REPO_ROOT}/tools/image/mkfs-pdxb.sh" --file "${DISK_IMAGE_PATH}" \
                                               --size-mib "${DISK_IMAGE_SIZE_MIB}" \
                                               --set-root-flag
     fi
@@ -1035,7 +1035,7 @@ smoke to hang audit fingerprints on).
 ### M1 — Host-side `mkfs-pdxb` + `mkfs-pdxb.sh` (Path A)
 
 - `R53.M1-001 New src/tools/mkfs-pdxb/main.pdx (writes PDXB superblock + regions)`
-- `R53.M1-002 Land tools/mkfs-pdxb.sh (dev-host wrapper; env PDXB_IMAGE_SIZE_MIB)`
+- `R53.M1-002 Land tools/image/mkfs-pdxb.sh (dev-host wrapper; env PDXB_IMAGE_SIZE_MIB)`
 - `R53.M1-003 Dev signing key at tests/qemu/keys/pdxb-dev.mldsa65.{pub,priv}`
 - `R53.M1-004 Sig-key hash embed: mkfs writes sig_key_hash from --sig-key arg`
 - `R53.M1-005 Deterministic UUID scheme: derive from --uuid or blake3(HEAD_hash)`
@@ -1194,7 +1194,7 @@ against paideia-os bootloader (not this round).
 - `design/tooling/volume-lifecycle-mechanism.md` (this document)
 - `src/tools/mkfs-pdxb/main.pdx` (M1)
 - `src/tools/pdxb-mkfs-core/format.pdx` (M1, shared with softarch)
-- `tools/mkfs-pdxb.sh` (M1)
+- `tools/image/mkfs-pdxb.sh` (M1)
 - `tests/qemu/keys/pdxb-dev.mldsa65.{pub,priv}` (M1)
 - `tests/qemu/disks/.gitkeep` + gitignore for `*.img` (M4)
 - `src/kernel/boot/handoff.pdx` (M3, factored out of kernel_main)
@@ -1216,7 +1216,7 @@ against paideia-os bootloader (not this round).
 - `src/kernel/core/audit/audit_schema.pdx` — new AUD_* tags + bump upper bound (M5)
 - `tools/run-smoke.sh` — flag parsing + image lifecycle + 3 new modes (M4)
 - `tools/build.sh` — `ec_confine_one` on `_pdxb_volume_table` and any new `_*_stats` (M5)
-- `tools/verify-syscall-dispatch.sh` — bump `TOTAL_CHECKS` 15 → 17 (M2)
+- `tools/gates/verify-syscall-dispatch.sh` — bump `TOTAL_CHECKS` 15 → 17 (M2)
 - `.gitignore` — add `tests/qemu/disks/*.img` (M4)
 
 **No files retired.**

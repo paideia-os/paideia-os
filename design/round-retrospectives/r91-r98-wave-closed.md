@@ -197,7 +197,7 @@ elevation-broker hookup for the priv-port bit).
   `boot_r93_udp_dns` + `boot_r94_tcp_offbox` in sequence.
 - `PAIDEIA_NET_SMOKE=1` opt-in gate on all three lane members.
   Follows the `PAIDEIA_R72_TCP=1` precedent.
-- `tools/net-smoke-httpd.sh`: minimal single-shot TCP responder
+- `tools/smoke/net-smoke-httpd.sh`: minimal single-shot TCP responder
   (python3 preferred, nc fallback). Configurable via `PORT` /
   `PAYLOAD` / `MODE` / `HANG` env vars. `MODE=http` supports future
   R100+ pdxcurl-shaped smokes.

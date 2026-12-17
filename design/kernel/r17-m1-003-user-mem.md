@@ -5,7 +5,7 @@ subsystem: 16 — libc-lite for userland
 prereq:
   - "None (parallelizable with #610 syscall_shim and #611 strlen/memcmp). Pure user-space bytes; no syscall, no shim dependency."
   - "src/user/string.pdx exists from #611 landing (HEAD f933889); this issue appends two `pub let` blocks to the reserved region marked at that file's line 78."
-  - "tools/build-user.sh already invokes tools/verify-user-string.sh (line 47 at HEAD, appended by #611)."
+  - "tools/build/build-user.sh already invokes tools/gates/verify-user-string.sh (line 47 at HEAD, appended by #611)."
   - "paideia-as 0.20.0 provides `rep_movsb` (F3 A4), `rep_stosb` (F3 AA), and `cld` (FC) — all encoder-audited and (for rep_movsb / cld) live in kernel at HEAD."
 blocks:
   - "#613 (r17-m1-004-user-errno) — parallelizable; different module (src/user/errno.pdx). No dep."
@@ -14,7 +14,7 @@ blocks:
   - "R17.M3 shell (#622+) — parse loop uses memcpy to copy argv strings into stack buffers; memset to clear line buffers between prompts."
 touching:
   - src/user/string.pdx                              (append: memcpy + memset; ~70 LOC)
-  - tools/verify-user-string.sh                     (extend: two new verify_fn calls with rep-signature check; ~40 LOC)
+  - tools/gates/verify-user-string.sh                     (extend: two new verify_fn calls with rep-signature check; ~40 LOC)
   - design/kernel/r17-m1-003-user-mem.md            (this doc)
 related:
   - "#611 (r17-m1-002-user-string) — landed HEAD f933889; established the file layout (module UserString), the pub-let scaffolding, the byte-shape-canary discipline this issue extends. Design doc: design/kernel/r17-m1-002-user-string.md."
@@ -85,7 +85,7 @@ Out of scope (deliberately deferred):
   `// Reserved for #612 append: memcpy, memset (and possibly strcmp, strncmp)`.
   This issue lands `memcpy` and `memset` there — `strcmp`/`strncmp` are
   deferred to a distinct issue (not in this issue's title or AC).
-- **`tools/build-user.sh` already runs the shape canary** at line 47
+- **`tools/build/build-user.sh` already runs the shape canary** at line 47
   (`verify-user-string.sh`). This issue extends that canary (rather than
   minting a new one) — one script call, four functions verified.
 - **paideia-as encoder coverage**:
@@ -450,7 +450,7 @@ branch + jmp; rep-based helpers do NOT contain those bytes (no loop, no
 branch — the CPU's microcode is the loop). Applying the byte-loop
 signature check to memcpy/memset would spuriously fail.
 
-### 4.1 `tools/verify-user-string.sh` (extend, ~40 LOC delta)
+### 4.1 `tools/gates/verify-user-string.sh` (extend, ~40 LOC delta)
 
 Add a new helper `verify_rep_fn` and two new verification calls:
 
@@ -534,7 +534,7 @@ narrow: the canary discipline is "shape of user string.pdx symbols", not
 "shape of memcpy specifically". The two `verify_*_fn` helpers share the
 same awk parser and same FAIL accumulator.
 
-### 4.2 `tools/build-user.sh` — no change
+### 4.2 `tools/build/build-user.sh` — no change
 
 The existing invocation at line 47 (`verify-user-string.sh
 ${BUILD_DIR}/shell.elf`) covers the extended canary automatically. Only
@@ -678,7 +678,7 @@ and #615 to also skip. 40-LOC extension is proportionate insurance.
 | File                                                          | LOC delta |
 |---------------------------------------------------------------|-----------|
 | `src/user/string.pdx` (append memcpy + memset)                | +70       |
-| `tools/verify-user-string.sh` (extend with verify_rep_fn)     | +40       |
+| `tools/gates/verify-user-string.sh` (extend with verify_rep_fn)     | +40       |
 | `design/kernel/r17-m1-003-user-mem.md` (this doc)             | +560      |
 | **Total**                                                     | **~670**  |
 
@@ -809,7 +809,7 @@ Known follow-ups (not blockers for #612):
   - `tests/build-emit/rep_movsb_smoke.pdx` — 4 sub-tests.
   - `tests/build-emit/rep_stosb_smoke.pdx` — 4 sub-tests.
 - User-space link map: `src/user/link.ld` (R15-M1-003) — no edit needed.
-- Build orchestrator: `tools/build-user.sh` — no edit needed (existing
+- Build orchestrator: `tools/build/build-user.sh` — no edit needed (existing
   invocation at line 47 covers extended canary).
-- Prior canary: `tools/verify-user-string.sh` (R17-M1-002) — extended
+- Prior canary: `tools/gates/verify-user-string.sh` (R17-M1-002) — extended
   by ~40 LOC with `verify_rep_fn` helper and two additional calls.

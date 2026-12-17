@@ -9,8 +9,8 @@
 # (design/testing/kernel-test-runner.md).
 # 0 = pass. Other effect rows need a kernel and belong in L3.
 set -euo pipefail
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PAIDEIA_AS="${PAIDEIA_AS:-$("${REPO_ROOT}/tools/find-paideia-as.sh")}"
+REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+PAIDEIA_AS="${PAIDEIA_AS:-$("${REPO_ROOT}/tools/lib/find-paideia-as.sh")}"
 PAIDEIA_AS_ID="$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")"
 export PAIDEIA_AS PAIDEIA_AS_ID
 RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
@@ -31,7 +31,7 @@ if [[ "${1:-}" == --gated ]]; then
     want compositor && suite --src "${REPO_ROOT}/src/user/compositor" --src "${REPO_ROOT}/src/user/a11y" \
         --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx
     # Every kernel witness, linked against the whole kernel archive; the xfail file is a ratchet.
-    want kernel && suite --any-row --xfail "${REPO_ROOT}/tools/rules/l1-kernel-xfail.tsv" --src "${REPO_ROOT}/src/kernel" \
+    want kernel && suite --any-row --xfail "${REPO_ROOT}/tools/gates/rules/l1-kernel-xfail.tsv" --src "${REPO_ROOT}/src/kernel" \
         $(find "${REPO_ROOT}/tests/kernel" -name '*.pdx' -not -path '*/drivers/elaborator/*' \
               -not -path '*/compositor/*' -not -path '*/postui-desktop/*' | sort)
     for i in "${!pids[@]}"; do
@@ -69,9 +69,9 @@ mkdir -p "${out}/src" "${out}/tests"
 # Library objects -> archive, so each test links only what it calls.
 for src in "${srcs[@]}"; do
     find "${src}" -name '*.pdx' -print0 \
-      | BUILD_DIR="${out}/src/$(basename "${src}")" python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "${src}" \
+      | BUILD_DIR="${out}/src/$(basename "${src}")" python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "${src}" \
       | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${out}/src/$(basename "${src}")" \
-        xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${src}" >/dev/null
+        xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${src}" >/dev/null
 done
 # Rebuilt only when an object is newer or the source set changed.
 lib_objs() { for src in "${srcs[@]}"; do find "${out}/src/$(basename "${src}")" -name '*.o' "$@"; done; }
@@ -87,13 +87,13 @@ fi
 KLOG="${REPO_ROOT}/src/kernel/core/klog"
 klog_fns=$(grep -hoP '^\s*pub let \Kklog_\w+(?= : \()' "${KLOG}"/*.pdx | sort -u)
 printf '%s\0' "${KLOG}"/{keys,subsys,file_ids,tsc}.pdx \
-  | BUILD_DIR="${out}/klog" xargs -0 -P 4 -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${KLOG}" >/dev/null
+  | BUILD_DIR="${out}/klog" xargs -0 -P 4 -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${KLOG}" >/dev/null
 # Section-boundary symbols come from the kernel linker script; on the host they are 0, so code that
 # uses them faults (a failure, never a pass).
 ld_defsyms=$(grep -oP '^\s*\K[A-Za-z_]\w*(?=\s*=\s*[^=])' "${REPO_ROOT}/src/kernel/link.ld" | sort -u | sed 's/.*/--defsym=&=0/' | tr '\n' ' ')
 
-# Boot-witness messages live in tools/boot_stub.S beside 32-bit boot code; link only the strings.
-STUB_S="${REPO_ROOT}/tools/boot_stub.S"
+# Boot-witness messages live in src/kernel/boot/boot_stub.S beside 32-bit boot code; link only the strings.
+STUB_S="${REPO_ROOT}/src/kernel/boot/boot_stub.S"
 if [[ ! -f "${out}/klog/boot_msgs.o" || "${STUB_S}" -nt "${out}/klog/boot_msgs.o" ]]; then
     { echo '.section .rodata, "a", @progbits'
       grep -E '^[A-Za-z_][A-Za-z0-9_]*: *\.(ascii|asciz|string) ' "${STUB_S}" | sed -E 's/^([A-Za-z_][A-Za-z0-9_]*):/.global \1\n\1:/'
@@ -111,8 +111,8 @@ fi
 mapfile -d '' -t tests < <(printf '%s\0' "${tests[@]}" | xargs -0 -r realpath -z)
 tobj() { echo "${out}/tobj/${1#/}"; }
 printf '%s\0' "${tests[@]}" \
-  | BUILD_DIR="${out}/tobj" python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "" \
-  | BUILD_DIR="${out}/tobj" xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "" >/dev/null || true
+  | BUILD_DIR="${out}/tobj" python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "" \
+  | BUILD_DIR="${out}/tobj" xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "" >/dev/null || true
 
 sig='^\s*pub let ([A-Za-z_]\w*) : \(\) -> u64 !\{(mem)?\} @\{\}'
 [[ ${any_row} -eq 1 ]] && sig='^\s*pub let ([A-Za-z_]\w*) : \(\) -> u64 !\{[^}]*\} @\{[^}]*\}'
@@ -201,7 +201,7 @@ if [[ -n "${xfail_file}" ]]; then
     done <"${xfail_file}"
 fi
 # HOST_TEST_QUICK=1 (build.sh): skip expected link failures and reuse results whose linked inputs are
-# unchanged (tools/l1-select.py); the push gate runs everything.
+# unchanged (tools/lib/l1-select.py); the push gate runs everything.
 run=()
 for t in "${tests[@]}"; do
     why="${xfail[${t#"${REPO_ROOT}"/}]-}"
@@ -212,7 +212,7 @@ for t in "${tests[@]}"; do
     fi
 done
 if [[ -n "${HOST_TEST_QUICK:-}" ]]; then
-    mapfile -d '' -t run < <(printf '%s\0' ${run[@]+"${run[@]}"} | python3 -I "${REPO_ROOT}/tools/l1-select.py" "${out}" "${REPO_ROOT}")
+    mapfile -d '' -t run < <(printf '%s\0' ${run[@]+"${run[@]}"} | python3 -I "${REPO_ROOT}/tools/lib/l1-select.py" "${out}" "${REPO_ROOT}")
 fi
 printf '%s\0' ${run[@]+"${run[@]}"} | xargs -0 -r -P "$(nproc)" -I{} bash -c 'run_one "$1"' _ {}
 pass=0; fail=0; xf=0

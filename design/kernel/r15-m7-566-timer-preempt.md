@@ -364,7 +364,7 @@ the code level.
 - `src/kernel/core/klog/keys.pdx` — `tag_preempt_pa` / `tag_preempt_pb`.
 - `src/kernel/boot/kernel_main.pdx` — inline structural witness invoker
   emitting `R15 PREEMPT OK`.
-- `tools/boot_stub.S`, `src/kernel/boot_panic/boot_stub_panic.S`,
+- `src/kernel/boot/boot_stub.S`, `src/kernel/boot_panic/boot_stub_panic.S`,
   `src/kernel/boot_exc3/boot_stub_exc3.S` — `preempt_witness_ok_msg` /
   `preempt_witness_fail_msg`.
 - `tests/r17/expected-boot-r17-init.txt`,

@@ -7,7 +7,7 @@
  * user ELF is (a flat two-PT_LOAD image at the standard 0x00400000 /
  * 0x00600000 split) -- kept as its own file rather than reusing
  * link.ld directly so the test-harness build path (tools/build.sh)
- * never has an implicit dependency on tools/build-user.sh's script set,
+ * never has an implicit dependency on tools/build/build-user.sh's script set,
  * and so a future divergence (e.g. a larger .bss reservation for a
  * bigger test battery) can land here without touching the shared
  * user-binary script every other src/user/*.pdx target links against.
@@ -45,7 +45,7 @@ SECTIONS
     /* See src/user/link.ld's own extended comment (R31.M2-1595 / #1595)
      * for why .bss follows .data CONTIGUOUSLY with no intervening
      * `. = 0x00700000;` -- the same p_memsz-bloat hazard applies here.
-     * tools/verify-user-image-extent.sh's PT_LOAD-hole check covers
+     * tools/gates/verify-user-image-extent.sh's PT_LOAD-hole check covers
      * src/user/*.ld only at landing; this script mirrors the safe shape
      * from day one rather than relying on a future extension of that
      * gate to this path.

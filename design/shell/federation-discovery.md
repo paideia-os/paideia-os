@@ -251,7 +251,7 @@ The **ML-KEM-768 hybrid handshake (R137.M2)** remains the authoritative cryptogr
 | `FED_DISC LIST OK`       | `_fd_peer_list`                | R137.M5 cap-invoke LIST op          |
 | `FED_DISC LIST REJ`      | `_fd_peer_list`                | (opaque)                            |
 
-At M3 only `FED_DISC INIT OK` fires on every boot (via `_fd_init` in the `svc.*` bringup cascade). The remaining OK tags are present as `.rodata` tag literals inside the direct-call API functions but no production path invokes them. All five OK tags are allowlisted in `tools/verify-fingerprint-coverage.sh` with retirement conditions tied to R137.M4 or R137.M5.
+At M3 only `FED_DISC INIT OK` fires on every boot (via `_fd_init` in the `svc.*` bringup cascade). The remaining OK tags are present as `.rodata` tag literals inside the direct-call API functions but no production path invokes them. All five OK tags are allowlisted in `tools/gates/verify-fingerprint-coverage.sh` with retirement conditions tied to R137.M4 or R137.M5.
 
 ---
 

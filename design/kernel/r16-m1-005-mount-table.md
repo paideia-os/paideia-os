@@ -14,7 +14,7 @@ blocks:
 touching:
   - src/kernel/core/fs/mount.pdx                (new module — table storage + 3 primitives + witness fixtures)
   - src/kernel/boot/kernel_main.pdx             (witness block ~70 LOC)
-  - tools/boot_stub.S                           (2 message strings)
+  - src/kernel/boot/boot_stub.S                           (2 message strings)
   - tests/r14b/expected-boot-r14b-loader.txt    (marker: "R16 MOUNT TABLE OK")
   - tests/r15/expected-boot-r15-ring3.txt       (marker: "R16 MOUNT TABLE OK")
   - tests/r15/expected-boot-r15-process.txt     (marker: "R16 MOUNT TABLE OK")

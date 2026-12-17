@@ -139,7 +139,7 @@ Three tags carry the dispatch cascade's audit signal:
   and the cleanup free all pass.
 
 Bracketed `[legacy: ...]` segments are the coverage-gate tag
-(`tools/verify-fingerprint-coverage.sh`'s `OK_TOK` regex), same
+(`tools/gates/verify-fingerprint-coverage.sh`'s `OK_TOK` regex), same
 dual-form discipline the sibling seed / mint / trust markers use.
 
 ## 3. Composition with sched_wait (future daemon)

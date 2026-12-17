@@ -335,7 +335,7 @@ smoke). If R16.M2 witnesses need a fresh pool state, they call
 | `src/kernel/core/fs/vfs_write.pdx`                | new, ~90 LOC |
 | `src/kernel/core/fs/vops.pdx`                     | +12 LOC (one new `_vops_witness_rw_stub` returning 42) |
 | `src/kernel/boot/kernel_main.pdx`                 | +~70 LOC witness block after `vfs_close_witness_done` |
-| `tools/boot_stub.S`                               | +8 lines (2 rodata strings: ok + fail) |
+| `src/kernel/boot/boot_stub.S`                               | +8 lines (2 rodata strings: ok + fail) |
 | `tests/r14b/expected-boot-r14b-loader.txt`        | +1 line `R16 VFS READ WRITE OK` after `R16 VFS CLOSE OK` |
 | `tests/r15/expected-boot-r15-ring3.txt`           | +1 line, same position |
 | `tests/r15/expected-boot-r15-process.txt`         | +1 line, same position |

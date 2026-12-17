@@ -107,7 +107,7 @@ expansion + inline `-ENOSYS` stubs. Rationale:
   dispatch_umount) exactly, so the pattern is already
   established in the file and reviewers have a precedent to
   compare against.
-* No fingerprint regression: `tools/verify-syscall-dispatch.sh`
+* No fingerprint regression: `tools/gates/verify-syscall-dispatch.sh`
   greps for `cmp.*0x3d` (== 61 = wait4) as the bounds-check
   witness. That `cmp rdi, 61; je dispatch_wait4` line stays
   intact in the switch cascade, so `TOTAL_CHECKS=19` and all
@@ -196,7 +196,7 @@ accidentally displace a contiguous VFS-metadata design.
 ## 6. SC+ freeze protocol interaction
 
 The R17-M0-668 SC+ freeze locked the dispatch verifier
-(`tools/verify-syscall-dispatch.sh`) to a specific set of
+(`tools/gates/verify-syscall-dispatch.sh`) to a specific set of
 witnessable shapes. This ticket does not disturb any of them:
 
 * Bounds-check witness (`cmp.*0x3d`) — matched by the wait4

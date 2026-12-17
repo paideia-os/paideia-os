@@ -1,7 +1,7 @@
 ---
 audit_id: r14b-m3-005-boot-cs-transition
 issue: 493
-file: tools/boot_stub.S, src/kernel/boot/gdt.pdx
+file: src/kernel/boot/boot_stub.S, src/kernel/boot/gdt.pdx
 function: (boot code-segment transition)
 effects: [sysreg]
 capabilities: [boot]

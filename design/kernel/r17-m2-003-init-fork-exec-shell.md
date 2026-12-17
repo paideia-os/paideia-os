@@ -65,7 +65,7 @@ loop_start:
 
 **Byte Impact**: ~40 LOC added to _start.
 
-### Verification (tools/verify-user-init.sh)
+### Verification (tools/gates/verify-user-init.sh)
 
 R17.M2-002 checks (FD OK):
 - sys_open, sys_dup2 (3x), sys_close bytecode patterns
@@ -90,7 +90,7 @@ R17.M2-002 checks (FD OK):
 
 ## Ground Rules Checklist
 
-✓ Deliver "R17 INIT FORK OK" from verifier (tools/verify-user-init.sh)  
+✓ Deliver "R17 INIT FORK OK" from verifier (tools/gates/verify-user-init.sh)  
 ✓ Extend init.pdx ~40 LOC (rodata + fork/execve sequence)  
 ✓ Extend verify-user-init.sh with sys_fork + sys_execve + bin_sh_path checks  
 ✓ Include this design doc  
@@ -102,7 +102,7 @@ R17.M2-002 checks (FD OK):
 Run:
 ```bash
 cargo build --release -p paideia-os
-tools/verify-user-init.sh
+tools/gates/verify-user-init.sh
 tools/run-smoke.sh
 ```
 

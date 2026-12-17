@@ -15,7 +15,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/handlers/sys_close.pdx    (new module — ~80 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                   (witness block ~110 LOC + `_sys_close_witness_task` slab)
-  - tools/boot_stub.S                                 (2 rodata strings: ok_msg, fail_msg)
+  - src/kernel/boot/boot_stub.S                                 (2 rodata strings: ok_msg, fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt          (marker: `R16 SYS CLOSE OK`)
   - tests/r15/expected-boot-r15-ring3.txt             (marker)
   - tests/r15/expected-boot-r15-process.txt           (marker)
@@ -139,7 +139,7 @@ The four steps:
 | `vfs_close`             | `core/fs/vfs_close.pdx:54` (#576, LANDED)         | `(vnode_idx) -> u64`. Decrements refcount at `vnode + 4` (u16); on zero calls `vops_close` (ignoring return value). Rejects idx==0 and idx>=256 with sentinel `0xFFFFFFFFFFFFFFFF` — but sys_close never passes 0 (guarded by the entry==0 branch → -EBADF), and idx from a valid open is always < 256 (guarded by vnode_alloc's `VNODE_MAX=256` at #571). |
 | Packed fd_entry format  | `design/kernel/r16-m3-001-sys-open.md` §3.2       | `entry = vnode_idx (low 16) | offset (high 48)`. `entry & 0xFFFF` extracts vnode_idx. |
 | Root vnode published    | `_mount_table[0].root_idx == 1`                   | Confirmed at `core/fs/vnode_pool.pdx:42`: `VNODE_IDX_ROOT = 1`. Refcount lives at vnode +4 (per #576). |
-| Witness path `"/"`      | `tools/boot_stub.S:615`                           | Reused for the witness's opening `sys_open` (§5 sub-test A prep). |
+| Witness path `"/"`      | `src/kernel/boot/boot_stub.S:615`                           | Reused for the witness's opening `sys_open` (§5 sub-test A prep). |
 | `_sys_open_witness_task` | `kernel_main.pdx:3406` (#587, LANDED)             | Not directly reused — see §4.1 for the fresh-slab decision. |
 
 ### 2.2 What is NOT in place — no gaps
@@ -708,7 +708,7 @@ sys_close_witness_fail:
 sys_close_witness_done:
 ```
 
-### 5.5 String data — `tools/boot_stub.S`
+### 5.5 String data — `src/kernel/boot/boot_stub.S`
 
 Append immediately after the sys_open success/fail messages
 (~line 606):
@@ -963,7 +963,7 @@ state. Verified by sub-test E.
 |   - `_sys_close_witness_task` declaration                  |    ~5      |
 |   - prep + 5 sub-tests (A–E), fail/success labels          |   ~85      |
 |   - inline comments                                        |   ~20      |
-| `tools/boot_stub.S` (2 strings)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 strings)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)        | ~3         |
 | `design/kernel/r16-m3-002-sys-close.md` (this doc)         | (this)     |
 | **Total executable / testing / test-data**                 | **~200**   |

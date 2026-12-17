@@ -231,7 +231,7 @@ driver / #963 partial-close sibling).
 - **#969 T14 keyboard smoke harness** —
   `tests/kernel/drivers/xhci/keyboard_witness.pdx` (structural
   witness — SKIP under `-kernel`, TRANSLATE + REPORT check on live
-  HW) + `tools/xhci-keyboard-smoke.md` (operator recipe: UEFI boot
+  HW) + `tools/hw/xhci-keyboard-smoke.md` (operator recipe: UEFI boot
   -> shell prompt -> type `echo hello\n` -> verify `HID KEY *`
   fingerprints on serial). `gated:hardware`.
 - **#970 R26 closure retro + STATUS.md + quirks + tag** — this

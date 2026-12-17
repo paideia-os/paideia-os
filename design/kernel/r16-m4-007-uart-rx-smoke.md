@@ -16,7 +16,7 @@ touching:
   - src/kernel/boot/kernel_main.pdx                     (new witness block ~40 LOC after `urxn_witness_done`;
                                                           one new `pub let mut _uart_rx_smoke_buf : [u8; 8] = uninit @align(8)`
                                                           slab in the module-scope .bss cluster near line 4647.)
-  - tools/boot_stub.S                                   (2 rodata additions: prefix, fail msg — no OK msg needed, the
+  - src/kernel/boot/boot_stub.S                                   (2 rodata additions: prefix, fail msg — no OK msg needed, the
                                                           success emission IS the AC fingerprint itself.)
   - tests/r14b/expected-boot-r14b-loader.txt            (marker: `UART RX: abc`)
   - tests/r15/expected-boot-r15-ring3.txt               (marker)
@@ -259,7 +259,7 @@ contains-in-order match against the three expected-boot files.
 | `cmp rax, 0` / `cmp rax, 0xFF` / `cmp rax, 0xFFFF` | Ubiquitous                              | Guards enqueue-not-full and dequeue-not-empty and post-drain-empty checks.                            |
 | `jne` / `ja` / `je` / `jmp`        | Ubiquitous                                            | Control flow for pass/fail branches.                                                                 |
 | Callee-save `push r12; pop r12`    | Ubiquitous witness discipline                         | Preserves the buffer base register across dequeue calls.                                             |
-| Rodata `.ascii "..."` in boot_stub.S | `tools/boot_stub.S:694-752` (six R16.M4 messages)   | Direct precedent for adding two more rodata strings alongside the existing R16.M4 messages.          |
+| Rodata `.ascii "..."` in boot_stub.S | `src/kernel/boot/boot_stub.S:694-752` (six R16.M4 messages)   | Direct precedent for adding two more rodata strings alongside the existing R16.M4 messages.          |
 | Contains-in-order fingerprint discipline | `tests/r14b/expected-boot-r14b-loader.txt:35-40` (six R16.M4 markers) | Additive-only marker insertion; every prior R16.M4 marker was added the same way.                    |
 
 ### 2.2 What is NOT in place
@@ -269,7 +269,7 @@ contains-in-order match against the three expected-boot files.
   declaration, placed adjacent to the existing witness-task slab
   cluster near line 4647.
 - **`uart_rx_smoke_prefix_msg` and `uart_rx_smoke_fail_msg` rodata
-  strings in `tools/boot_stub.S`.** Two additions immediately after
+  strings in `src/kernel/boot/boot_stub.S`.** Two additions immediately after
   the existing R16-M4-006 messages at line 752.
 - **`UART RX: abc` marker in the three R14B/R15 expected-output
   files.** Added strictly after the `R16 UART RX NOTIFY OK` line
@@ -299,7 +299,7 @@ contains-in-order match against the three expected-boot files.
 | `mov rax, 0x0A` / `mov rax, 0`         | Ubiquitous.                                                     |
 | `xor rax, rax`                         | Ubiquitous.                                                     |
 | `pub let mut _sym : [u8; 8] = uninit @align(8)` | `boot/kernel_main.pdx:4647` (`_fd_witness_task`) — same `uninit @align(8)` shape at a different type. Type `[u8; 8]` specifically is not-yet-witnessed inside `kernel_main.pdx` at module scope, but `[u8; N]` is proven in `core/fs/path.pdx:35` (`_path_component_buf : [u8; 64] = uninit @align(8)`) — the encoder treats module scope and function-scope declarations identically per the existing paideia-as contract. |
-| `.ascii "UART RX: \0"` in `.S` file    | `tools/boot_stub.S:697` (`"R16 UART RX INIT OK\n\0"`).          |
+| `.ascii "UART RX: \0"` in `.S` file    | `src/kernel/boot/boot_stub.S:697` (`"R16 UART RX INIT OK\n\0"`).          |
 
 **Cross-repo escalation not needed.** Every instruction form and
 every declaration form is at least once landed.
@@ -377,7 +377,7 @@ and its siblings (all `pub let mut`). Witness slabs are declared
 because the module-scope declaration form + the RIP-relative access
 in the witness body require the symbol to be linker-visible.
 
-### 3.3 Rodata additions in `tools/boot_stub.S`
+### 3.3 Rodata additions in `src/kernel/boot/boot_stub.S`
 
 Append immediately after the R16-M4-006 messages at line 752:
 
@@ -904,7 +904,7 @@ Total footprint outside this design doc:
 | File                                             | Edit                                                                                          | ~LOC |
 |--------------------------------------------------|-----------------------------------------------------------------------------------------------|-----:|
 | `src/kernel/boot/kernel_main.pdx`                | Insert §3.4 witness block after `urxn_witness_done:`; add one `pub let mut _uart_rx_smoke_buf : [u8; 8] = uninit @align(8)` in the .bss cluster near line 4647. | ~46  |
-| `tools/boot_stub.S`                              | Add two rodata strings (§3.3) after line 752.                                                | ~10  |
+| `src/kernel/boot/boot_stub.S`                              | Add two rodata strings (§3.3) after line 752.                                                | ~10  |
 | `tests/r14b/expected-boot-r14b-loader.txt`       | Insert `UART RX: abc` after `R16 UART RX NOTIFY OK` and before `LOADER OK`.                   | +1   |
 | `tests/r15/expected-boot-r15-ring3.txt`          | Insert `UART RX: abc` after `R16 UART RX NOTIFY OK`.                                          | +1   |
 | `tests/r15/expected-boot-r15-process.txt`        | Insert `UART RX: abc` after `R16 UART RX NOTIFY OK`.                                          | +1   |
@@ -920,7 +920,7 @@ paideia-as encoder gaps. Zero cross-repo escalation.
 1. Add `_uart_rx_smoke_buf` slab in `kernel_main.pdx` near line 4647.
 2. Add witness body (§3.4) immediately after `urxn_witness_done:`
    at `kernel_main.pdx:4122`.
-3. Add two rodata strings (§3.3) to `tools/boot_stub.S` after
+3. Add two rodata strings (§3.3) to `src/kernel/boot/boot_stub.S` after
    line 752.
 4. Add `UART RX: abc` marker to three expected-output files (§5.3).
 5. Build: `tools/build.sh` — expect clean build; no encoder gaps.

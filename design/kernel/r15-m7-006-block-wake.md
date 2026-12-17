@@ -17,7 +17,7 @@ touching:
   - src/kernel/boot/kernel_main.pdx                (block_wake_witness block, 109 LOC)
   - tests/r15/expected-boot-r15-process.txt        (marker line)
   - tests/r15/expected-boot-r15-ring3.txt          (marker line)
-  - tools/boot_stub.S                              (2 banner strings)
+  - src/kernel/boot/boot_stub.S                              (2 banner strings)
 related:
   - design/kernel/r15-m7-006-block-wake-guards.md  (precondition guard specs; #663 tactical fixes)
   - design/kernel/scheduler.md                      (long-term architecture)
@@ -195,7 +195,7 @@ Two compile-time markers:
 1. `sched_block_precond_fail_msg`: uart_puts banner string "SCHED PRECOND FAIL: block on non-RUNNABLE\n" (printed only if guard fails, blocking the soft-panic path).
 2. `block_wake_witness_ok_msg` and `block_wake_witness_fail_msg`: boot-time witness banners.
 
-tools/verify-sched-guards.sh (structural verifier, deferred to #663 or #667 follow-on) inspects compiled kernel for byte patterns matching the guard sequences (sched_wake @entry, sched_block @entry) and confirms both fail-path symbols are linked.
+tools/gates/verify-sched-guards.sh (structural verifier, deferred to #663 or #667 follow-on) inspects compiled kernel for byte patterns matching the guard sequences (sched_wake @entry, sched_block @entry) and confirms both fail-path symbols are linked.
 
 ### 8.4 Witness driver — byte-for-byte spec
 
@@ -350,7 +350,7 @@ Commit 9fc81b0 (sched_block/sched_wake landing):
  src/kernel/core/sched/wake_block.pdx    | 74 +++++++++++++++++++-------
  tests/r15/expected-boot-r15-process.txt |  1 +
  tests/r15/expected-boot-r15-ring3.txt   |  1 +
- tools/boot_stub.S                       | 10 ++++
+ src/kernel/boot/boot_stub.S                       | 10 ++++
  6 files changed, 171 insertions(+), 19 deletions(-)
 ```
 

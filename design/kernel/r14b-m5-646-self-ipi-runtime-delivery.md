@@ -20,7 +20,7 @@ touching:
   - src/kernel/core/apic/tpr.pdx                (new)
   - src/kernel/core/apic/self_ipi.pdx           (new)
   - src/kernel/boot/kernel_main.pdx             (call apic_tpr_init + runtime witness)
-  - tools/boot_stub.S                           (self_ipi_ok_msg / self_ipi_fail_msg)
+  - src/kernel/boot/boot_stub.S                           (self_ipi_ok_msg / self_ipi_fail_msg)
   - tests/r14b/expected-boot-r14b-ipi.txt       (+1 fingerprint line)
 ---
 
@@ -203,7 +203,7 @@ self_ipi_ok:
 self_ipi_done:
 ```
 
-### 3.4 `tools/boot_stub.S` — two `.ascii` globals
+### 3.4 `src/kernel/boot/boot_stub.S` — two `.ascii` globals
 
 ```
 .global self_ipi_ok_msg

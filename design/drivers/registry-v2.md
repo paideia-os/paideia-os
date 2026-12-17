@@ -158,7 +158,7 @@ and nothing of itself. It is emitted as ML-DSA-65 (`sig_alg = 1`,
 and follows the same staging: R28 through R31 write an **all-zero
 signature body** and readers verify only that the block is present,
 well-formed, and zero. This is the identical scaffold posture as
-`tools/sign-efi.sh` — the layout, the length, and the algorithm tag are
+`tools/image/sign-efi.sh` — the layout, the length, and the algorithm tag are
 frozen *now* so that turning on real signing later changes one function
 and zero offsets, and so that a file produced today is byte-layout
 compatible with a verifying reader shipped later.

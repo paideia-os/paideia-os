@@ -194,7 +194,7 @@ All bodies preserve callee-save registers (RBX, RBP, R12–R15) across nested ca
 
 ### 4.2 Runtime Verification
 
-`tools/verify-syscall-dispatch.sh` post-build audit:
+`tools/gates/verify-syscall-dispatch.sh` post-build audit:
 
 1. **Symbol checks**: All 11 routing IDs have `cmp rdi, ID` and correct label routing
 2. **Body calls**: Each ID ≠ 39 has a `call sys_*_body` (or fast-path for ID 1, inline for 39)
@@ -283,7 +283,7 @@ Implement #668: SC+ freeze alignment — wire kernel dispatch to real bodies (re
 - ID 1 (write) preserves fd∈{1,2}→UART fast-path until R17.M2 Tier-2
 - ID 59 (execve) routes to ENOSYS; deferral to #671 (path→image shim)
 - ID 4, 12 unchanged (cap_invoke, debug_puts)
-- Add tools/verify-syscall-dispatch.sh post-build audit
+- Add tools/gates/verify-syscall-dispatch.sh post-build audit
 - Remove old sys_write/sys_exit stubs from dispatch.pdx
 - Update build.sh to run verification after kernel link
 ```

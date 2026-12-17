@@ -90,7 +90,7 @@ submodule must not be read as pre-committing to that race's outcome.
 
 - Does not run `git submodule add`.
 - Does not modify `.gitmodules`.
-- Does not modify `tools/build.sh` or `tools/build-user.sh`.
+- Does not modify `tools/build.sh` or `tools/build/build-user.sh`.
 - Does not decide whether `svc-compositor` or `postui-desktop` becomes
   the boot-spawned compositor client — that is `compositor-lineage.md`'s
   open question, not this document's.

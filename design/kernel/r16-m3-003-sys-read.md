@@ -19,7 +19,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/handlers/sys_read.pdx        (new module — ~110 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                      (witness block ~140 LOC + `_sys_read_witness_task` slab)
-  - tools/boot_stub.S                                    (3 rodata additions: ok_msg, fail_msg, witness_path_tmp_x)
+  - src/kernel/boot/boot_stub.S                                    (3 rodata additions: ok_msg, fail_msg, witness_path_tmp_x)
   - tests/r14b/expected-boot-r14b-loader.txt             (marker: `R16 SYS READ OK`)
   - tests/r15/expected-boot-r15-ring3.txt                (marker)
   - tests/r15/expected-boot-r15-process.txt              (marker)
@@ -178,9 +178,9 @@ The five steps:
 | `tmpfs_lookup`    | `core/fs/tmpfs/lookup.pdx` (#581, LANDED)            | Used by the witness preamble to recover `x_idx` from `/tmp` (mirror of the #584 witness preamble).                                                                                                  |
 | Packed fd_entry   | `design/kernel/r16-m3-001-sys-open.md` §3.2          | Encoding frozen: `entry = vnode_idx (low 16) | offset (high 48)`. `and rax, 0xFFFF` extracts vnode_idx; `shr rax, 16` extracts offset.                                                              |
 | `/tmp/x` state    | Post-#584 witness at `kernel_main.pdx:2578-2636`     | size=100, `page_ptrs[0]` populated with 100 × 'A'. tmpfs_read witness only reads; state is byte-identical entering the sys_read witness. Preamble tmpfs_write is a defensive re-seed (§4.3).         |
-| `tmpfs_write_src_buf` | `tools/boot_stub.S:546`                          | 100-byte source buffer, byte-wise 0x41 ('A'). Reused by preamble to seed data; no new symbol.                                                                                                        |
-| `tmpfs_read_dst_buf`  | `tools/boot_stub.S:564`                          | 128-byte zero-initialized destination buffer. Reused as the sys_read destination; no new symbol.                                                                                                    |
-| `witness_name_tmp` / `witness_name_any` | `tools/boot_stub.S:515, 523`   | `"tmp\0"`, `"x\0"`. Reused by the preamble's `tmpfs_lookup` calls.                                                                                                                                  |
+| `tmpfs_write_src_buf` | `src/kernel/boot/boot_stub.S:546`                          | 100-byte source buffer, byte-wise 0x41 ('A'). Reused by preamble to seed data; no new symbol.                                                                                                        |
+| `tmpfs_read_dst_buf`  | `src/kernel/boot/boot_stub.S:564`                          | 128-byte zero-initialized destination buffer. Reused as the sys_read destination; no new symbol.                                                                                                    |
+| `witness_name_tmp` / `witness_name_any` | `src/kernel/boot/boot_stub.S:515, 523`   | `"tmp\0"`, `"x\0"`. Reused by the preamble's `tmpfs_lookup` calls.                                                                                                                                  |
 
 ### 2.2 What is NOT in place — one string gap
 
@@ -974,7 +974,7 @@ sys_read_witness_fail:
 sys_read_witness_done:
 ```
 
-### 5.5 String data — `tools/boot_stub.S`
+### 5.5 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the sys_close success/fail messages (~line 617):
 
@@ -1269,7 +1269,7 @@ check catches the escape.
 |   - `_sys_read_witness_task` declaration                    |    ~5      |
 |   - preamble + 5 sub-tests, fail/success labels             |  ~110      |
 |   - inline comments                                         |   ~25      |
-| `tools/boot_stub.S` (2 messages + 1 path string)            | ~12        |
+| `src/kernel/boot/boot_stub.S` (2 messages + 1 path string)            | ~12        |
 | 3 expected-output fingerprint files (1 marker each)         | ~3         |
 | `design/kernel/r16-m3-003-sys-read.md` (this doc)           | (this)     |
 | **Total executable / testing / test-data**                  | **~265**   |

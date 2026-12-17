@@ -12,7 +12,7 @@ blocks:
 touching:
   - src/kernel/core/uart/rx_ring.pdx                    (new module — ~90 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                     (witness block — ~120 LOC after last-landed R16.M4 witness)
-  - tools/boot_stub.S                                   (2 rodata additions: ok_msg, fail_msg)
+  - src/kernel/boot/boot_stub.S                                   (2 rodata additions: ok_msg, fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt            (marker: `R16 UART RX RING OK`)
   - tests/r15/expected-boot-r15-ring3.txt               (marker)
   - tests/r15/expected-boot-r15-process.txt             (marker)
@@ -905,7 +905,7 @@ to all three R14B/R15 expected-output files, inserted immediately
 after the `R16 UART RX INIT OK` line and before the first R15
 scheduler marker.
 
-### 5.8 String data — `tools/boot_stub.S`
+### 5.8 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the last-landed R16.M4-001 witness strings (at
 approximately line 702):
@@ -1148,7 +1148,7 @@ each call would flood the console and destroy the console UX).
 |   - 4 sub-tests + labels                                    |   ~72      |
 |   - fail/success emit + comment banner                      |   ~10      |
 |   - blank lines / structural spacing                        |    ~3      |
-| `tools/boot_stub.S` (2 messages)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 messages)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)         | ~3         |
 | `design/kernel/r16-m4-002-uart-rx-ring.md` (this doc)       | (this)     |
 | **Total executable / testing / test-data**                  | **~186**   |

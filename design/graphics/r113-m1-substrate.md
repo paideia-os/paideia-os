@@ -27,7 +27,7 @@ architectural collisions:
    `src/user/input_server/touch_contact.pdx:284-303`).
 
 4. **Fingerprint allowlist gap.** `SURFACE COMMIT OK` missing from
-   `tools/verify-fingerprint-coverage.sh`.
+   `tools/gates/verify-fingerprint-coverage.sh`.
 
 This document freezes the shape (identity, row layout, rights,
 accessors, failure band, pool substrate, bridge policy) so that a
@@ -498,7 +498,7 @@ commit / format-bind:
 ```
 
 M1-001 softarch retry MUST also update
-`tools/verify-fingerprint-coverage.sh` — either the emitter lands
+`tools/gates/verify-fingerprint-coverage.sh` — either the emitter lands
 in the same PR (preferred, coverage passes), or the allowlist gains
 5 entries with reason `"R113.M1-00{1,2,4,5} kernel-side surface
 substrate; dispatcher emitter lands in follow-on"`. The

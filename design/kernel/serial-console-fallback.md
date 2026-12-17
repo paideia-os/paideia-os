@@ -5,7 +5,7 @@ real-HW smoke).
 **Status:** Documentation-only — the kernel already writes klog to
 COM1 unconditionally (via `klog_ring_drain_to_uart`, landed pre-R28);
 this doc formalizes the operator-side capture recipes so the
-`tools/run-smoke-hw.sh` harness (#1002) and the T14 G4 first-boot
+`tools/smoke/run-smoke-hw.sh` harness (#1002) and the T14 G4 first-boot
 guide (#1004) have one canonical reference.
 
 ---
@@ -141,7 +141,7 @@ config via `sudo minicom -s`. Not recommended for one-off captures.
 
 ### 3.5 Raw `cat` / `stty` (scripting path)
 
-This is what `tools/run-smoke-hw.sh` uses. Not ergonomic for interactive
+This is what `tools/smoke/run-smoke-hw.sh` uses. Not ergonomic for interactive
 use, but the right primitive for automated fingerprint checking:
 
 ```
@@ -270,7 +270,7 @@ The expected values are `speed 115200`, `-parenb -cstopb cs8 -crtscts
   bidirectional smoke path.
 - `tools/run-smoke.sh` — QEMU/TCG fingerprint verifier (`-serial
   file:LOG`).
-- `tools/run-smoke-hw.sh` — real-HW fingerprint verifier (this doc's
+- `tools/smoke/run-smoke-hw.sh` — real-HW fingerprint verifier (this doc's
   operator counterpart; #1002).
 - `design/hardware/t14-g4-first-boot.md` — cold-power-to-shell recipe
   (#1004).

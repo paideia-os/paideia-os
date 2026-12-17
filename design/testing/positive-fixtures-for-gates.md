@@ -4,7 +4,7 @@ Issue: #1601. Companion to `design/testing/fingerprint-coverage.md`.
 
 ## 1. The specific defect
 
-`tools/verify-user-image-extent.sh` rule 3 lints `src/user/*.ld` for a
+`tools/gates/verify-user-image-extent.sh` rule 3 lints `src/user/*.ld` for a
 location-counter jump between two output sections that share one program
 header. It had two working vacuity guards — `no-output-sections-parsed` and
 `no-section-carries-a-phdr` — and neither of them caught the failure that
@@ -36,7 +36,7 @@ A checked-in known-bad fixture that the rule **must** flag on every run.
 
 - Fixture: `tests/linker/fixtures/rule3/intra-segment-hole.ld`. Follows the
   existing `tests/<area>/fixtures/<tag>/` convention. It is not a build
-  input: `tools/build-user.sh` names every link script explicitly and there
+  input: `tools/build/build-user.sh` names every link script explicitly and there
   is no `*.ld` glob in the build path.
 - The fixture is *discriminating*, not merely dirty. It carries two location
   jumps: one crossing `text` → `data` (legal, must NOT be flagged) and one

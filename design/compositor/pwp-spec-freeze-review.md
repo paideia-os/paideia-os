@@ -122,7 +122,7 @@ Two of the four G7-M1 sibling drafts this freeze depends on — `pwp-spec-wire.m
 | #2270 | G7-M6-002 | `recovery_plane_takeover` (`RIGHT_TAKEOVER = 0x004`) | — | `src/user/compositor/recovery_plane_takeover.pdx` | `044a257` |
 | #2271 | G7-M7-001 | No-extension policy (P11 single-protocol discipline) | — | `design/compositor/no-extension-policy.md` | `64c6012` |
 | #2272 | G7-M7-002 | Minor-version bump cadence | — | `design/compositor/pwp-version-cadence.md` | `044a257` |
-| #2273 | G7-M8-001 | T14 hw-smoke first-window spec (5 tests) | — | `tools/hw-smoke-g7.md` | `044a257` |
+| #2273 | G7-M8-001 | T14 hw-smoke first-window spec (5 tests) | — | `tools/hw/hw-smoke-g7.md` | `044a257` |
 
 Both commits are on `main`: `64c6012` ("Wave 0 Batch 6: G7-M2..M7 PWP compositor kernel wave", 2026-09-03) and `044a257` ("Wave 0 Batch 7: G7 close-out — M3-003, M4-002/003, M5-002/003, M6-002, M7-002, M8-001", 2026-09-03). Batch 7's commit message also records three build-surfaced fixes riding alongside the grandfathered primitives (a fingerprint-allowlist update, an encoder-shape fix in `color/hdr_metadata_kind.pdx`, and an `and`-immediate rewrite in `compositor/selection_owner.pdx`); those are implementation fixes, not wire-visible changes, and are cited here only for completeness — they are not §2 categories and would not have triggered a review even under this gate.
 

@@ -1,7 +1,7 @@
 # Compositor golden fingerprint corpus — Wave VVV (COMP-IMPL-15)
 
 Status: DOCUMENTATION ONLY. Source of truth: the five `expected-*.txt`
-goldens under `tools/boot/compositor-smokes/` and
+goldens under `tools/smoke/boot/compositor-smokes/` and
 `design/testing/compositor-qemu-smoke-plan.md` (Wave SSS,
 2026-09-13). None of these fixtures are wired into
 `tools/run-smoke.sh`'s `MODE` dispatcher yet — every `.sh` stub exits
@@ -44,7 +44,7 @@ diverge as the stack matures.
 ## Provenance / revisions from the original brief
 
 Two markers were revised from the wave's original brief text to
-satisfy `tools/verify-fingerprint-coverage.sh`'s "every asserted
+satisfy `tools/gates/verify-fingerprint-coverage.sh`'s "every asserted
 marker contains `OK` as a whole word" gate and `run-smoke.sh`'s
 literal-substring matcher (no wildcards, no inequality operators):
 
@@ -65,7 +65,7 @@ kernel-substrate fingerprints verified elsewhere in this Wave VVV pass
 safety of `FRAME CAPTURE EMIT OK` — `r113-m6-frame-capture-ring-
 verify.md`; `COMPOSITOR GPU OK` completion fence — `r113-m4-018-
 verify.md`), which are live, reachable-in-principle kernel emitters
-already on `tools/verify-fingerprint-coverage.sh`'s allowlist. Those
+already on `tools/gates/verify-fingerprint-coverage.sh`'s allowlist. Those
 are asserted today via the kernel boot-witness chain; the corpus in
 this doc is asserted only once the Wave SSS prerequisite gaps close
 and the fixtures are un-skipped.
@@ -76,5 +76,5 @@ When a Wave SSS gap (G1–G8) closes and a fixture's script is un-
 skipped (removed from the `exit 77` stub state and wired into
 `tools/run-smoke.sh`), update this doc's corpus entry only if the
 emitted string changes from what's listed here — the goldens in
-`tools/boot/compositor-smokes/expected-*.txt` remain the executable
+`tools/smoke/boot/compositor-smokes/expected-*.txt` remain the executable
 source of truth; this file is the human-readable index over them.

@@ -263,7 +263,7 @@ exercised end-to-end at #601 once TTY reads are wired.
   symbols.** Introduced by this module.
 - **`_uart_rx_notify_waiter` .bss slot.** Introduced by this module.
 - **`uart_rx_notify_ok_msg` / `uart_rx_notify_fail_msg`
-  rodata.** Added to `tools/boot_stub.S`.
+  rodata.** Added to `src/kernel/boot/boot_stub.S`.
 - **Wake tail in `uart_rx_isr`.** Added by this issue as a
   minimal one-line edit to `rx_isr.pdx`.
 - **`_uart_rx_dropped_count` overrun counter.** Deferred; see §6.4.
@@ -987,7 +987,7 @@ Emitted via `uart_puts` on `uart_rx_notify_ok_msg`. Fingerprint
 added to all three R14B/R15 expected-output files, inserted
 immediately after `R16 IOAPIC IRQ4 OK` (the R16.M4-005 marker).
 
-### 5.4 String data — `tools/boot_stub.S`
+### 5.4 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the last-landed R16.M4-005 witness strings (at
 approximately line 742, right after `ioapic_irq4_fail_msg`):
@@ -1253,7 +1253,7 @@ No stack corruption possible on either path.
 |   - 3 sub-tests + drain-between blocks + labels             |   ~75      |
 |   - preceding/trailing comment banner                       |    ~5      |
 |   - blank / structural spacing                              |    ~5      |
-| `tools/boot_stub.S` (2 messages)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 messages)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)         | ~3         |
 | `design/kernel/r16-m4-006-uart-rx-notify.md` (this doc)     | (this)     |
 | **Total executable / testing / test-data**                  | **~160**   |

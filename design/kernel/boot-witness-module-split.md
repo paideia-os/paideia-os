@@ -55,7 +55,7 @@ consults `is_lambda_no_frame`, so every hand-written assembly function in
 this kernel is emitted exactly as written, with no `push rbp; mov rbp, rsp`
 and no matching epilogue. (The former `@no_frame` annotation was a no-op
 on all 3173 of its uses in this tree; #1606 removed every one and
-tools/verify-no-frame-forbidden.sh refuses any reintroduction.)
+tools/gates/verify-no-frame-forbidden.sh refuses any reintroduction.)
 
 The consequence is that an `unsafe` function's body runs at whatever
 `rsp % 16` its caller's `call` produced. `boot_continue_after_ring3`'s is
@@ -143,7 +143,7 @@ they are the whole of the design:
 trades an unenforced *calling* convention for an unenforced *global* one,
 and the global is reachable from strictly more places. What repays the
 trade is that there are exactly two accesses, both in one function, and
-`tools/verify-init-handoff.sh` fails the build the moment a third
+`tools/gates/verify-init-handoff.sh` fails the build the moment a third
 appears. paideia-as cannot express this — a module-private `let` still
 emits a global symbol — so it is expressed as a gate, the same argument
 `[cap-stride]` and `[task-pool-bounds]` make for their invariants. The
@@ -224,7 +224,7 @@ module.
   `_cow_witness_verbose` (by `core/mm/pf_handler.pdx`) are the
   kernel_main/handler rendezvous. They belong to neither side alone.
 - `smp_bringup_*_msg` are read by `tests/kernel/mm/tlb_shootdown_race.pdx`;
-  `_loader_seed_witness_sidecar` by `tools/boot_stub.S`.
+  `_loader_seed_witness_sidecar` by `src/kernel/boot/boot_stub.S`.
 - `_registry_v2_witness_name0` and `_blob_witness_blob` each have two
   witness-module readers.
 - The R29 restart-witness and audit-witness storage is textually
@@ -295,7 +295,7 @@ level rather than as a link error or, worse, a silent retarget:
 `verify-task-pool-bounds` (18 slabs pinned), `verify-user-image-extent`,
 `verify-user-cap-sidecars`. All green at each batch.
 
-`tools/verify-task-pool-bounds.sh` names eight witness slabs by
+`tools/gates/verify-task-pool-bounds.sh` names eight witness slabs by
 `(file, symbol)` to pin their width at `TASK_STRUCT_QWORDS`; the paths
 follow the symbols to their new modules. The pin itself is unchanged.
 

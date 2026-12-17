@@ -151,7 +151,7 @@ branch covers it. The literal is here for two reasons (same two reasons
 ## 3. Alias discipline — `legacy-sh` and the shell.elf blob
 
 The legacy shell is `src/user/shell.pdx`, built as `build/user/shell.elf`
-by the existing SHELL link block in `tools/build-user.sh`. Nothing about
+by the existing SHELL link block in `tools/build/build-user.sh`. Nothing about
 that lifecycle changes at M7.
 
 Immediately after the legacy shell's full lifecycle completes (link +
@@ -207,7 +207,7 @@ The actual landings:
 | M7-cont    | `bin_seeds.pdx` swaps `/bin/sh = sh_dispatch.elf`                   | Landed                               |
 | M8..R228   | Real semantic-shell body replaces `_sd_semantic_stub` body          | Progressive wave work                |
 | **R229.M11** | **Table in §2 flipped: "unset / missing" routes to semantic**     | **Landed (paideia-os#2729) — this**  |
-| Post-R229  | `legacy-sh` alias retired from tools/build-user.sh after grace window | Deferred per `legacy-shell-retirement.md` §5 |
+| Post-R229  | `legacy-sh` alias retired from tools/build/build-user.sh after grace window | Deferred per `legacy-shell-retirement.md` §5 |
 
 At every intermediate milestone the invariant was: `PDX_SHELL_MODE=legacy`
 reached the legacy shell unchanged (M7 onward), and `PDX_SHELL_MODE=semantic`
@@ -401,7 +401,7 @@ remain valid under the explicit-opt-out and explicit-opt-in forms.
 - Design doc: `design/shell/sh-dispatch.md` (this document).
 - R229.M11 retirement doc: `design/shell/legacy-shell-retirement.md`.
 - Source: `src/user/sh_dispatch.pdx`, `src/user/sh_dispatch.ld`.
-- Build: `tools/build-user.sh` SH_DISPATCH + ALIAS blocks.
+- Build: `tools/build/build-user.sh` SH_DISPATCH + ALIAS blocks.
 - Smokes: `tests/boot_smokes/boot_sh_dispatch_legacy.pdx`,
   `tests/boot_smokes/boot_sh_dispatch_semantic_stub.pdx`,
   `tests/boot_smokes/boot_sh_dispatch_flip.pdx` (R229.M11).

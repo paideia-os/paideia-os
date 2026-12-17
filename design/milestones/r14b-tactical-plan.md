@@ -200,10 +200,10 @@ Three owners, no overlap:
    - Encoder gaps: verify `mov r64, imm64` movabs (already present per r14-preflight §A.2).
    - Prereq: 1.
 
-3. **`r14b-m3-003-boot-stub-page-tables-add-high-mapping`** — Extend `tools/boot_stub.S` to install a PML4[256] entry pointing at a PDPT that maps VA range 0xFFFF_8000_0000_0000 + [0..1GiB) via a 1 GiB huge page pointing at phys 0. This gives higher-half a valid path to the kernel's low-loaded LMA.
+3. **`r14b-m3-003-boot-stub-page-tables-add-high-mapping`** — Extend `src/kernel/boot/boot_stub.S` to install a PML4[256] entry pointing at a PDPT that maps VA range 0xFFFF_8000_0000_0000 + [0..1GiB) via a 1 GiB huge page pointing at phys 0. This gives higher-half a valid path to the kernel's low-loaded LMA.
    - AC: after boot, `qemu-monitor info mem` (or QEMU `-d mmu` trace) shows a valid mapping for VA 0xFFFF800000100000.
    - AC: 5-mode smoke still passes (boot stub still runs from low VA; no consumer of high mapping yet).
-   - Touching: `tools/boot_stub.S`.
+   - Touching: `src/kernel/boot/boot_stub.S`.
    - Encoder gaps: none (this is GAS-syntax assembly, not paideia-as).
    - Prereq: 1.
 
@@ -214,11 +214,11 @@ Three owners, no overlap:
    - Encoder gaps: none.
    - Prereq: 1, 2.
 
-5. **`r14b-m3-005-boot-stub-far-jmp-transition`** — Replace the current low-VA jump into kernel_main in `tools/boot_stub.S` with an indirect far-jmp `ljmp *high_target_ptr`, where `high_target_ptr` is a 10-byte (segment:64-bit-offset) memory operand holding `{0x08 : &_kernel_high_entry}`.
+5. **`r14b-m3-005-boot-stub-far-jmp-transition`** — Replace the current low-VA jump into kernel_main in `src/kernel/boot/boot_stub.S` with an indirect far-jmp `ljmp *high_target_ptr`, where `high_target_ptr` is a 10-byte (segment:64-bit-offset) memory operand holding `{0x08 : &_kernel_high_entry}`.
    - AC: Boot fingerprint identical byte-for-byte to pre-change.
    - AC: `qemu -d int -no-reboot -no-shutdown` shows no triple-fault; kernel main banner still prints.
    - AC: `qemu -monitor -` `info registers` at first breakpoint shows `%rip` ≥ 0xffff800001000000.
-   - Touching: `tools/boot_stub.S`.
+   - Touching: `src/kernel/boot/boot_stub.S`.
    - Encoder gaps: `ljmp *m64` — confirmed present per r14-preflight §A.
    - Prereq: 3, 4.
 
@@ -515,11 +515,11 @@ user_stack_alloc       : (aspace: u64, size_pages: u64) -> u64 !{mem} @{}
    - Encoder gaps: none.
    - Prereq: none.
 
-3. **`r15-m1-003-user-linker-script-and-build-user-sh`** — Add `src/user/link.ld` and `tools/build-user.sh`. Linker script places user `.text` at 0x400000, `.data` at 0x600000, `.bss` at 0x700000. Build script compiles `src/user/*.pdx`, links, `objcopy -O elf64-x86-64 shell.bin`.
-   - AC: `tools/build-user.sh` produces `build/user/shell.elf` and `build/user/shell.bin`.
+3. **`r15-m1-003-user-linker-script-and-build-user-sh`** — Add `src/user/link.ld` and `tools/build/build-user.sh`. Linker script places user `.text` at 0x400000, `.data` at 0x600000, `.bss` at 0x700000. Build script compiles `src/user/*.pdx`, links, `objcopy -O elf64-x86-64 shell.bin`.
+   - AC: `tools/build/build-user.sh` produces `build/user/shell.elf` and `build/user/shell.bin`.
    - AC: `readelf -l build/user/shell.elf` shows one PT_LOAD segment.
    - AC: 5-mode smoke unaffected (shell.bin not yet embedded in kernel).
-   - Touching: `src/user/link.ld`, `tools/build-user.sh`, `tools/build.sh` (invoke user build).
+   - Touching: `src/user/link.ld`, `tools/build/build-user.sh`, `tools/build.sh` (invoke user build).
    - Encoder gaps: none.
    - Prereq: none.
 
@@ -1738,7 +1738,7 @@ strcmp  : (a, b) -> i32
 
 1. **`r17-m2-001-init-source-and-linker`** — `src/user/init.pdx` + `src/user/init.ld` producing `build/user/init.bin`.
    - AC: build succeeds.
-   - Touching: `src/user/init.pdx`, `src/user/init.ld`, `tools/build-user.sh` extended.
+   - Touching: `src/user/init.pdx`, `src/user/init.ld`, `tools/build/build-user.sh` extended.
    - Prereq: Subsystem 16.
 
 2. **`r17-m2-002-init-open-tty-fds`** — In init _start, open("/dev/tty0"), dup2 to 0, 1, 2.

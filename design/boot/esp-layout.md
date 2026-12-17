@@ -4,7 +4,7 @@
 **Status:** Draft v0.1 (R111.M6-022, paideia-os #2374 — 2026-09-07).
 **Scope:** Canonical on-ESP directory + file layout that the UEFI stub
 (`src/boot/uefi_stub.pdx`), the R111.M7-025 image builder
-(`tools/mkimage.sh`), and the kernel-side blob loader (R111.M6-022+ —
+(`tools/image/mkimage.sh`), and the kernel-side blob loader (R111.M6-022+ —
 `src/kernel/core/driver/blob_load.pdx`) all agree on.  Freezes the
 boot-time surface: paths, per-file semantics, provenance discipline,
 and the two `boot_env_t` slots the UEFI stub uses to carry the
@@ -39,7 +39,7 @@ hand the manifest across ExitBootServices.
 The layout is **read-only** from the OS's perspective — the ESP is a
 FAT32 volume the firmware also reads (to find `\EFI\BOOT\BOOTX64.EFI`)
 and neither the UEFI stub nor the kernel ever writes to it.  All
-mutations happen at image-build time in `tools/mkimage.sh`
+mutations happen at image-build time in `tools/image/mkimage.sh`
 (R111.M7-025), which is the only tool authorized to populate
 `/paideia/firmware/**`.
 
@@ -172,7 +172,7 @@ Offset (from manifest_pa)         Size    Field
                                             The signature covers the header + entry
                                             table; per-entry SHA256 fields cover the
                                             blob bodies.  Producer:
-                                            tools/mkimage.sh (R111.M7-025).
+                                            tools/image/mkimage.sh (R111.M7-025).
                                             Consumer: fw_manifest_verify_signature
                                             (src/kernel/core/fw/manifest_sig.pdx).
 ```
@@ -399,7 +399,7 @@ mirroring `rootfs_mount_witness.pdx` byte-for-byte in shape:
   emits `FW MANIFEST OK pa=0x<16hex> size=<dec>` via
   `klog_s1_x1_d1(3, SUBSYS_BOOT, tag_fw_manifest_ok, k_pa, pa,
    k_size, size)`.  UEFI-only reachability; allowlisted in
-  `tools/verify-fingerprint-coverage.sh` under the same "no OVMF
+  `tools/gates/verify-fingerprint-coverage.sh` under the same "no OVMF
   smoke mode boots past ExitBootServices yet" posture as
   `UEFI BRIDGE OK` / `UEFI PML4 OK` / `UEFI EBS OK` /
   `ROOTFS MOUNT OK type=pdxfs`.
@@ -473,7 +473,7 @@ implement its consumers:
 |               | SHA compare + boot-policy gate       |                        |
 | R111.M6-024   | GuC/HuC blob staging (KIND_BLOB      | LANDED 2026-09-07      |
 |               | mint; no consumer wiring)            | (paideia-os #2376)     |
-| R111.M7-025   | `tools/mkimage.sh` — the image       | LANDED 2026-09-07      |
+| R111.M7-025   | `tools/image/mkimage.sh` — the image       | LANDED 2026-09-07      |
 |               | builder that populates the ESP per   | (paideia-os #2377)     |
 |               | this document                        |                        |
 | R32 / R82     | ML-DSA-65 signature envelope for     | Deferred               |

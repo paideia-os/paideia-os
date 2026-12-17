@@ -9,7 +9,7 @@ reviewed_by:
 # R14B-m3-002 — imm64 overflow audit post-VMA/LMA split
 
 **Issue:** #490
-**File:** tools/build.sh (modified), tools/boot_stub.S (verified), src/kernel/link.ld (verified)
+**File:** tools/build.sh (modified), src/kernel/boot/boot_stub.S (verified), src/kernel/link.ld (verified)
 **Scope:** Post-hoc verification that #489's VMA/LMA split doesn't leave live imm32 overflow risk
 
 ## Landing scope
@@ -43,7 +43,7 @@ readelf -r build/boot_stub.o
 
 **Command d:** Scan .pdx sources for patterns that emit R_X86_64_64.
 ```bash
-grep -rn "movabsq\|\.quad" src/kernel tools/boot_stub.S
+grep -rn "movabsq\|\.quad" src/kernel src/kernel/boot/boot_stub.S
 ```
 
 ## Relocation census
@@ -139,11 +139,11 @@ All inter-high-VA references use R_X86_64_PLT32, the compiler's default for rela
 **Command d scan results:**
 
 Files containing `movabsq` patterns:
-- `tools/boot_stub.S:85`: `movabsq $_start, %rax` → emits R_X86_64_64 ✓
+- `src/kernel/boot/boot_stub.S:85`: `movabsq $_start, %rax` → emits R_X86_64_64 ✓
 
 Files containing `.quad` patterns:
-- `tools/boot_stub.S:9`: `.quad _pvh_entry` → emits R_X86_64_64 ✓
-- `tools/boot_stub.S:110`: `.quad pml4` → emits R_X86_64_64 ✓
+- `src/kernel/boot/boot_stub.S:9`: `.quad _pvh_entry` → emits R_X86_64_64 ✓
+- `src/kernel/boot/boot_stub.S:110`: `.quad pml4` → emits R_X86_64_64 ✓
 - Various .quad literals for GDT/TSS (static constants, no relocation)
 
 No other .pdx or .S files emit `movabsq` or `.quad` references to kernel symbols. Patterns confirmed to emit R_X86_64_64, not imm32. ✓

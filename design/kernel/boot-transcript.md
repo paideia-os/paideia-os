@@ -14,7 +14,7 @@ related:
   - src/kernel/core/klog/keys.pdx                (kv key strings)
   - src/kernel/boot/uart.pdx                     (raw uart_puts — the concatenation source)
   - tools/run-smoke.sh                           (ordered-substring golden matcher)
-  - tools/verify-fingerprint-coverage.sh         (coverage gate)
+  - tools/gates/verify-fingerprint-coverage.sh         (coverage gate)
 ---
 
 # Human-readable boot transcript

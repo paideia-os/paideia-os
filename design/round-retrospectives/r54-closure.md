@@ -52,7 +52,7 @@ Single milestone, five issues, no deferrals:
     R53.M4 `boot_r53_round_trip` shape.
   - **#1781 (M1-004):** `.githooks/pre-push` extension —
     `PAIDEIA_R54_DISK=1` opt-in gate mirroring `PAIDEIA_R53_DISK=1`.
-    Same skip-on-missing-mkfs preflight (`tools/mkfs-pdxb.sh` rc=3 → skip
+    Same skip-on-missing-mkfs preflight (`tools/image/mkfs-pdxb.sh` rc=3 → skip
     with guidance line). Distinct from R53 gate: R53 exercises the pdxfs
     write path, R54 exercises the raw block submit path.
   - **#1782 (M1-005):** Round closure — this doc + STATUS.md block +

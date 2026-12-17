@@ -20,7 +20,7 @@ blocks:
 touching:
   - src/kernel/core/fs/tmpfs/lookup.pdx           (new module — `tmpfs_lookup`; ~85 LOC)
   - src/kernel/boot/kernel_main.pdx               (witness block ~90 LOC)
-  - tools/boot_stub.S                             (3 witness name strings + 2 message strings; ~20 LOC)
+  - src/kernel/boot/boot_stub.S                             (3 witness name strings + 2 message strings; ~20 LOC)
   - tests/r14b/expected-boot-r14b-loader.txt      (marker: "R16 TMPFS LOOKUP OK")
   - tests/r15/expected-boot-r15-ring3.txt         (marker)
   - tests/r15/expected-boot-r15-process.txt       (marker)
@@ -691,7 +691,7 @@ Fingerprint added to:
 - `tests/r15/expected-boot-r15-process.txt` — same position.
 
 The witness failure message is `R16 TMPFS LOOKUP FAIL`; both strings
-land in `tools/boot_stub.S` immediately after the `tmpfs_init_*_msg`
+land in `src/kernel/boot/boot_stub.S` immediately after the `tmpfs_init_*_msg`
 pair (line ~514).
 
 ## 10. Boot integration

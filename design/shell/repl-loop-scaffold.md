@@ -434,7 +434,7 @@ for free.
 ## 10 Verification posture
 
 M1 has no asserting smoke-mode golden.  The four OK fingerprints are
-allowlisted upstream in `tools/verify-fingerprint-coverage.sh` with
+allowlisted upstream in `tools/gates/verify-fingerprint-coverage.sh` with
 reasons that cite R229.M2 as the retire condition.
 
 R229.M2 will land one smoke mode (`smoke/repl-loop-m2.golden.txt`)

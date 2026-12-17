@@ -261,7 +261,7 @@ Post-landing, the r17_init wire log is inspected for:
 | `src/kernel/core/mm/aspace_teardown.pdx`                 | Rewrite walker with r8/r9/r10 preservation + 40-bit frame mask.        |
 | `src/kernel/core/syscall/handlers/sys_execve.pdx`        | Restore `aspace_teardown(r14)` on the success path; remove SKIP note.  |
 | `src/kernel/boot/kernel_main.pdx`                        | Add `aspace_teardown_witness` (§6.3) — pre/post frame-count assertion. |
-| `tools/boot_stub.S`                                      | Add `aspace_teardown_ok_msg` string.                                   |
+| `src/kernel/boot/boot_stub.S`                                      | Add `aspace_teardown_ok_msg` string.                                   |
 | `tests/r17/expected-boot-r17-init.txt`                   | Add `R16 M0 D11A TEARDOWN OK` fingerprint line.                        |
 
 ---

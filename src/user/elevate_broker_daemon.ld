@@ -40,7 +40,7 @@ SECTIONS
      * echo_server.ld / acpi_supervisor.ld for the full rationale (a fixed
      * .bss origin stretches the single `data` PT_LOAD across the 1 MiB
      * hole between 0x00600000 and 0x00700000, and
-     * tools/verify-user-image-extent.sh fails the build if any PT_LOAD in
+     * tools/gates/verify-user-image-extent.sh fails the build if any PT_LOAD in
      * any user image reacquires that hole).
      */
     .bss (NOLOAD) : ALIGN(4K) {

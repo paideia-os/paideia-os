@@ -1,6 +1,6 @@
 # Emitted-vs-asserted fingerprint coverage
 
-**Issue:** #1578. **Gate:** `tools/verify-fingerprint-coverage.sh`, wired
+**Issue:** #1578. **Gate:** `tools/gates/verify-fingerprint-coverage.sh`, wired
 into `tools/build.sh` beside the no-AML lint.
 
 ---

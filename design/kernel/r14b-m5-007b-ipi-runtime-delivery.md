@@ -14,7 +14,7 @@ touching:
   - src/kernel/core/apic/ipi_self.pdx           (new)
   - src/kernel/core/apic/tpr.pdx                (new — or add to lapic_timer.pdx)
   - src/kernel/boot/kernel_main.pdx             (extend IPI witness in boot_continue_after_ring3)
-  - tools/boot_stub.S                           (two new .ascii messages)
+  - src/kernel/boot/boot_stub.S                           (two new .ascii messages)
   - tests/r14b/expected-boot-r14b-ipi.txt       (+1 fingerprint line)
   - tests/r15/expected-boot-r15-ring3.txt       (+1 fingerprint line, same string)
 ---
@@ -272,7 +272,7 @@ Order rationale:
 
 ## 4. Boot fingerprint updates
 
-`tools/boot_stub.S` — add two `.ascii` globals alongside
+`src/kernel/boot/boot_stub.S` — add two `.ascii` globals alongside
 `ipi_ok_msg` / `ipi_fail_msg`:
 
 ```
@@ -419,7 +419,7 @@ the polling loop starts from a callee-saved register — this is the
 | `src/kernel/core/apic/tpr.pdx` (new)                 | ~18     | +18       |
 | `src/kernel/core/apic/ipi_self.pdx` (new)            | ~40     | +40       |
 | `src/kernel/boot/kernel_main.pdx` (witness upgrade)  | —       | +35       |
-| `tools/boot_stub.S` (two `.ascii` globals)           | ~10     | +10       |
+| `src/kernel/boot/boot_stub.S` (two `.ascii` globals)           | ~10     | +10       |
 | `tests/r14b/expected-boot-r14b-ipi.txt`              | —       | +1        |
 | `tests/r15/expected-boot-r15-ring3.txt`              | —       | +1        |
 | **Total**                                            | **~58** | **~105**  |

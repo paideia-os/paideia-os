@@ -162,6 +162,6 @@ because the firmware itself is out of the trust boundary.
 
 No existing golden fixture asserts the per-BDF line, so adding the
 new `PCIe BDF` line is fixture-neutral. The
-`tools/verify-fingerprint-coverage.sh` script will discover the new
+`tools/gates/verify-fingerprint-coverage.sh` script will discover the new
 `tag_pcie_bdf` emit site inside `pci_enumerate_segment_range` and the
 matching orchestrator call inside `kernel_main.pdx`.

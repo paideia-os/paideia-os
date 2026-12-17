@@ -2,21 +2,21 @@
 # T14 G4 Hardware-in-Loop Boot Capture
 
 **Status:** Draft v0.1 (R111.M7-027, paideia-os #2379 — 2026-09-08).
-**Scope:** Operator recipe for booting the `tools/mkimage.sh` USB image
+**Scope:** Operator recipe for booting the `tools/image/mkimage.sh` USB image
 on a physical Lenovo ThinkPad T14 Gen 4 (Intel Raptor Lake-U), capturing
 serial output over a USB-TTL adapter, and asserting the boot chain
 reaches `SHELL START` via
-`tools/capture-t14-boot.sh` + `tests/expected-t14-fidelity.golden`.
+`tools/hw/capture-t14-boot.sh` + `tests/expected-t14-fidelity.golden`.
 Closes the loop that
 [`design/roadmap/t14-bootable-usb-wave.md`](../roadmap/t14-bootable-usb-wave.md)
 §0 named "one dd, one boot, one `$` prompt".
 
 **Companion tools:**
-- [`tools/capture-t14-boot.sh`](../../tools/capture-t14-boot.sh) —
+- [`tools/hw/capture-t14-boot.sh`](../../tools/hw/capture-t14-boot.sh) —
   the capture + golden-compare harness this document drives.
-- [`tools/mkimage.sh`](../../tools/mkimage.sh) — the USB image builder
+- [`tools/image/mkimage.sh`](../../tools/image/mkimage.sh) — the USB image builder
   (R111.M7-025) that produces `build/mvp/T14G4.img`.
-- [`tools/run-qemu-t14fidelity.sh`](../../tools/run-qemu-t14fidelity.sh) —
+- [`tools/hw/run-qemu-t14fidelity.sh`](../../tools/hw/run-qemu-t14fidelity.sh) —
   the QEMU-side counterpart (same golden, same ordered-substring
   contract; if the QEMU smoke passes and this one fails, a real-HW
   cascade regressed).
@@ -46,10 +46,10 @@ kernel `klog` bytes via a USB-TTL adapter wired **through a supported
 attachment path** (§3).  Given that wiring, `dd` the mkimage.sh output
 onto a USB stick, cold-power the T14 with F12 held to force the boot
 menu, pick the USB entry, and let
-`tools/capture-t14-boot.sh` timestamp every serial line into
+`tools/hw/capture-t14-boot.sh` timestamp every serial line into
 `build/mvp/T14G4-capture-<UTC>.log`.  The harness then runs the same
 ordered-substring golden compare that
-`tools/run-qemu-t14fidelity.sh` uses in QEMU.  A PASS on real HW
+`tools/hw/run-qemu-t14fidelity.sh` uses in QEMU.  A PASS on real HW
 promotes the six-line contract from "boots under emulated firmware"
 to "boots under Insyde BIOS + physical Raptor Point-U PCH".
 
@@ -97,7 +97,7 @@ and this HW recipe simultaneously.
 
 **On the operator's dev box:**
 - Linux with `bash`, `python3`, `stty`, `timeout`, `dd`, and the
-  `mtools` used by `tools/mkimage.sh` (see its `check_deps`).
+  `mtools` used by `tools/image/mkimage.sh` (see its `check_deps`).
 - Membership in the `dialout` group (Debian/Ubuntu) or `uucp` (Arch)
   so the USB-TTL adapter's tty is R/W-able without root.
 - A USB stick, ≥256 MiB, that the operator is willing to overwrite
@@ -204,7 +204,7 @@ serial adapters plugged in, the T14 dock's adapter may appear at
 ## 4. Writing the USB stick
 
 The image is `build/mvp/T14G4.img` after
-`bash tools/mkimage.sh build --fw-dir=<path>` (or `--no-firmware` for
+`bash tools/image/mkimage.sh build --fw-dir=<path>` (or `--no-firmware` for
 a firmware-less dev-loop image).
 
 ### 4.1 Identify the target block device (SAFETY-CRITICAL)
@@ -294,13 +294,13 @@ output" banner marks the point at which any subsequent wire byte is
 captured).  From the paideia-os repo root:
 
 ```
-bash tools/capture-t14-boot.sh
+bash tools/hw/capture-t14-boot.sh
 ```
 
 Or with an alternate device:
 
 ```
-bash tools/capture-t14-boot.sh --device /dev/ttyUSB1 --timeout 180
+bash tools/hw/capture-t14-boot.sh --device /dev/ttyUSB1 --timeout 180
 ```
 
 The harness prints:
@@ -386,7 +386,7 @@ build tree).  After a golden update, re-score without booting the
 T14:
 
 ```
-bash tools/capture-t14-boot.sh --replay build/mvp/T14G4-capture-<UTC>.log
+bash tools/hw/capture-t14-boot.sh --replay build/mvp/T14G4-capture-<UTC>.log
 ```
 
 `--replay` bypasses the tty setup entirely; only `python3` is
@@ -445,7 +445,7 @@ current wave.
 successfully mounted the rootfs but shell fork/exec dropped a
 signal, or the rootfs `/bin/sh` binary is stale (image was built
 against a shell that no longer boots).  Re-run
-`bash tools/mkimage.sh build --fw-dir=<path>` on the dev box, re-dd
+`bash tools/image/mkimage.sh build --fw-dir=<path>` on the dev box, re-dd
 the stick, retry.
 
 **FB CONSOLE OK missing.**  GOP LFB attach failed — Iris Xe GOP
@@ -469,7 +469,7 @@ Re-seat the USB-TTL adapter and re-run.
 
 - Any driver bring-up beyond `FB CONSOLE OK` — NVMe attach, xHCI
   attach, i219-LM link — is out of scope; those are covered by
-  [`tools/run-smoke-hw.sh`](../../tools/run-smoke-hw.sh) modes
+  [`tools/smoke/run-smoke-hw.sh`](../../tools/smoke/run-smoke-hw.sh) modes
   (`net`, `usb`) and by the R47 / R51 hardware smokes named in
   [`design/hardware/quirks.md`](../hardware/quirks.md).  This
   recipe answers the wave-0 termination question — "does the T14
@@ -491,9 +491,9 @@ Re-seat the USB-TTL adapter and re-run.
 
 | Milestone   | Consumer                                        | Status |
 | ----------- | ----------------------------------------------- | ------ |
-| R111.M7-025 | `tools/mkimage.sh`                              | LANDED 2026-09-07 (#2377) |
-| R111.M7-026 | `tools/run-qemu-t14fidelity.sh` + golden        | LANDED 2026-09-07 (#2378) |
-| R111.M7-027 | `tools/capture-t14-boot.sh` + this recipe       | **THIS LANDING (#2379)**  |
+| R111.M7-025 | `tools/image/mkimage.sh`                              | LANDED 2026-09-07 (#2377) |
+| R111.M7-026 | `tools/hw/run-qemu-t14fidelity.sh` + golden        | LANDED 2026-09-07 (#2378) |
+| R111.M7-027 | `tools/hw/capture-t14-boot.sh` + this recipe       | **THIS LANDING (#2379)**  |
 | R111.M7-028 | First-light PASS captured, log committed to     | Deferred: physical T14    |
 |             | `tests/hw-fixtures/T14G4-capture-first.log`     | access required           |
 | R111.M7-029 | Retrospective + `r111-closed` tag               | Deferred (per wave close) |

@@ -3,7 +3,7 @@
 **Issue:** paideia-os #2362
 **Milestone:** R111.M2
 **Site of change:** `src/boot/uefi_stub.pdx` §`efi_finalize_and_handoff`
-**Fingerprint gate:** `tools/verify-fingerprint-coverage.sh` (allowlist entry `"UEFI EBS OK"`)
+**Fingerprint gate:** `tools/gates/verify-fingerprint-coverage.sh` (allowlist entry `"UEFI EBS OK"`)
 
 ## Motivation
 
@@ -90,7 +90,7 @@ pure-memory `mov [rip+…], rax` that also does not invalidate the key.
 
 ## Fingerprint-coverage gate
 
-`tools/verify-fingerprint-coverage.sh` extracts byte-array literals
+`tools/gates/verify-fingerprint-coverage.sh` extracts byte-array literals
 whose content contains an `OK` token and requires each to be either
 asserted in a golden or explicitly allowlisted with a reason. The
 `_ebs_ok_hdr` array (11 bytes = `"UEFI EBS OK"`) is broken out from

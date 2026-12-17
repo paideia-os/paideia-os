@@ -172,7 +172,7 @@ skip path fails the smoke.
 
 Every fingerprint this round emits is all-lowercase without the
 bracketed `[legacy: ... OK]` uppercase suffix, so the `OK_TOK`
-extractor in `tools/verify-fingerprint-coverage.sh` does not flag any
+extractor in `tools/gates/verify-fingerprint-coverage.sh` does not flag any
 of them as requiring golden coverage. The `boot r101 stdvga ok`
 success line IS pinned by `tests/expected-r101-stdvga.golden` for the
 smoke mode; the driver-side lines (`r101 bochs probe ok`, `r101 bochs

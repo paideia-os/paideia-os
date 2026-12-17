@@ -16,7 +16,7 @@ and a proposed 60-issue cascade to reach full coverage of
 symbol these compositor witnesses call — `lt_row_alloc`,
 `damage_region_bbox_x`, `buffer_age_push`, `selection_owner_replace`,
 `present_feedback_mint`, ... — is defined in `src/user/compositor/*.pdx`,
-which `tools/build-user.sh` compiles as **standalone objects excluded
+which `tools/build/build-user.sh` compiles as **standalone objects excluded
 from every linked user binary** (the `#2344` branch: "Objects still
 compile ... but do not link into any binary until their owning image
 scaffold lands"). Kernel-side `KERNEL_SRC` (`src/kernel/`) never
@@ -40,7 +40,7 @@ data-model modules ... **No entry point**."
    `src/user/compositor/*.o` + `tests/kernel/compositor/*.o` and is
    built/run outside the `kernel.elf` link, mirroring how `libaml.a` is
    built-but-not-linked until `acpi_supervisor` exists
-   (`tools/build-user.sh` comment on the `aml/*` branch).
+   (`tools/build/build-user.sh` comment on the `aml/*` branch).
 2. OR an explicit exclusion of `tests/kernel/compositor/` from
    `tools/build.sh`'s `TESTS_KERNEL_DIR` sweep (object compiles for
    "does it encode" verification, as this wave did via direct
@@ -62,12 +62,12 @@ are correct" — cross-module linkage against the real
 **Compiler note (orthogonal, but a real trap):** `paideia-as` is also
 installed at `~/.cargo/bin/paideia-as` (v0.9.0, stale) and shadows the
 project's real compiler
-(`tools/find-paideia-as.sh` → `tools/paideia-as/target/release/paideia-as`,
+(`tools/lib/find-paideia-as.sh` → `tools/paideia-as/target/release/paideia-as`,
 v0.36.1 at this landing) on `$PATH`. The stale binary fails to parse
 `module X = structure { ... }` at all (`P0100: expected item`) and
 cascades into dozens of spurious `U160x` errors on every subsequent
 line — it looks exactly like a broken test file. Always resolve via
-`tools/find-paideia-as.sh` before invoking `paideia-as` directly outside
+`tools/lib/find-paideia-as.sh` before invoking `paideia-as` directly outside
 `tools/build.sh`.
 
 ---
@@ -126,7 +126,7 @@ real module before naming a test's calls — several of this wave's five
 briefs named APIs that do not exist, and the honest response was a GAP
 NOTE + closest-real-primitive substitution (COMP-UT-02) or an explicit
 WEAK stub with a design-conflict callout (COMP-UT-04), never a silent
-rename; (2) resolve `paideia-as` via `tools/find-paideia-as.sh`, never
+rename; (2) resolve `paideia-as` via `tools/lib/find-paideia-as.sh`, never
 bare `$PATH`, before trusting a compile result.
 
 **Do not start Batch A-E execution until §1's standalone-link harness

@@ -14,7 +14,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - Commit messages: a subject line plus a few bullets. Narrative goes in issue comments.
 - STATUS.md and `caps.decl`: add only what changed, in one line per item.
 - The push gate enforces this on added `src/` and `tests/` lines: a justification is at most 300 chars,
-  and a comment run at most 12 lines (`tools/verify-prose-budget.py`).
+  and a comment run at most 12 lines (`tools/gates/verify-prose-budget.py`).
 
 ## Build and test
 
@@ -26,7 +26,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
   `find-paideia-as.sh` uses whichever of dev-opt/release is newer (identical output).
 - `bash tools/host-test.sh <lib-dir>` (or `--src <dir>… <tests>`): L1, runs `() -> u64 !{mem} @{}` tests
   (0 = pass) natively on the host. `--gated` runs every suite the push gate runs, in about 4 s; its `kernel` suite runs
-  every `tests/kernel` witness, except those in `tools/rules/l1-kernel-xfail.tsv` (that list may only shrink).
+  every `tests/kernel` witness, except those in `tools/gates/rules/l1-kernel-xfail.tsv` (that list may only shrink).
   A witness that reads state an earlier boot witness sets up declares it: `// host-test: prelude <fn>…`.
 - `cargo test --offline --release --manifest-path tools/l2/Cargo.toml`: L2, proptest/differential tests of
   `.pdx` libraries against Rust references (`tools/l2/tests/`). Seconds.
@@ -35,7 +35,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - `bash .githooks/pre-push </dev/null`: push gate, under a minute (it reads refs on stdin; without the redirect it waits). Enable it once with `bash tools/setup-dev.sh`.
 - Capture exit codes with `cmd >log 2>&1; echo $?` or `set -o pipefail`.
   A pipe to `tail` hides the status.
-- A green kernel build covers `src/` only. `tools/user` satellites are compiled by `tools/verify-user-satellites.sh`.
+- A green kernel build covers `src/` only. `tools/user` satellites are compiled by `tools/gates/verify-user-satellites.sh`.
   Every satellite with a `src/` is covered except `libpdx-pipeline-rt`.
 
 ## paideia-as pitfalls (until the encoder is fixed)
@@ -53,10 +53,10 @@ More rules:
 - `mov_b reg, [mem]` writes only the low byte. Put `xor reg, reg` first when the full register is read.
 - `[u8; N] = "…"`: N is the literal's byte length, `\0` included (T0579 warns when shorter).
   Keep a fingerprint tag's declaration on one line.
-- rsp % 16 == 0 at every `call` (paideia-as B1709); rbx/rbp/r12–r15 restored before `ret` (B1711); `tools/rules/stack-abi-baseline.tsv` (satellites: `stack-abi-satellites.tsv`) may only shrink.
+- rsp % 16 == 0 at every `call` (paideia-as B1709); rbx/rbp/r12–r15 restored before `ret` (B1711); `tools/gates/rules/stack-abi-baseline.tsv` (satellites: `stack-abi-satellites.tsv`) may only shrink.
 - An immediate outside i32 (and/or/xor/add/sub/cmp, `mov [mem], imm64`) is staged through r11;
   U1617 rejects it while r11 is live. `and r, 0xFFFFFFFF` needs no scratch.
 - A `call` needs the callee's effect and capability rows in the caller's signature rows;
-  `tools/verify-effect-rows.py` gates this (`tools/rules/effect-rows-baseline.tsv` may only shrink).
+  `tools/gates/verify-effect-rows.py` gates this (`tools/gates/rules/effect-rows-baseline.tsv` may only shrink).
 - rcx, rsi, rdi, r8–r11 die at every `call` (`*_note` helpers write r10). Keep values in rbx/r12–r15,
-  the stack, or recompute. `tools/verify-call-clobber.py` gates this; `// clobber-ok: <reason>` silences a reviewed read.
+  the stack, or recompute. `tools/gates/verify-call-clobber.py` gates this; `// clobber-ok: <reason>` silences a reviewed read.

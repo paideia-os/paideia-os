@@ -12,7 +12,7 @@ R13 landed the substrate under the ring-0/ring-3 boundary — cap-dispatch surfa
 
 Four scope paths are available. **Path B is recommended as the R14 opener** (lowest lift, unblocks the largest downstream fan-out), with Path A or Path C selectable as the second track after B lands. Path D is the R14+1 close-out target.
 
-**Common R14 pre-work (all paths):** the R13 carryover chain (see retrospective §"R14 Carryover"), specifically PA-R13-001 (`ltr r16` in paideia-as v0.12.0), `aspace_map` huge-page detection, cap_smoke migration (#482), user-linker discipline (`tools/build-user.sh`), and the §C amendment or user-space RX-ring decision for `sys_read`. These must be scheduled as R14.M1–M4 regardless of which scope path is selected for M5+.
+**Common R14 pre-work (all paths):** the R13 carryover chain (see retrospective §"R14 Carryover"), specifically PA-R13-001 (`ltr r16` in paideia-as v0.12.0), `aspace_map` huge-page detection, cap_smoke migration (#482), user-linker discipline (`tools/build/build-user.sh`), and the §C amendment or user-space RX-ring decision for `sys_read`. These must be scheduled as R14.M1–M4 regardless of which scope path is selected for M5+.
 
 ---
 
@@ -119,7 +119,7 @@ Four scope paths are available. **Path B is recommended as the R14 opener** (low
 
 ```
 R14.M1  — Preflight audit (§C amendment decision, PA-R14-001 GS-rel escalation filing, encoder verification for imm64/ljmp).
-R14.M2  — R13 carryover: aspace_map huge-page detection; cap_smoke migration (#482); tools/build-user.sh discipline.
+R14.M2  — R13 carryover: aspace_map huge-page detection; cap_smoke migration (#482); tools/build/build-user.sh discipline.
 R14.M3  — Path B: linker + LMA/VMA split (#480).
 R14.M4  — Path B: boot-stub far-jmp transition.
 R14.M5  — Path B: SYSCALL trampoline CR3 switch + KPTI CR3 install.

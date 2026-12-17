@@ -7,7 +7,7 @@
 This document walks a paideia developer through booting the R19.M5
 UEFI image on a real Lenovo Thinkpad T14 Gen 4 (Raptor Lake, TPM 2.0,
 Secure Boot capable). It complements the QEMU + OVMF fixtures at
-`tools/run-uefi-ovmf.sh` (#802) and `tools/run-uefi-swtpm.sh` (#803)
+`tools/smoke/run-uefi-ovmf.sh` (#802) and `tools/hw/run-uefi-swtpm.sh` (#803)
 by capturing the hardware-specific setup + expected behaviour + known
 failure modes for the actual T14 G4 that R19 targets.
 
@@ -30,8 +30,8 @@ git clone --recursive git@github.com:paideia-os/paideia-os.git
 cd paideia-os
 (cd tools/paideia-as && cargo build --release -p paideia-as)
 bash tools/build.sh              # → build/kernel.elf
-bash tools/build-uefi-stub.sh    # → build/uefi/uefi_stub.efi (LMA-substituted)
-bash tools/build-uefi-image.sh   # → build/uefi/paideia-esp.img (64 MiB)
+bash tools/build/build-uefi-stub.sh    # → build/uefi/uefi_stub.efi (LMA-substituted)
+bash tools/image/build-uefi-image.sh   # → build/uefi/paideia-esp.img (64 MiB)
 ```
 
 The final image should be `~67108864` bytes and `file(1)` will
@@ -189,7 +189,7 @@ Not diagnosed at R19.M5. Suspected causes:
 3. `tpm-tis` vs `tpm-crb` mismatch with the OVMF driver's expected
    interface.
 
-Reproducer: `bash tools/run-uefi-swtpm.sh` — exits 77 (SKIP) with the
+Reproducer: `bash tools/hw/run-uefi-swtpm.sh` — exits 77 (SKIP) with the
 diagnostic pointing back to this doc.
 
 Debug matrix to try when unblocking:

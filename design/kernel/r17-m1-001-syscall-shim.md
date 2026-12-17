@@ -13,8 +13,8 @@ blocks:
   - "R17.M2 init (#616+), R17.M3 shell (#622+), R17.M4 builtins (#630+)"
 touching:
   - src/user/syscall_shim.pdx                     (extend from 4 → 13 wrappers)
-  - tools/verify-syscall-shim.sh                  (new: build-time byte-pattern canary)
-  - tools/build-user.sh                           (add verify-syscall-shim.sh invocation post-link)
+  - tools/gates/verify-syscall-shim.sh                  (new: build-time byte-pattern canary)
+  - tools/build/build-user.sh                           (add verify-syscall-shim.sh invocation post-link)
   - design/kernel/r17-m1-001-syscall-shim.md      (this doc)
   - design/user/syscall-table.md                  (addendum: reconcile "13" figure with SC+ freeze)
 related:
@@ -404,7 +404,7 @@ Runtime exercise of every wrapper against a live kernel lands as
 kernel-side witness — the smoke fingerprint is byte-identically green
 after this landing.
 
-### 4.1 `tools/verify-syscall-shim.sh` (new)
+### 4.1 `tools/gates/verify-syscall-shim.sh` (new)
 
 ```bash
 #!/usr/bin/env bash
@@ -483,13 +483,13 @@ science; the implementer may prefer a `readelf --syms` +
 approach lands the same guarantee — pin the byte pattern, refuse to
 green the build if the assembler drifts.
 
-### 4.2 `tools/build-user.sh` — add verifier invocation
+### 4.2 `tools/build/build-user.sh` — add verifier invocation
 
 Two-line append at the end of `build-user.sh`:
 
 ```bash
 echo "[verify-user] byte-pattern canary on shell.elf"
-"${REPO_ROOT}/tools/verify-syscall-shim.sh" "${BUILD_DIR}/shell.elf"
+"${REPO_ROOT}/tools/gates/verify-syscall-shim.sh" "${BUILD_DIR}/shell.elf"
 ```
 
 Failing canary means non-zero exit from `build-user.sh`. The
@@ -506,7 +506,7 @@ Three reasons:
 2. **No user runtime yet.** R17.M2 (#616+) lands `init` which
    actually gets loaded and jumped to as ring-3 code. Prior to init,
    `shell.elf` is dead code in the tree (embedded via
-   `tools/userbin_embed.S` for R13 archival; not executed). A
+   `tools/build/userbin_embed.S` for R13 archival; not executed). A
    kernel-side witness that exercises the shim would need to
    fabricate a ring-3 entry, which duplicates the R15.M2 `boot_r15_
    ring3_hello` mode's plumbing without adding new coverage.
@@ -546,8 +546,8 @@ This addendum is 8 lines and closes the "13" question permanently.
 | File                                                          | LOC delta |
 |---------------------------------------------------------------|-----------|
 | `src/user/syscall_shim.pdx` (extend 4 → 13 wrappers)          | +170      |
-| `tools/verify-syscall-shim.sh` (new)                          | +65       |
-| `tools/build-user.sh` (append verifier invocation)            | +3        |
+| `tools/gates/verify-syscall-shim.sh` (new)                          | +65       |
+| `tools/build/build-user.sh` (append verifier invocation)            | +3        |
 | `design/user/syscall-table.md` (§8 addendum)                  | +8        |
 | `design/kernel/r17-m1-001-syscall-shim.md` (this doc)         | +410      |
 | **Total**                                                     | **~656**  |

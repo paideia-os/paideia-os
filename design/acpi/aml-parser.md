@@ -21,8 +21,8 @@ matrix:
 
 | Check | Polices |
 |---|---|
-| `tools/lint-no-kernel-aml.sh` (#822) | AML *identifiers* anywhere under `src/kernel/**` |
-| `tools/verify-aml-parser.sh` §1 (#1049) | AML *files* under `src/kernel/**` |
+| `tools/gates/lint-no-kernel-aml.sh` (#822) | AML *identifiers* anywhere under `src/kernel/**` |
+| `tools/gates/verify-aml-parser.sh` §1 (#1049) | AML *files* under `src/kernel/**` |
 
 The rationale is in [`no-aml-in-kernel.md`](no-aml-in-kernel.md). The
 practical consequence for a future contributor: if you find yourself
@@ -49,7 +49,7 @@ built on every push so the cross-module symbol graph stays resolved.
 | `src/user/aml/aml_eval.pdx` | evaluation context, budgets, frame pool, §5.3 namespace walker | #1054 |
 | `src/user/aml/aml_arith.pdx` | arithmetic and logical operators | #1055 |
 | `tests/user/aml/aml_harness.c` | executable byte-fixture corpus | all |
-| `tools/verify-aml-parser.sh` | build-time verification, wired into pre-push | all |
+| `tools/gates/verify-aml-parser.sh` | build-time verification, wired into pre-push | all |
 
 The two evaluator modules are documented in
 [`aml-evaluator.md`](aml-evaluator.md); they are listed here so this table
@@ -620,7 +620,7 @@ a tree built from zeroes, never an out-of-bounds access.
 
 ### How (I1) stays true
 
-The buffer pointer lives in `aml_lex_state`. `tools/verify-aml-parser.sh`
+The buffer pointer lives in `aml_lex_state`. `tools/gates/verify-aml-parser.sh`
 asserts with `objdump -r` that **`aml_lex_state` is relocated against only
 from `aml_lex.o`** — every other module must go through the accessor API. A
 future issue that "just peeks" at the state from the parser would quietly void
@@ -647,7 +647,7 @@ Three guards make the recursive descent unable to spin or blow the stack:
 
 ## 8. Verification
 
-`tools/verify-aml-parser.sh`, wired into the pre-push matrix as the
+`tools/gates/verify-aml-parser.sh`, wired into the pre-push matrix as the
 `aml-parser` step alongside `elaborator-negatives`.
 
 ### Why build-time and not a boot witness
@@ -664,7 +664,7 @@ same machine code that will run in the `acpi_supervisor` process** links
 directly against a native C harness and runs against a real corpus. That is
 strictly more evidence than a dormant boot path, so no runtime witness was
 invented for it. This mirrors the posture of
-`tools/verify-elaborator-negatives.sh`.
+`tools/gates/verify-elaborator-negatives.sh`.
 
 ### The guard page
 

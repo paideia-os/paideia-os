@@ -33,7 +33,7 @@ path) and the wire (envp HOME actually reaching the shell's chdir).
 * `fc_placeholder_home_path` = `/home/deadbeef00…00` (70 bytes, no
   trailing slash; 64-hex fingerprint placeholder).
 * `PAIDEIA_FOUNDER_FP_PLACEHOLDER` = the 64 hex chars alone.
-* `tools/build-user.sh` links `founder_constants.pdx` into
+* `tools/build/build-user.sh` links `founder_constants.pdx` into
   `INIT_OBJECTS` so init.pdx can `lea` the symbol directly.
 * Single source of truth — every downstream consumer references
   these symbols rather than duplicating the byte pattern.
@@ -66,7 +66,7 @@ path) and the wire (envp HOME actually reaching the shell's chdir).
   fingerprint swap needs no re-edit here.
 * `src/user/syscall_shim.pdx`, `src/user/shell.pdx`,
   `src/user/founder_constants.pdx`: comment-only literal removals.
-* `tools/verify-fingerprint-coverage.sh`: two allowlist keys
+* `tools/gates/verify-fingerprint-coverage.sh`: two allowlist keys
   retargeted to the new marker text (mandatory — the marker
   content legitimately changed).
 * `design/user/etc-layout.md`, `content-addressed-identity.md`:

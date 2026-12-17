@@ -320,7 +320,7 @@ Of the three prerequisites §4.4 listed, only the first was actually needed:
 
 1. **loader-side path to spawn tasks other than init** — this is the work.
 2. ~~tmpfs seeding of both binaries~~ — not required. Both images are already
-   embedded in `.rodata.userbin` (`tools/userbin_embed.S`), which is where
+   embedded in `.rodata.userbin` (`tools/build/userbin_embed.S`), which is where
    `elf_lite_load` reads them from anyway; routing them through tmpfs would
    have added a filesystem dependency to the boot path for no gain.
 3. ~~init modifications to fork+exec each and wait4 both~~ — **rejected, and
@@ -505,7 +505,7 @@ not give it the rest. Still outstanding:
 
 ### 5.1 Syscall numbers
 
-Both new syscalls fit in the `< 61` bound preserved by `tools/verify-syscall-dispatch.sh`:
+Both new syscalls fit in the `< 61` bound preserved by `tools/gates/verify-syscall-dispatch.sh`:
 
 ```
 40  sys_ipc_recv    (blocking receive on an endpoint)

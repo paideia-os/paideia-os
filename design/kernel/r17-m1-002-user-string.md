@@ -12,11 +12,11 @@ blocks:
   - "R17.M3 shell (#622+) — parse loop calls strlen on argv strings; memcmp for builtin name dispatch (strcmp deferred to #612)"
 touching:
   - src/user/string.pdx                              (new: strlen, memcmp; ~90 LOC)
-  - tools/verify-user-string.sh                     (new: build-time symbol + shape canary; ~90 LOC)
-  - tools/build-user.sh                             (append verifier invocation; +3 LOC)
+  - tools/gates/verify-user-string.sh                     (new: build-time symbol + shape canary; ~90 LOC)
+  - tools/build/build-user.sh                             (append verifier invocation; +3 LOC)
   - design/kernel/r17-m1-002-user-string.md         (this doc)
 related:
-  - "#610 (r17-m1-001-syscall-shim) — landed HEAD 0d47d17; the byte-pattern-canary discipline this issue mirrors is at tools/verify-syscall-shim.sh"
+  - "#610 (r17-m1-001-syscall-shim) — landed HEAD 0d47d17; the byte-pattern-canary discipline this issue mirrors is at tools/gates/verify-syscall-shim.sh"
   - "#612 (r17-m1-003-user-memcpy-memset) — sibling under Subsystem 16; adds memcpy/memset (byte-loop or rep prefix — see #612 dispatch)"
   - "#615 (r17-m1-006-user-smoke-libc) — the runtime witness this issue defers to for actual execution of strlen('hello')"
   - "design/milestones/r14b-tactical-plan.md §Subsystem 16 (lines 1635–1710) — the primary interfaces of libc-lite (strlen, strcmp, strncmp, memset, memcpy)"
@@ -88,7 +88,7 @@ Out of scope (deliberately deferred):
 
 ### 2.1 What's in place
 
-- **`src/user/` builds today** — `tools/build-user.sh` walks
+- **`src/user/` builds today** — `tools/build/build-user.sh` walks
   `find src/user -name '*.pdx'` (line 20-27) and assembles each into
   `.o`, then links via `link.ld`. Adding `src/user/string.pdx` requires
   **zero** build-script changes for the compile+link path; only the
@@ -108,7 +108,7 @@ Out of scope (deliberately deferred):
   `pub let f : (…) -> u64 !{effects} @{caps} = fn(...) -> unsafe {…}`
   form. The new file needs no new syntactic surface.
 - **Byte-pattern canary discipline is proven** at
-  `tools/verify-syscall-shim.sh` — the objdump-parse-then-compare
+  `tools/gates/verify-syscall-shim.sh` — the objdump-parse-then-compare
   pattern is directly reusable, with a per-function complexity
   adjustment for branch instructions (§4.1).
 
@@ -472,7 +472,7 @@ The AC's phrasing ("fixture calls strlen('hello') returns 5") does
 not literally require boot-time execution — it requires that a fixture
 exists that would produce 5 when executed. The R17.M1 milestone has
 no ring-3 execution surface yet (`shell.bin` is embedded in
-`.rodata.userbin` via `tools/userbin_embed.S` but never JMP'd to at
+`.rodata.userbin` via `tools/build/userbin_embed.S` but never JMP'd to at
 boot — that requires the R17.M2 init loader in #616+). The correct
 runtime venue is #615 `libc_test.pdx`, which extends `shell.pdx` (or
 adds a separate binary) to call every libc-lite primitive with known
@@ -496,7 +496,7 @@ For **this** issue, the canary is:
    call the kernel. A `0F 05` byte in either function's range
    indicates a design regression.
 
-### 4.1 `tools/verify-user-string.sh` (new)
+### 4.1 `tools/gates/verify-user-string.sh` (new)
 
 ```bash
 #!/usr/bin/env bash
@@ -592,14 +592,14 @@ else
 fi
 ```
 
-### 4.2 `tools/build-user.sh` — append verifier invocation
+### 4.2 `tools/build/build-user.sh` — append verifier invocation
 
 Two-line append after the existing `verify-syscall-shim.sh` line
 (line 44 at HEAD):
 
 ```bash
 echo "[verify-user] byte-shape canary on strlen/memcmp in shell.elf"
-"${REPO_ROOT}/tools/verify-user-string.sh" "${BUILD_DIR}/shell.elf"
+"${REPO_ROOT}/tools/gates/verify-user-string.sh" "${BUILD_DIR}/shell.elf"
 ```
 
 Ordering: after the syscall-shim verifier, before the final `[ok]`
@@ -744,8 +744,8 @@ insurance against silent encoder drift and source typos.
 | File                                                          | LOC delta |
 |---------------------------------------------------------------|-----------|
 | `src/user/string.pdx` (new)                                   | +90       |
-| `tools/verify-user-string.sh` (new)                           | +90       |
-| `tools/build-user.sh` (append verifier invocation)            | +3        |
+| `tools/gates/verify-user-string.sh` (new)                           | +90       |
+| `tools/build/build-user.sh` (append verifier invocation)            | +3        |
 | `design/kernel/r17-m1-002-user-string.md` (this doc)          | +550      |
 | **Total**                                                     | **~733**  |
 
@@ -866,6 +866,6 @@ Known follow-ups (not blockers for #611):
     idiom (the innermost pattern this issue's loops replicate)
 - User-space link map: `src/user/link.ld` (R15-M1-003) — no edit
   required
-- Build orchestrator: `tools/build-user.sh` — extended by +3 lines
-- Prior canary: `tools/verify-syscall-shim.sh` (R17-M1-001) —
+- Build orchestrator: `tools/build/build-user.sh` — extended by +3 lines
+- Prior canary: `tools/gates/verify-syscall-shim.sh` (R17-M1-001) —
   the byte-shape-canary pattern this issue reuses

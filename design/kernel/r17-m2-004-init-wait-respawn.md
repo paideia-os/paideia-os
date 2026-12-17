@@ -93,7 +93,7 @@ init_shutdown:
 
 ---
 
-## Verification (tools/verify-user-init.sh)
+## Verification (tools/gates/verify-user-init.sh)
 
 Extended verifier checks (cumulative from R17.M2-003):
 
@@ -172,7 +172,7 @@ Run `tools/run-smoke.sh` after build:
 ## Files Modified
 
 - `src/user/init.pdx` — added reaped_msg rodata, wait_status .bss, wait loop + shutdown
-- `tools/verify-user-init.sh` — extended checks for sys_wait4, sys_exit, new symbols
+- `tools/gates/verify-user-init.sh` — extended checks for sys_wait4, sys_exit, new symbols
 
 ---
 

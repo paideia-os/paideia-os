@@ -76,7 +76,7 @@ Enforces W^X (write-execute exclusion) invariant:
 
 ## Toolchain
 
-R15.M1's `tools/build-user.sh` (#515) produces ELF-lite binaries via:
+R15.M1's `tools/build/build-user.sh` (#515) produces ELF-lite binaries via:
 
 - **Assembler**: paideia-as (see paideia-as submodule).
 - **Linker**: GNU ld with fixed linker script (`src/user/link.ld`).

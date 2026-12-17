@@ -333,7 +333,7 @@ gate:
 ```
 
 All three are allowlisted upstream in
-`tools/verify-fingerprint-coverage.sh`:
+`tools/gates/verify-fingerprint-coverage.sh`:
 
 - `HISTORY_FACTS INIT OK` retires when R127.M5+ (shell parent
   dispatch loop) adds an asserting smoke-mode golden driving APPEND

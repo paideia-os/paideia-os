@@ -68,7 +68,7 @@ Every acceptance criterion sits behind a boot-fingerprint contract asserted by `
 - Kernel builds clean under `tools/build.sh` at R20b close — all 11 fingerprints are read out of `nm build/kernel.elf` and asserted by the pre-push matrix.
 - `tests/r17/shell-shutdown.golden` asserts the 11 R20b markers as an ordered subsequence between the R20 close markers and `INIT ENTERED RING3` — a witness that silently stops running trips the golden mismatch immediately.
 - Full pre-push smoke matrix (14 modes) passes at R20b close: `boot_r8_only`, `boot_r10..r12` + `_denial`, `boot_r14b_{hivma,kpti,ipi,loader}`, `boot_r17_shell_{echo_hello,multi_command,shutdown,child_process}`, `boot_smp`.
-- `tools/verify-syscall-dispatch.sh` gates the three new sysnos (40 = `SYS_IPC_RECV`, 41 = `SYS_IPC_REPLY`, 42 = `SYS_IPC_SEND`, 43 = `SYS_SVC_LOOKUP`) — TOTAL_CHECKS bumped 15 → 19 across M3.
+- `tools/gates/verify-syscall-dispatch.sh` gates the three new sysnos (40 = `SYS_IPC_RECV`, 41 = `SYS_IPC_REPLY`, 42 = `SYS_IPC_SEND`, 43 = `SYS_SVC_LOOKUP`) — TOTAL_CHECKS bumped 15 → 19 across M3.
 - Round-close witness for R20b.M5 (echo-server end-to-end round-trip, unblocks #820/#860 via #1015) landed in `d69ab95` and lives in `src/kernel/boot/witness/r20b_echo_rpc.pdx` — the composition test that binds M1..M4 into a client-server RPC across a real ring-3 boundary. Post-M5 sub-issues M6-001..M6-003 (loader phase-2 ELF-symbol walker, dispatch cap_slot lookup, same-endpoint request/reply race) landed as `7138ab0` / `42a58f4` / `9fb86a3`.
 
 ---

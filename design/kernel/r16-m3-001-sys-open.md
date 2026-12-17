@@ -15,7 +15,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/handlers/sys_open.pdx  (new module — ~90 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                (witness block ~90 LOC + _sys_open_witness_task slab)
-  - tools/boot_stub.S                              (3 rodata strings: ok_msg, fail_msg, witness_path_tmp)
+  - src/kernel/boot/boot_stub.S                              (3 rodata strings: ok_msg, fail_msg, witness_path_tmp)
   - tests/r14b/expected-boot-r14b-loader.txt       (marker: "R16 SYS OPEN OK")
   - tests/r15/expected-boot-r15-ring3.txt          (marker)
   - tests/r15/expected-boot-r15-process.txt        (marker)
@@ -131,7 +131,7 @@ the R15.M5 fd_table sentinel-`0`-means-free discipline (frozen by #549
 | `FD_TABLE_OFFSET`       | `core/fs/fd_table.pdx:8`                        | `168` (byte offset within task_struct — pinned by #543). |
 | `FD_TABLE_MAX`          | `core/fs/fd_table.pdx:9`                        | `32` (slot count). |
 | `tmpfs` `/` mount       | `core/fs/mount.pdx` via kernel_main line 1971   | Root vnode published as `_mount_table[0].root_idx`. |
-| `witness_path_slash`    | `tools/boot_stub.S:603`                         | The string `"/"` — reused by the witness (§5) for consecutive opens. |
+| `witness_path_slash`    | `src/kernel/boot/boot_stub.S:603`                         | The string `"/"` — reused by the witness (§5) for consecutive opens. |
 | `_pid_table` / `_task_pool` | `core/sched/task_pool.pdx`                  | Not used — witness uses a dedicated 278-u64 `.bss` blob mirroring #549. |
 
 ### 2.2 What is NOT in place (KNOWN GAP — see §6.1 for resolution)
@@ -737,7 +737,7 @@ sys_open_witness_fail:
 sys_open_witness_done:
 ```
 
-### 5.5 String data — `tools/boot_stub.S`
+### 5.5 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the tmpfs_vops witness strings (~line 780 area, exact
 insertion point resolved at implementation time):
@@ -1017,7 +1017,7 @@ stub's concern, not sys_open_body's. Flagged in the follow-up in
 |   - `_sys_open_witness_task` declaration                   |    ~5      |
 |   - 5 sub-tests (A–E), fail/success labels                 |   ~70      |
 |   - inline comments                                        |   ~20      |
-| `tools/boot_stub.S` (2 strings)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 strings)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)        | ~3         |
 | `design/kernel/r16-m3-001-sys-open.md` (this doc)          | (this)     |
 | **Total executable / testing / test-data**                 | **~196**   |

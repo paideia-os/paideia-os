@@ -22,7 +22,7 @@ input events end-to-end. Ten issues:
 |---|---|
 | MON-001 | 9 submodule adds under `tools/user/` |
 | MON-002 | `tools/build.sh` r102-tools stage (SAT_LIBS + SAT_APPS pipeline) |
-| MON-003 | `tools/userbin_embed.S` .incbin + `bin_seeds.pdx` seed rows for six apps |
+| MON-003 | `tools/build/userbin_embed.S` .incbin + `bin_seeds.pdx` seed rows for six apps |
 | MON-004 | `boot_r102_first_pixel` smoke wiring |
 | MON-005 | `boot_r102_window_present` smoke wiring |
 | MON-006 | `boot_r102_input_route` smoke wiring |
@@ -74,7 +74,7 @@ when the M1..M5 waves fill in real code.
 |---|---|---|
 | **MON-001** | **DEFERRED** — no submodules added | Empty repos are not `git submodule add`-safe here (no `tools/build.sh` to invoke, no `find-paideia-as.sh` to pin). `.gitmodules` unchanged. Intended structure documented in this retrospective (§4). Slot into the tree via a follow-up per-satellite issue at the point that satellite lands its M1-001 scaffold. |
 | **MON-002** | **SKELETON** in `tools/build.sh` | `SAT_LIBS_R102` / `SAT_APPS_R102` arrays declared with the nine names; walks each satellite's `tools/build.sh` if present, prints one lowercase skip line otherwise. Flips to full parallel invocation shape (mirroring `r64v2-tools`) when at least one satellite has real code. **Fingerprint (skip):** `r102 build stage skip reason=no-satellite-code`. |
-| **MON-003** | **SKELETON** in `src/kernel/boot/witness/r102_bin_seeds.pdx` (new) + reservation block in `tools/userbin_embed.S` | Six reserved userbin symbol names + six `/bin/<name>` path constants documented as commented-out `.incbin` and `[u8; N]` templates. Real seed stanzas will move into `bin_seeds.pdx` (structurally mirroring `bs_ls_seed`) once the six ELFs are built. **Fingerprint (skip):** `boot r102 bin seeds skip reason=no-elf`. |
+| **MON-003** | **SKELETON** in `src/kernel/boot/witness/r102_bin_seeds.pdx` (new) + reservation block in `tools/build/userbin_embed.S` | Six reserved userbin symbol names + six `/bin/<name>` path constants documented as commented-out `.incbin` and `[u8; N]` templates. Real seed stanzas will move into `bin_seeds.pdx` (structurally mirroring `bs_ls_seed`) once the six ELFs are built. **Fingerprint (skip):** `boot r102 bin seeds skip reason=no-elf`. |
 | **MON-004** | **SKELETON** in `src/kernel/boot/witness/r102_first_pixel.pdx` (new) + `tools/run-smoke.sh` case arm + `tests/expected-r102-first-pixel.golden` | Skip fingerprint pinned by golden; witness fires on every boot. **Fingerprint (skip):** `boot r102 first pixel skip reason=no-userland`. |
 | **MON-005** | **SKELETON** — same shape as MON-004 | **Fingerprint (skip):** `boot r102 window present skip reason=no-userland`. |
 | **MON-006** | **SKELETON** — same shape as MON-004 | Two-precondition deferral (svc-compositor.M4-003 + svc-wm.M4 + pdxpaint.M4-001 AND R101 HID-injection fixture per §7.2.5). **Fingerprint (skip):** `boot r102 input route skip reason=no-userland`. |
@@ -205,7 +205,7 @@ Modified files:
   `SAT_APPS_R102` arrays defined; per-satellite `tools/build.sh`
   invocation gated on file existence; skip line emitted when no
   satellite has code.
-- `tools/userbin_embed.S` — appended a reservation block naming the
+- `tools/build/userbin_embed.S` — appended a reservation block naming the
   six future `_<app>_bin_start` / `_end` symbol pairs, matching
   `/bin/<name>` path constants, and the exact `.incbin` incantation to
   uncomment when the ELFs land. Bytes emitted to `userbin_embed.o`:
@@ -233,7 +233,7 @@ files a hoist issue against this repo of the shape:
   and reproducible via that repo's `tools/build.sh`.
 - **This-repo landing:**
   1. `git submodule add https://github.com/paideia-os/<name>.git tools/user/<name>` (retires part of MON-001).
-  2. Uncomment the corresponding `.incbin` block in `tools/userbin_embed.S` (retires part of MON-003).
+  2. Uncomment the corresponding `.incbin` block in `tools/build/userbin_embed.S` (retires part of MON-003).
   3. Add the matching `bs_<name>_seed` stanza to `src/kernel/boot/witness/bin_seeds.pdx` mirroring `bs_ls_seed` (retires part of MON-003).
   4. For the six APPS specifically: add the matching `bin_<name>_path` constant to `src/user/init.pdx` (retires part of MON-009 for compositor and WM specifically).
 - **This-repo re-close:** flip the corresponding `witness_r102_*`

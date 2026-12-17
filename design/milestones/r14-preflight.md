@@ -113,9 +113,9 @@ movl $0,   pml4 + (256 * 8) + 4  # PML4[256].hi = 0
 
 **Boot stub sections (low-half, VMA=LMA=0x100000)**:
 
-- `.text.boot`: Declared at `tools/boot_stub.S:11` (`".section .text.boot, \"ax\", @progbits"`). Contains boot entry, PML4 setup, mode transition.
-- `.rodata`: Declared at `tools/boot_stub.S:85` (`".section .rodata"`). Contains GDT32, boot messages (banner_msg, cap_ok_msg, ipc_ok_msg, idt_ok_msg, _tick_msg, _task_a_msg, _task_b_msg).
-- `.bss`: Declared at `tools/boot_stub.S:139` (`".section .bss"`). Contains PML4, PDPT, GDT page-table structures.
+- `.text.boot`: Declared at `src/kernel/boot/boot_stub.S:11` (`".section .text.boot, \"ax\", @progbits"`). Contains boot entry, PML4 setup, mode transition.
+- `.rodata`: Declared at `src/kernel/boot/boot_stub.S:85` (`".section .rodata"`). Contains GDT32, boot messages (banner_msg, cap_ok_msg, ipc_ok_msg, idt_ok_msg, _tick_msg, _task_a_msg, _task_b_msg).
+- `.bss`: Declared at `src/kernel/boot/boot_stub.S:139` (`".section .bss"`). Contains PML4, PDPT, GDT page-table structures.
 
 **Kernel sections (higher-half, VMA >= 0xFFFF_8000_0010_0000)**:
 
@@ -306,7 +306,7 @@ Before R14-m1 execution:
   - `design/memory/higher-half-vma.md` (to be created: R14 VMA layout and boot transition)
   - `design/capabilities/file-syscall-semantics.md` (to be created: §C amendment trade-off analysis)
   - `src/kernel/link.ld` (linker script; KERNEL_VMA constant + section layout)
-  - `tools/boot_stub.S` (PML4 setup, boot exit transition)
+  - `src/kernel/boot/boot_stub.S` (PML4 setup, boot exit transition)
   - `src/kernel/boot/kernel_main.pdx` (higher-half entry point)
 - **Related escalations**:
   - PA-R14-001: GS-relative memory operand (paideia-as repo)

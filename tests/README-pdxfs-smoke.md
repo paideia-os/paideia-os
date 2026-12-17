@@ -1,4 +1,4 @@
-# `tools/run-pdxfs-smoke.sh` — PFS-16 corpus harness
+# `tools/smoke/run-pdxfs-smoke.sh` — PFS-16 corpus harness
 
 **Acceptance smoke** for the PFS-10..PFS-15 wave. Exercises
 `mount.pdxfs` + `umount.pdxfs` end-to-end through the real
@@ -25,7 +25,7 @@ goldens pinning the output of two user-space tools (`mount.pdxfs`,
 giving the tooling-side maintainers a dedicated surface they can
 grow (snapshot CLI, `vol.pdxfs mint`, future `fsck.pdxfs`).
 
-`tools/run-pdxfs-smoke.sh` is that dedicated surface: a focused ~300
+`tools/smoke/run-pdxfs-smoke.sh` is that dedicated surface: a focused ~300
 LOC bash harness that iterates the directories under
 `tests/fixtures/pdxfs/`, launches QEMU per fixture, injects the
 fixture's cmdline, and validates its golden. Each fixture is a
@@ -97,16 +97,16 @@ containing:
 
 ```
 # run every fixture; summary rollup at the end
-bash tools/run-pdxfs-smoke.sh
+bash tools/smoke/run-pdxfs-smoke.sh
 
 # run one fixture
-bash tools/run-pdxfs-smoke.sh 01-basic-mount-umount
+bash tools/smoke/run-pdxfs-smoke.sh 01-basic-mount-umount
 
 # enumerate fixtures and their status (GREEN / BLOCKED)
-bash tools/run-pdxfs-smoke.sh --list
+bash tools/smoke/run-pdxfs-smoke.sh --list
 
 # usage
-bash tools/run-pdxfs-smoke.sh -h
+bash tools/smoke/run-pdxfs-smoke.sh -h
 ```
 
 **Exit codes.**
@@ -253,7 +253,7 @@ printf '%s\n' \
     'REAPED' \
     > tests/fixtures/pdxfs/11-my-new-case/expected.golden
 
-bash tools/run-pdxfs-smoke.sh 11-my-new-case
+bash tools/smoke/run-pdxfs-smoke.sh 11-my-new-case
 ```
 
 Rules of thumb for goldens:
@@ -326,7 +326,7 @@ fail` — the TMPFS/vnode-pool exhaustion signatures.
 **TIMEOUT (qemu rc=124) with a mostly-complete log.** The
 cmdline took longer than the 25s envelope. Options:
 
-- Bump `QEMU_TIMEOUT=35 bash tools/run-pdxfs-smoke.sh ...` for the
+- Bump `QEMU_TIMEOUT=35 bash tools/smoke/run-pdxfs-smoke.sh ...` for the
   single-case run.
 - Shorten the cmdline. Each shell line costs one `sys_read` ->
   dispatch -> fork -> execve -> wait4 round trip, so 6 lines in a
@@ -351,7 +351,7 @@ cmdline took longer than the 25s envelope. Options:
   0x000N` URI resolves against init's seed table).
 - `design/pdxfs/sys-mount-abi.md` — the frozen path-based ABI
   mount.pdxfs calls through at PFS-10.
-- `tools/hw-smoke-fingerprints.md` §2 — the historical PdxFS-lite
+- `tools/hw/hw-smoke-fingerprints.md` §2 — the historical PdxFS-lite
   mount fingerprint, retained for contrast (this harness is the
   PdxFS-v1 successor; the hw-smoke fingerprint is still live for
   the T14 G4 real-hw path).

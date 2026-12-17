@@ -15,8 +15,8 @@ blocks:
 touching:
   - src/kernel/core/loader/elf_lite.pdx          (3 LOC — the two bug fixes, +1 LOC addendum — see §10)
   - src/kernel/boot/kernel_main.pdx              (~35 LOC — extend loader witness from symbol-check to runtime call)
-  - tools/boot_stub.S                            (~8 LOC — two new witness message strings)
-  - tools/userbin_embed.S                        (1 LOC — embed shell.elf instead of shell.bin; see §10)
+  - src/kernel/boot/boot_stub.S                            (~8 LOC — two new witness message strings)
+  - tools/build/userbin_embed.S                        (1 LOC — embed shell.elf instead of shell.bin; see §10)
   - tests/r15/expected-boot-r15-ring3.txt        (+1 line marker)
   - design/kernel/r15-m1-008b-elf-lite-load-runtime-bugs.md (this file)
 related:
@@ -64,7 +64,7 @@ Out of scope (deliberately deferred):
   gates, per-page allocate / zero / partial-copy / flag-translate /
   `aspace_map` loop, all six error paths + cleanup epilogue. Bugs live
   only in the two gates.
-- `tools/userbin_embed.S`: `_shell_bin_start` / `_shell_bin_end`
+- `tools/build/userbin_embed.S`: `_shell_bin_start` / `_shell_bin_end`
   bracket a real ELF64 image whose two `PT_LOAD` segments have
   `p_vaddr = 0x400000` (RE, flags 0x5) and `p_vaddr = 0x700000` (RW,
   flags 0x6). `readelf -l build/user/shell.elf` confirms.
@@ -365,7 +365,7 @@ Ordered by likelihood:
 |------|-----|
 | src/kernel/core/loader/elf_lite.pdx (3 token edits) | 3 |
 | src/kernel/boot/kernel_main.pdx (runtime witness block) | ~30 |
-| tools/boot_stub.S (two message strings) | ~8 |
+| src/kernel/boot/boot_stub.S (two message strings) | ~8 |
 | tests/r15/expected-boot-r15-ring3.txt (1 line, optionally 2) | 1 |
 | **Total** | **~42** |
 

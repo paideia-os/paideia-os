@@ -43,7 +43,7 @@ substitutes for another:
   direct-scanout path) is proven to hit a real Intel Iris Xe
   (Raptor Lake-U) display plane directly — no GPU-composite blend, no
   software fallback. Proves the DRM_FOURCC/tile-modifier negotiation
-  (M1-004) and the GuC-loaded GPU backend (`tools/hw-smoke-r37-guc.md`)
+  (M1-004) and the GuC-loaded GPU backend (`tools/hw/hw-smoke-r37-guc.md`)
   actually agree with the real display controller's plane
   capabilities, which QEMU's virtual GPU cannot exercise.
 - **#2420 (M8-040) — multi-surface composite witness on Iris Xe.**
@@ -59,8 +59,8 @@ substitutes for another:
   integrated graphics) — the same unit `design/hardware/
   t14-g4-first-boot.md` and `design/boot/t14-hw-in-loop.md` already
   assume.
-- USB stick ≥ 128 MiB flashed via `tools/mkimage.sh` /
-  `tools/build-image.sh`.
+- USB stick ≥ 128 MiB flashed via `tools/image/mkimage.sh` /
+  `tools/image/build-image.sh`.
 - USB-TTL serial adapter + DB-9 null-modem + Lenovo Universal USB-C
   Dock Gen 2 (or equivalent DB-9 exposure) for boot-log capture —
   per `design/boot/t14-hw-in-loop.md` §3.1 (the T14 G4 chassis has no
@@ -77,7 +77,7 @@ substitutes for another:
 
 | Sub-check | QEMU today | Needs real HW |
 |---|---|---|
-| Compositor boots, `postui-desktop` starts, surfaces mint | Yes — R113.M1-M7's own boot witnesses + `tools/run-qemu-t14fidelity.sh` cover this on QEMU's virtual GPU | Confirm identical boot sequence reaches the same fingerprints on real firmware (per `design/boot/t14-hw-in-loop.md`'s golden-comparison discipline) |
+| Compositor boots, `postui-desktop` starts, surfaces mint | Yes — R113.M1-M7's own boot witnesses + `tools/hw/run-qemu-t14fidelity.sh` cover this on QEMU's virtual GPU | Confirm identical boot sequence reaches the same fingerprints on real firmware (per `design/boot/t14-hw-in-loop.md`'s golden-comparison discipline) |
 | Terminal widget + status bar render correct pixels | Partially — QEMU's virtual display can be screenshotted, but pixel-exact GPU composite behavior is emulator-specific | Yes — real Iris Xe composite/scanout timing and plane behavior cannot be emulated |
 | Internal keyboard input routing | Yes — QEMU emulates a PS/2 or USB HID keyboard already exercised by existing R113.M3 witnesses | No — this is the *internal* keyboard, already covered |
 | **External USB keyboard on a real xHCI port** (#2418) | **No** — QEMU's USB HID emulation does not distinguish "external port on real silicon" from "internal keyboard"; the real xHCI real-HW-attach path (#2369) is precisely what QEMU cannot exercise | **Yes — real-HW-only** |
@@ -98,7 +98,7 @@ Ordered by dependency (each step's prerequisite is the previous
 step's pass):
 
 1. **Boot confirmation** (prereq for all of the below): run
-   `tools/capture-t14-boot.sh` against the R113-enabled image, compare
+   `tools/hw/capture-t14-boot.sh` against the R113-enabled image, compare
    against a new `tests/expected-t14-r113-fidelity.golden` (extends the
    existing `tests/expected-t14-fidelity.golden` pattern from
    `design/boot/t14-hw-in-loop.md`) that asserts the boot reaches a
@@ -109,7 +109,7 @@ step's pass):
    AND the boot log carries the M1-M7 fingerprint sequence through to
    a new `compositor desktop ok` marker (to be added alongside this
    wave's implementation, following the `[legacy: ...]` dual-form
-   discipline `tools/verify-fingerprint-coverage.sh` expects).
+   discipline `tools/gates/verify-fingerprint-coverage.sh` expects).
 3. **#2419 direct-scanout witness:** with only the terminal widget
    full-screen (no status bar, forcing the M4-018 single-plane path),
    confirm the boot log's GPU-path fingerprint reports direct-scanout
@@ -124,9 +124,9 @@ step's pass):
    run any time after step 2 and does not depend on 3/4.
 
 Each step's pass/fail should land as its own line in
-`tools/hw-smoke-fingerprints.md` (the existing per-feature HW-smoke
-index — see `tools/hw-smoke-r44-gui-terminal.md` and
-`tools/hw-smoke-r37-guc.md` for the established doc shape this matrix
+`tools/hw/hw-smoke-fingerprints.md` (the existing per-feature HW-smoke
+index — see `tools/hw/hw-smoke-r44-gui-terminal.md` and
+`tools/hw/hw-smoke-r37-guc.md` for the established doc shape this matrix
 should follow when the wave actually runs) rather than one combined
 pass/fail, so a partial hardware session (e.g., keyboard unavailable
 that day) can still record real progress on the other three.
@@ -152,7 +152,7 @@ that day) can still record real progress on the other three.
   harness this matrix's step 1 extends.
 - `design/hardware/t14-g4-first-boot.md` — the R28.M2 BIOS/serial
   bring-up recipe this wave's operator still needs.
-- `tools/hw-smoke-r37-guc.md`, `tools/hw-smoke-r44-gui-terminal.md` —
+- `tools/hw/hw-smoke-r37-guc.md`, `tools/hw/hw-smoke-r44-gui-terminal.md` —
   precedent HW-smoke doc shapes for the GPU/GUI surface.
-- `tools/hw-smoke-fingerprints.md` — the per-feature HW-smoke index
+- `tools/hw/hw-smoke-fingerprints.md` — the per-feature HW-smoke index
   this wave's results should append to.

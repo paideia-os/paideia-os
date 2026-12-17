@@ -141,7 +141,7 @@ Exercised and confirmed working:
 
 ## Verification
 
-`tools/verify-user-exec-child.sh` (new). Wired into `tools/build-user.sh` after `verify-user-dispatch.sh`. Marker: `R17 EXEC OK`. Twelve checks:
+`tools/gates/verify-user-exec-child.sh` (new). Wired into `tools/build/build-user.sh` after `verify-user-dispatch.sh`. Marker: `R17 EXEC OK`. Twelve checks:
 
 1. `exec_child` symbol present, size ≥ 40 bytes.
 2. `child_wait_status` in .bss, size 0x8.
@@ -177,5 +177,5 @@ Also updated: `verify-user-tokenizer.sh` check 1 now expects argv_buf size 0x88 
 - Prior: #621 (skeleton), #622 (reader), #623 (tokenizer), #624 (dispatch).
 - Feedback: `feedback_workerbee_verify_claims.md` (structural canary discipline), `feedback_cross_repo_escalation.md` (escalation pattern).
 - AC Note: Kernel dispatch.pdx issue #668 (fork/execve/wait4 handlers).
-- Files: `src/user/dispatch.pdx`, `src/user/tokenizer.pdx`, `src/user/shell.pdx`, `tools/verify-user-exec-child.sh`, `tools/build-user.sh`, `design/kernel/r17-m3-005-shell-fork-exec-child.md`.
+- Files: `src/user/dispatch.pdx`, `src/user/tokenizer.pdx`, `src/user/shell.pdx`, `tools/gates/verify-user-exec-child.sh`, `tools/build/build-user.sh`, `design/kernel/r17-m3-005-shell-fork-exec-child.md`.
 - Precedent: init.pdx #619 (sys_open/dup2/close canaries), kernel/fs/vops.pdx (syscall dispatch), tokenizer.pdx (indexed argv_buf store).

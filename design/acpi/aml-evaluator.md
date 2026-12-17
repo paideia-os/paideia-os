@@ -19,7 +19,7 @@ Pillar 3 forbids AML in ring 0, and the argument is *stronger* here than for
 the parser: parsing firmware bytecode is a bounded computation over a byte
 buffer, whereas **evaluating** it is running a Turing-complete program the
 firmware vendor wrote. Both mechanical checks —
-`tools/lint-no-kernel-aml.sh` and `tools/verify-aml-parser.sh` §1 — cover
+`tools/gates/lint-no-kernel-aml.sh` and `tools/gates/verify-aml-parser.sh` §1 — cover
 the new files without change, because they police the directory rather than
 a file list. See [`no-aml-in-kernel.md`](no-aml-in-kernel.md).
 
@@ -464,7 +464,7 @@ worse than no value.
 
 ## 9. Verification
 
-`tools/verify-aml-parser.sh`, extended from six modules to eight. The
+`tools/gates/verify-aml-parser.sh`, extended from six modules to eight. The
 evaluator adds a fourth encapsulation assertion:
 
 > `aml_eval_state`, `aml_frame_pool`, `aml_path_buf` and `aml_path_anc` are
@@ -997,7 +997,7 @@ impossible.
 
 ## 16. Verification — #1056 / #1057
 
-`tools/verify-aml-parser.sh` now compiles **eleven** modules and carries
+`tools/gates/verify-aml-parser.sh` now compiles **eleven** modules and carries
 two more `objdump -r` confinement assertions: the object arena confined to
 `aml_obj.o`, and `aml_conv_tab` confined to `aml_str.o`. `aml_str.o` and
 `aml_ref.o` declare no mutable storage at all, so adding them to `MODULES`
@@ -1519,7 +1519,7 @@ cannot fail.
 
 ## 21. Verification — #1058 / #1059 / #1060
 
-`tools/verify-aml-parser.sh`, eleven modules to twelve, and two new
+`tools/gates/verify-aml-parser.sh`, eleven modules to twelve, and two new
 encapsulation assertions:
 
 > `aml_notify_ring` and `aml_notify_state` are relocated against from
@@ -1663,7 +1663,7 @@ Four properties, together:
    zero, the window length is zero, the host address is zero, or the
    declared range is not contained in the window. There is no
    "bind unchecked" variant, because the checked one is the only one.
-3. **The storage is confined.** `tools/verify-aml-parser.sh` asserts via
+3. **The storage is confined.** `tools/gates/verify-aml-parser.sh` asserts via
    `objdump -r` that `aml_region_tab` and `aml_region_state` are
    relocated against from `aml_region.o` and no other object. A module
    that reached the table directly could fabricate a row; none can.
@@ -1879,7 +1879,7 @@ is read by the corpus.
 **SystemIO** shares the entire logic path with memory. The transaction is
 `in`/`out`, confined to `aml_region_port_in` and `aml_region_port_out`,
 the only two functions in the repository containing those instructions —
-asserted by `tools/verify-aml-parser.sh` against the disassembly, with a
+asserted by `tools/gates/verify-aml-parser.sh` against the disassembly, with a
 vacuity guard requiring the two functions to actually contain six port
 instructions so the check cannot pass by finding nothing.
 
@@ -2049,7 +2049,7 @@ Two places, and both must be updated deliberately when R31 lands:
   *not* cleared by `aml_region_reset`, so it is a whole-process claim —
   "this process has never performed an EC transaction" — rather than a
   per-session one.
-* **`tools/verify-aml-parser.sh`**, the `EC gate closed` check: no object
+* **`tools/gates/verify-aml-parser.sh`**, the `EC gate closed` check: no object
   may relocate against `aml_region_ec_backing_set`. This is true today
   precisely because the driver does not exist, which makes "the gate is
   still closed" a *build-time fact* rather than a comment. It is the
@@ -2069,7 +2069,7 @@ for a PCI offset beyond 4096 or an EC offset beyond 256.
 
 ## Verification
 
-`tools/verify-aml-parser.sh` gained three build-time assertions —
+`tools/gates/verify-aml-parser.sh` gained three build-time assertions —
 EC-gate-state confinement, port-I/O confinement with a vacuity guard, and
 the closed-gate relocation check — and the corpus went from 3198 to 3199
 assertions across ten new cases. All fixtures load against a `PROT_NONE`

@@ -40,7 +40,7 @@ Per roadmap §R19:
 - `src/boot/handoff.pdx` — typed `boot_env_t` struct (memmap, framebuffer descriptor, RSDP*, TPM log*).
 - `src/boot/exit_bs.pdx` — ExitBootServices + jump to `kernel_main_uefi`.
 - `src/kernel/boot/kernel_main_uefi.pdx` — new entry replacing legacy PVH entry.
-- `tools/build-uefi-image.sh` — .efi image + ESP layout + ISO/USB assembly.
+- `tools/image/build-uefi-image.sh` — .efi image + ESP layout + ISO/USB assembly.
 
 **Testing sequence:**
 1. QEMU `-bios OVMF.fd` — first light on virtual UEFI.

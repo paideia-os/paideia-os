@@ -4,7 +4,7 @@
 **Date:** 2026-08-10
 **Round:** R20.M4 (issue #822)
 **Owners:** kernel + security
-**Enforcement:** `tools/lint-no-kernel-aml.sh` (invoked from `tools/build.sh` and the pre-push hook).
+**Enforcement:** `tools/gates/lint-no-kernel-aml.sh` (invoked from `tools/build.sh` and the pre-push hook).
 
 ---
 
@@ -19,7 +19,7 @@ blob). Anything requiring **interpretation** of the ACPI Machine Language
 scope for the kernel and lives in the userspace ACPICA bubble planned for
 R34.
 
-This document is the design-side promise. `tools/lint-no-kernel-aml.sh`
+This document is the design-side promise. `tools/gates/lint-no-kernel-aml.sh`
 is the enforcement side.
 
 ---
@@ -104,7 +104,7 @@ error:
 
 ## 4. The enforcement point
 
-**Script:** `tools/lint-no-kernel-aml.sh`
+**Script:** `tools/gates/lint-no-kernel-aml.sh`
 **Invoked from:**
 1. `tools/build.sh` — every kernel build runs the lint before the
    assembler pass. A regression fails the build locally.

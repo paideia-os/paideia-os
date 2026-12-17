@@ -54,7 +54,7 @@ The assembler `paideia-as` is vendored as a git submodule at
 bash tools/update-paideia-as.sh
 ```
 
-`tools/find-paideia-as.sh` is the strict resolver used by every build
+`tools/lib/find-paideia-as.sh` is the strict resolver used by every build
 step; it currently pins `v0.4.0+` and refuses to link an older binary.
 
 ---
@@ -87,9 +87,9 @@ bash tools/build.sh
 Expected output (trailing lines):
 
 ```
-[fingerprint-coverage] tools/verify-fingerprint-coverage.sh
-[init-handoff] tools/verify-init-handoff.sh
-[file-id-hardcodes] tools/verify-file-id-hardcodes.sh
+[fingerprint-coverage] tools/gates/verify-fingerprint-coverage.sh
+[init-handoff] tools/gates/verify-init-handoff.sh
+[file-id-hardcodes] tools/gates/verify-file-id-hardcodes.sh
 [build] paideia-as boot/entry.pdx -> boot/entry.o
 [link]  ld -T link.ld -> kernel.elf
 [ok]    build/kernel.elf
@@ -101,7 +101,7 @@ lets a link succeed. The four you will hit most often are:
 - `ec_confine_one` — one-writer-per-symbol static enforcement; a link that
   would let two modules write the same symbol is refused.
 - Fingerprint-coverage gate (`#1578`, in
-  `tools/verify-fingerprint-coverage.sh`) — every literal `... OK` string
+  `tools/gates/verify-fingerprint-coverage.sh`) — every literal `... OK` string
   the kernel emits must be pinned in a boot-mode golden file OR appear in
   the script's allowlist. Failure prints `[FAIL] unwitnessed boot
   fingerprint (#1578 gate)`.
@@ -147,7 +147,7 @@ persistent raw image to an emulated NVMe controller:
 - `--with-disk` — attach a raw image as `-drive
   file=<DISK_IMAGE_PATH>,if=none,id=nvme0,format=raw` and wire it to a
   `-device nvme`. If the image does not exist, it is created and mkfs'd
-  through `tools/mkfs-pdxb.sh` before QEMU launches.
+  through `tools/image/mkfs-pdxb.sh` before QEMU launches.
 - `--wipe` — force a `mkfs-pdxb.sh --force` re-mkfs of the backing image
   even when it already exists. No-op unless `--with-disk` is also passed.
   Omitting `--wipe` preserves image contents across invocations, which is
@@ -157,7 +157,7 @@ The image path is resolved as `${CLAUDE_JOB_DIR}/tmp/pdxb-smoke.img` when
 `CLAUDE_JOB_DIR` is set, and `/tmp/paideia-pdxb-smoke.img` otherwise.
 Override with the `DISK_IMAGE_PATH` env var.
 
-Environment variables that flow into `tools/mkfs-pdxb.sh`:
+Environment variables that flow into `tools/image/mkfs-pdxb.sh`:
 
 - `PDXB_IMAGE_SIZE_MIB` — image size in MiB. The wrapper defaults to 64
   MiB, but `run-smoke.sh` forces 128 MiB (the design §2.1 floor) when it
@@ -204,7 +204,7 @@ fingerprint earlier in the chain silently failed.
 To pre-make an image the smoke will then reuse:
 
 ```sh
-bash tools/mkfs-pdxb.sh /tmp/my-vol.img
+bash tools/image/mkfs-pdxb.sh /tmp/my-vol.img
 ```
 
 Or with all knobs set:
@@ -213,7 +213,7 @@ Or with all knobs set:
 PDXB_IMAGE_SIZE_MIB=256 \
 PDXB_UUID=00112233445566778899aabbccddeeff \
 PDXB_SIG_KEY=tests/qemu/keys/pdxb-dev.mldsa65.pub \
-  bash tools/mkfs-pdxb.sh /tmp/my-vol.img
+  bash tools/image/mkfs-pdxb.sh /tmp/my-vol.img
 ```
 
 Under paideia-as 0.21 the BLAKE3 primitive has not yet landed, so the
@@ -241,7 +241,7 @@ The superblock the tool lays down carries:
   that the kernel's `sb_read` walks on mount.
 
 Wrapper exit codes: `0` ok, `2` arg or config error, `3` mkfs binary is
-not built (build the tool via `bash tools/build-user.sh` first).
+not built (build the tool via `bash tools/build/build-user.sh` first).
 
 ---
 
@@ -467,7 +467,7 @@ this is not a build-system bug.
 **`[FAIL] unwitnessed boot fingerprint (#1578 gate)`.** Every literal
 `... OK` string the kernel emits must be either pinned in a boot-mode
 golden under `tests/r*/` or added to the allowlist in
-`tools/verify-fingerprint-coverage.sh`. New witnesses always come with a
+`tools/gates/verify-fingerprint-coverage.sh`. New witnesses always come with a
 new golden line; new debug prints get an allowlist entry.
 
 **Symbol collision at link time.** Two modules are writing the same
@@ -485,7 +485,7 @@ with `Ctrl-A X` and dump the last hundred lines.
 
 **`smoke: --with-disk requested but mkfs-pdxb binary is not built yet`.**
 The userspace mkfs tool at `src/tools/mkfs-pdxb/` has not been built.
-Run `bash tools/build-user.sh` (or a full `bash tools/build.sh`) so
+Run `bash tools/build/build-user.sh` (or a full `bash tools/build.sh`) so
 `build/tools/mkfs-pdxb` exists, then retry.
 
 **`SIG KEY HASH STUB`.** Expected under paideia-as 0.21 — the BLAKE3
@@ -507,19 +507,19 @@ Full narrative + real-hardware (Thinkpad T14 G4) bring-up steps live in
 QEMU+OVMF loop.
 
 Build the ESP image (each step re-runs the previous one if its output is
-missing, so `bash tools/build-uefi-image.sh` alone is usually enough
+missing, so `bash tools/image/build-uefi-image.sh` alone is usually enough
 once `build/kernel.elf` exists):
 
 ```sh
 bash tools/build.sh              # → build/kernel.elf
-bash tools/build-uefi-stub.sh    # → build/uefi/uefi_stub.efi
-bash tools/build-uefi-image.sh   # → build/uefi/paideia-esp.img (64 MiB FAT32)
+bash tools/build/build-uefi-stub.sh    # → build/uefi/uefi_stub.efi
+bash tools/image/build-uefi-image.sh   # → build/uefi/paideia-esp.img (64 MiB FAT32)
 ```
 
 Boot it under QEMU + OVMF:
 
 ```sh
-bash tools/run-uefi-ovmf.sh
+bash tools/smoke/run-uefi-ovmf.sh
 ```
 
 The script auto-discovers OVMF firmware across distro layouts (Debian's
@@ -548,14 +548,14 @@ the correct, fully-expected M5 outcome — not a regression. Once the R20
 ELF loader lands, re-run with the deeper marker:
 
 ```sh
-PAIDEIA_UEFI_OVMF_MARKER="UEFI kernel_main entered" bash tools/run-uefi-ovmf.sh
+PAIDEIA_UEFI_OVMF_MARKER="UEFI kernel_main entered" bash tools/smoke/run-uefi-ovmf.sh
 ```
 
 To additionally exercise the R19.M3 TCG2 measured-boot path against a
 software TPM:
 
 ```sh
-bash tools/run-uefi-swtpm.sh
+bash tools/hw/run-uefi-swtpm.sh
 ```
 
 This is opt-in in the pre-push hook (`.githooks/pre-push`) behind

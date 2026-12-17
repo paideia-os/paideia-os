@@ -256,7 +256,7 @@ both `kind` and a specific `R_SOCKET_*` rights bit. See §7.
 
 - **This document's cap-gate column has no automated check.** Unlike
   `syscall-table.md`'s numbers (guarded by
-  `tools/verify-syscall-dispatch.sh`'s fingerprint), nothing regenerates
+  `tools/gates/verify-syscall-dispatch.sh`'s fingerprint), nothing regenerates
   §3's gate column when a syscall's gate shape changes. It must be
   hand-refreshed whenever a new syscall lands or an existing gate is
   rewired — there is no substitute for re-grepping the handler.

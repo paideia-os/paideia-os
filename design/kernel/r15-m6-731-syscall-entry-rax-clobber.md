@@ -468,7 +468,7 @@ Two compounding failures:
 - **User-observable-rax witness**: add a smoke that reads user rax after
   a known-value syscall (e.g., a `sys_debug_ret(0xDEADBEEF)` that echoes
   its rax input into a wire-visible marker). Track as design.
-- **Register-liveness audit**: extend `tools/opcode-canary.sh` with a
+- **Register-liveness audit**: extend `tools/gates/opcode-canary.sh` with a
   syscall-epilogue check that asserts either (a) no `mov rax, ...`
   between `call syscall_dispatch` and `sysret`, or (b) a matching
   `mov rax, [rip + _saved_syscall_ret_rax]` restore before `sysret`.

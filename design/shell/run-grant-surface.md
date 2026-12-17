@@ -363,7 +363,7 @@ the same list.
 **Depends on.** This issue (#2595) landed.
 
 **Deliverable.** Boot smoke exercises the end-to-end flow; wire the
-fingerprint into `tools/hw-smoke-fingerprints.md`.
+fingerprint into `tools/hw/hw-smoke-fingerprints.md`.
 
 ---
 

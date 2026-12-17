@@ -69,7 +69,7 @@ and before the first fork+exec:
   `dispatch_mount`'s landed shape to discover that the 5th argument
   (`backend_id`) must ride in raw `r9`, not the SysV-conventional `r8`
   — `r8` gets clobbered mid-shuffle before dispatch ever reads it.
-- Fingerprint allowlisted in `tools/verify-fingerprint-coverage.sh`:
+- Fingerprint allowlisted in `tools/gates/verify-fingerprint-coverage.sh`:
   fires only when a target is present AND `sys_mount` succeeds, neither
   of which holds on the default tmpfs boot (see #1980's disposition for
   why `sys_mount` itself still refuses).

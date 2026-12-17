@@ -118,7 +118,7 @@ Add `crates/paideia-as/tests/build_emit/operator_filter_drift_canaries.rs` and c
 
 ### 4.4 Opcode-canary extension
 
-Extend `tools/opcode-canary.sh` (introduced in #1201) with a `compare-op` group:
+Extend `tools/gates/opcode-canary.sh` (introduced in #1201) with a `compare-op` group:
 
 - **C6** — bit-pattern assertion that `entry_gt` emits `39 XX` (cmp reg, reg) + `0f 9f XX` (setg r/m8) + `48 0f b6 XX` (movzx r64, r/m8), *not* `48 d3 XX` (shl reg, cl). Bit-level defense-in-depth for the exact reproducer.
 
@@ -143,7 +143,7 @@ Adjacent weak spots surfaced during the audit — file as separate issues if the
 | Unit tests C1/C2 (paideia-as-ir) | +1 module | ~30 |
 | Drift-detector C3 (build_emit canary) | +1 file | ~120 |
 | Negative canaries C4/C5 (build_emit) | 1 file, 2 fixtures | ~60 |
-| Opcode-canary C6 extension | `tools/opcode-canary.sh` | ~20 |
+| Opcode-canary C6 extension | `tools/gates/opcode-canary.sh` | ~20 |
 | **Total** | **~9 files touched** | **~310 LOC** |
 
 Non-controversial refactor; no CHANGELOG entry required (correctness hardening below the visible-behaviour surface). Do bump `paideia-as` version at whatever the next tag boundary is; the fix must land as a single atomic PR so filter A/B/C never coexist with the old divergent state on any branch that a downstream `paideia-os` submodule bump could pick up mid-flight.

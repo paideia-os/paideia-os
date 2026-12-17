@@ -64,7 +64,7 @@ wired for real, pick one:
 | `src/user/compositor/*.pdx` (30 files) | Library/data-model modules (surface_commit, layer_tree, tiling_bsp, damage_kind, etc. — PWP vocabulary, `design/compositor/pwp-spec-*.md`). **No entry point.** `grep -l "fn main"` over the directory returns nothing — these are not a linked or spawnable daemon. |
 | `svc-compositor` daemon | Does not exist. No source anywhere in this monorepo; R102 specs it as an uncreated satellite repo. |
 | `svc-wm` daemon | Does not exist. Same as above — spec-only, uncreated repo. |
-| `src/user/postui-desktop/entry.pdx` | Exists, 115 lines, explicitly marked "LIFECYCLE-SKELETON SCOPE... not yet a linked, spawned process" — `tools/build-user.sh` has an active exclusion branch for `postui-desktop/*`. Compiles/type-checks; init does not fork+execve it. |
+| `src/user/postui-desktop/entry.pdx` | Exists, 115 lines, explicitly marked "LIFECYCLE-SKELETON SCOPE... not yet a linked, spawned process" — `tools/build/build-user.sh` has an active exclusion branch for `postui-desktop/*`. Compiles/type-checks; init does not fork+execve it. |
 | `KIND_SURFACE` kernel substrate | Real, code-complete (R113.M1). Mint/destroy/dispatch wired. No userspace-reachable mint syscall confirmed for a ring-3 daemon to use on client connect (G7). |
 | `KIND_SCANOUT_LEASE` | Real (G2.M1, 1233 lines), a different authority (direct-scanout plane lease) than the R102 `KIND_FB_SCANOUT` stub the brief's name evokes. |
 | `tools/run-qemu.sh` | Wave β β-01: accepts `COMPOSITOR_INIT=<0\|1>`, composing a reserved (not yet guest-consumed) `-fw_cfg` entry. The compositor-module self-check itself runs unconditionally at init (no daemon dependency), so G5 is closed without this flag gating any live behavior yet -- see that flag's own composition-site comment in the script. |
@@ -79,7 +79,7 @@ do not exist.
 
 ## 2. Fingerprint-contract note (applies to every fixture below)
 
-`tools/verify-fingerprint-coverage.sh` requires every asserted marker
+`tools/gates/verify-fingerprint-coverage.sh` requires every asserted marker
 to contain `OK` as a whole word (`design/testing/fingerprint-coverage.md`
 §2), and `run-smoke.sh --fingerprint` does **literal ordered-substring**
 matching — no wildcards. Two of the brief's proposed fingerprints need
@@ -97,7 +97,7 @@ revision before they can be wired as real goldens:
   `COMPOSITOR E2E OK client=1 surface=1 frames=60` exactly once, at
   the 60th frame) rather than encoding an inequality in the golden.
 
-The stub fixtures in `tools/boot/compositor-smokes/` carry both the
+The stub fixtures in `tools/smoke/boot/compositor-smokes/` carry both the
 brief's original string (in comments, for traceability) and the
 coverage-gate-compliant revision (in the `.txt` golden) where they
 differ.
@@ -111,7 +111,7 @@ differ.
 | G1 | R102 vs R113 compositor lineage unreconciled — no decision on which daemon shape (`svc-compositor` satellite repo vs. an in-monorepo R113.M2+ window-manager module) owns `KIND_SURFACE`/scanout mediation. | All of COMP-QM-02..05 |
 | G2 | `svc-compositor` daemon has zero source. Needs: repo-or-module scaffold, `main`/entry, `svc_broker` registration, an init-handoff spawn wire. | COMP-QM-02..05 |
 | G3 | `svc-wm` daemon has zero source and zero design beyond the R102 issue list (no freeze doc comparable to `r113-m1-substrate.md`). | COMP-QM-03..05 |
-| G4 | `postui-desktop` has a skeleton entry point but no process-spawn wire — init never forks/execves it, and `tools/build-user.sh` explicitly excludes it from the link step. | COMP-QM-04, 05 |
+| G4 | `postui-desktop` has a skeleton entry point but no process-spawn wire — init never forks/execves it, and `tools/build/build-user.sh` explicitly excludes it from the link step. | COMP-QM-04, 05 |
 | G5 | ~~`tools/run-qemu.sh` / `kernel_main.pdx` init sequencing has no compositor-bringup gate.~~ **CLOSED (Wave β β-01/β-02).** Init now forks+execs `/bin/compositor_selftest` unconditionally before the pre-existing shell handoff; `COMP INIT OK` is real. | ~~COMP-QM-01~~..05 |
 | G6 | Fingerprint contracts named in this wave are either unminted (§2) or collide informally with R102's pre-existing `r102-user-plan.md` fingerprint table — needs one authoritative fingerprint appendix, not two. | COMP-QM-02..05 |
 | G7 | No confirmed userspace-reachable (ring-3) syscall path to mint a `KIND_SURFACE` capability on client connect — current mint wiring is exercised kernel-internally (witness chain), not proven from a ring-3 caller via `sys_cap_mint`. | COMP-QM-02..05 |
@@ -134,7 +134,7 @@ differ.
    a registration handshake against the now-running svc-compositor.
 4. **SSS-04 (`boot_postui_desktop`, COMP-QM-04) — full desktop shell.**
    Needs SSS-03's stack live, plus G4 (postui-desktop spawn wire and
-   re-inclusion in `tools/build-user.sh`'s link step).
+   re-inclusion in `tools/build/build-user.sh`'s link step).
 5. **SSS-05 (`boot_compositor_full`, COMP-QM-05) — E2E with a demo client.**
    Needs SSS-04's stack live, plus G8 (a reference client) and the
    revised frame-count fingerprint from §2.
@@ -148,11 +148,11 @@ attempt to parallelize SSS-02..05 ahead of their listed dependencies.
 
 | ID | Fixture | Fingerprint (coverage-gate-compliant) | Runnable? |
 |---|---|---|---|
-| COMP-QM-01 | `tools/boot/compositor-smokes/boot_r113_compositor.sh` | `COMP INIT OK` | **Yes (Wave β β-01/β-02)** |
-| COMP-QM-02 | `tools/boot/compositor-smokes/boot_svc_compositor.sh` | `SVC-COMP READY OK host_id=0` | No — blocked on G1, G2, G7 |
-| COMP-QM-03 | `tools/boot/compositor-smokes/boot_svc_wm.sh` | `SVC-WM REGISTER OK` | No — blocked on G1, G2, G3, G7 |
-| COMP-QM-04 | `tools/boot/compositor-smokes/boot_postui_desktop.sh` | `PU-DT UP status_bar=OK terminal=OK` | No — blocked on G1-G4, G7 |
-| COMP-QM-05 | `tools/boot/compositor-smokes/boot_compositor_full.sh` | `COMPOSITOR E2E OK client=1 surface=1 frames=60` | No — blocked on G1-G8 |
+| COMP-QM-01 | `tools/smoke/boot/compositor-smokes/boot_r113_compositor.sh` | `COMP INIT OK` | **Yes (Wave β β-01/β-02)** |
+| COMP-QM-02 | `tools/smoke/boot/compositor-smokes/boot_svc_compositor.sh` | `SVC-COMP READY OK host_id=0` | No — blocked on G1, G2, G7 |
+| COMP-QM-03 | `tools/smoke/boot/compositor-smokes/boot_svc_wm.sh` | `SVC-WM REGISTER OK` | No — blocked on G1, G2, G3, G7 |
+| COMP-QM-04 | `tools/smoke/boot/compositor-smokes/boot_postui_desktop.sh` | `PU-DT UP status_bar=OK terminal=OK` | No — blocked on G1-G4, G7 |
+| COMP-QM-05 | `tools/smoke/boot/compositor-smokes/boot_compositor_full.sh` | `COMPOSITOR E2E OK client=1 surface=1 frames=60` | No — blocked on G1-G8 |
 
 Each fixture's expected fingerprint lives alongside it as
 `expected-<name>.txt`, matching the `tests/r8/expected-*.txt`

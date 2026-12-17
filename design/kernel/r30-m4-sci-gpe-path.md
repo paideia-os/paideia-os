@@ -281,7 +281,7 @@ wired into `kernel_main` and fingerprinted as `ACPI FADT OK`.
 
 Three mechanisms, in increasing order of strength:
 
-1. **Name check.** `tools/lint-no-kernel-aml.sh` refuses any build in
+1. **Name check.** `tools/gates/lint-no-kernel-aml.sh` refuses any build in
    which an AML-related identifier appears under `src/kernel/**`.
 2. **Architecture.** The interpreter is a userspace process, reachable
    only by IPC, and `sci_isr.pdx` issues none. This depends on nobody
@@ -465,7 +465,7 @@ dispatched, handled and never re-enabled — see §13.3.
 
 ### 11.4 Name check
 
-`tools/lint-no-kernel-aml.sh` matches `\baml`, `\bdsdt`, `\bssdt`,
+`tools/gates/lint-no-kernel-aml.sh` matches `\baml`, `\bdsdt`, `\bssdt`,
 `\bacpica([^a-zA-Z]|$)`, `\_SB_`, `\_SB.`. `KIND_ACPI_EVENT`,
 `acpi_evt_*` and `_acpi_event_table` match none: `acpi` is not `acpica`
 (the tight pattern needs the sixth character and a non-letter after it).

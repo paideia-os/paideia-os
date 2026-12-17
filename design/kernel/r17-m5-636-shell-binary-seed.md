@@ -25,7 +25,7 @@ WAIT: pid=2 status=42
 REAPED
 ```
 
-`shell.elf` is built by `tools/build-user.sh` (composes `shell.pdx` + `dispatch.pdx` + `builtins.pdx` + `io.pdx` + `string.pdx` + `errno.pdx` + `syscall_shim.pdx` + `tokenizer.pdx`) and embedded in the kernel via `tools/userbin_embed.S` at `_shell_bin_start`.._shell_bin_end`. But it exists **only as a rodata blob** — it is never seeded into tmpfs, so `execve("/bin/sh")` from init would return `-ENOENT`.
+`shell.elf` is built by `tools/build/build-user.sh` (composes `shell.pdx` + `dispatch.pdx` + `builtins.pdx` + `io.pdx` + `string.pdx` + `errno.pdx` + `syscall_shim.pdx` + `tokenizer.pdx`) and embedded in the kernel via `tools/build/userbin_embed.S` at `_shell_bin_start`.._shell_bin_end`. But it exists **only as a rodata blob** — it is never seeded into tmpfs, so `execve("/bin/sh")` from init would return `-ENOENT`.
 
 If init tried to fork+exec `/bin/sh` today it would fall through to `init_error`, just as init used to do before D10a landed `/bin/child_hello`. The shell binary is unreachable at runtime.
 
@@ -66,7 +66,7 @@ Two touched surfaces:
 | Surface | Change |
 |---------|--------|
 | `src/kernel/boot/kernel_main.pdx` | new `bin_sh_seed` block immediately after `bin_child_hello_seed_done`. Mirrors D10a's 7-step recipe but calls `tmpfs_lookup(1, "bin")` to reuse the /bin dir that D10a just created. |
-| `tools/boot_stub.S` + `src/kernel/boot_panic/boot_stub_panic.S` + `src/kernel/boot_exc3/boot_stub_exc3.S` | three new .ascii labels: `sh_seed_name` (= `"sh\0"`), `bin_sh_seed_ok_msg` (= `"R17 BIN SH SEED OK\n\0"`), `bin_sh_seed_fail_msg` (= `"R17 BIN SH SEED FAIL\n\0"`). All three stub variants get the labels so panic/exc3 builds link cleanly. |
+| `src/kernel/boot/boot_stub.S` + `src/kernel/boot_panic/boot_stub_panic.S` + `src/kernel/boot_exc3/boot_stub_exc3.S` | three new .ascii labels: `sh_seed_name` (= `"sh\0"`), `bin_sh_seed_ok_msg` (= `"R17 BIN SH SEED OK\n\0"`), `bin_sh_seed_fail_msg` (= `"R17 BIN SH SEED FAIL\n\0"`). All three stub variants get the labels so panic/exc3 builds link cleanly. |
 | `tests/r17/expected-boot-r17-init.txt` | insert `R17 BIN SH SEED OK` line between `R17 BIN CHILD HELLO SEED OK` and `INIT BOOT OK`. |
 | `tests/r16/expected-boot-r16-uart-rx.txt` | same insertion — this fingerprint checks the full boot tail. |
 

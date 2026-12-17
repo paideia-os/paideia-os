@@ -88,7 +88,7 @@ Post-MVP hardening (R29–R40) then deferred scope (R41+) are decomposed in sect
 - `src/boot/handoff.pdx` — typed `boot_env_t` struct (memmap, framebuffer descriptor, RSDP*, TPM log*).
 - `src/boot/exit_bs.pdx` — ExitBootServices + jump to `kernel_main_uefi`.
 - `src/kernel/boot/kernel_main_uefi.pdx` — new entry replacing legacy PVH entry.
-- `tools/build-uefi-image.sh` — .efi image + ESP layout + ISO/USB assembly.
+- `tools/image/build-uefi-image.sh` — .efi image + ESP layout + ISO/USB assembly.
 
 **Testing.** QEMU `-bios OVMF.fd` first; then `dd` to USB and boot the T14 G4 (this is the "hello from real hardware" moment). SwTPM for measured-boot fixture.
 
@@ -284,10 +284,10 @@ Post-MVP hardening (R29–R40) then deferred scope (R41+) are decomposed in sect
 **Prereqs.** R22–R27.
 
 **Deliverables.**
-- `tools/build-image.sh` — assembles kernel + userland binaries + PdxFS-lite blob + ESP layout (paideia-native UEFI stub) into an ISO/USB image.
+- `tools/image/build-image.sh` — assembles kernel + userland binaries + PdxFS-lite blob + ESP layout (paideia-native UEFI stub) into an ISO/USB image.
 - `mkfs.pdxfs-lite` host tool (from R25).
 - ESP layout (FAT32 with `/EFI/PAIDEIA/PAIDEIA.EFI` — self-hosted, no shim).
-- Pre-push HW smoke script (`tools/run-smoke-hw.sh`, gated by `PAIDEIA_HW_SMOKE=1`).
+- Pre-push HW smoke script (`tools/smoke/run-smoke-hw.sh`, gated by `PAIDEIA_HW_SMOKE=1`).
 - Framebuffer log ring in panic handler (photograph-recoverable).
 - HW quirks database seed (`design/hardware/quirks.md` — T14 G4 initial rows).
 - Regression matrix seed rows: T14 G4 (primary), Framework 13 (secondary — post-MVP), QEMU-OVMF (primary CI).

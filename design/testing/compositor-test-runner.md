@@ -1,7 +1,7 @@
 # Compositor kernel-test-runner ELF (Wave π / π-02)
 
 **Status:** LANDED. `tools/build.sh --compositor-tests` builds
-`build/tests/compositor-runner.elf`; `tools/run-qemu-tests.sh
+`build/tests/compositor-runner.elf`; `tools/smoke/run-qemu-tests.sh
 --compositor` boots it and checks the summary fingerprint. Not yet
 wired into the default `tools/build.sh` / `tools/run-smoke.sh` flows
 (opt-in flag only) — see §5.
@@ -59,7 +59,7 @@ produces `build/tests/compositor-runner.elf` by:
 Before this landing, no build ever linked more than TWO of the 36
 `src/user/compositor/*.pdx` files into one object
 (`compositor_selftest.elf` links `selftest.o` + `buffer_age.o` only —
-`tools/build-user.sh`'s own comment explains this was deliberate, to
+`tools/build/build-user.sh`'s own comment explains this was deliberate, to
 avoid ballooning `shell.elf` past its tmpfs size cap when an earlier
 attempt pulled in the whole directory). Nothing had ever exercised
 linking the *whole* library together.
@@ -129,13 +129,13 @@ verify-fingerprint-coverage.sh` only requires assertable-golden
 coverage for markers containing the whole word `OK` (`design/testing/
 fingerprint-coverage.md` §2); this line's counts are runtime-computed,
 so no golden could pin it as an ordered substring regardless. Its
-consumer is `tools/run-qemu-tests.sh` (§4 below), which greps the
+consumer is `tools/smoke/run-qemu-tests.sh` (§4 below), which greps the
 fixed prefix `"COMPOSITOR TESTS: "` directly rather than going through
 the coverage-gate machinery built for static fingerprints.
 
 ## 4. Consumption
 
-`tools/run-qemu-tests.sh --compositor` (Wave π / π-04) boots
+`tools/smoke/run-qemu-tests.sh --compositor` (Wave π / π-04) boots
 `build/tests/compositor-runner.elf` via `tools/run-qemu.sh`, greps the
 serial log for `"COMPOSITOR TESTS: "`, parses the pass/fail counts, and
 reports success iff `failed == 0`. See that script's own header for
@@ -160,7 +160,7 @@ correct, entirely independent of whether any daemon (`svc-compositor`,
 competing: COMP-QM-01 could plausibly boot THIS runner as its "module
 self-checks" content once G5 (an init-time gate) lands, but that wiring
 is not attempted here — this landing's runner is invoked only via the
-opt-in `tools/run-qemu-tests.sh` path, not the default boot sequence
+opt-in `tools/smoke/run-qemu-tests.sh` path, not the default boot sequence
 COMP-QM-01 would need to hook into.
 
 ## 6. Reconciliation with the Wave α-02 draft this file supersedes

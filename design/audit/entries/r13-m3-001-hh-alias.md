@@ -6,7 +6,7 @@ The higher-half kernel virtual address space (0xFFFF_8000_0000_0000) requires an
 
 ## Intended Sequence
 
-Four assembly lines inserted in `tools/boot_stub.S` after PDPT[0..3] population and before CR3 load:
+Four assembly lines inserted in `src/kernel/boot/boot_stub.S` after PDPT[0..3] population and before CR3 load:
 
 ```asm
     # R13-m3-001 Phase 1 (#445): higher-half aliasing.
@@ -62,7 +62,7 @@ After build and boot:
 - **Issue #445:** Implement PML4[256] higher-half alias (r13-m3-001 Phase 1)
 - **Issue #480:** Relocate kernel VMA and perform far-jmp to higher-half (r13-m3-002 Phase 2)
 - **r13-preflight §F:** VMA strategy and higher-half setup (references PML4[256] and deferred Phase 2 transition)
-- **tools/boot_stub.S:** Lines 35–42 (new code block)
+- **src/kernel/boot/boot_stub.S:** Lines 35–42 (new code block)
 - **src/kernel/link.ld:** Lines 25–28 (comment update, KERNEL_VMA_HIGHER_HALF symbol)
 
 ## Errata

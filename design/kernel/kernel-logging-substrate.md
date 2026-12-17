@@ -18,7 +18,7 @@ related:
   - src/kernel/boot/uart.pdx                   (polling UART primitives)
   - src/kernel/core/int/exceptions.pdx         (current exc_handle — the single "EXC HALT" call site)
   - src/kernel/core/mm/panic_trace.pdx         (ring buffer stub to be reused)
-  - tools/boot_stub.S                          (80+ ad-hoc `_msg` rodata strings — the migration target)
+  - src/kernel/boot/boot_stub.S                          (80+ ad-hoc `_msg` rodata strings — the migration target)
   - tools/run-smoke.sh                         (contains-in-order fingerprint semantics — the compatibility contract)
 ---
 
@@ -44,7 +44,7 @@ uart_puts` with **no severity, no timestamp, no CPU id, no task
 context, no exception vector, no CR2, no register file**. The exception
 path (`exc_handle`) prints two words (`EXC HALT`) and halts. The panic
 path *does not exist*: `cpu_halt` is a bare `hlt`. The 80+ rodata
-strings in `tools/boot_stub.S` are each one static message with no
+strings in `src/kernel/boot/boot_stub.S` are each one static message with no
 structure, no filter, no post-mortem visibility.
 
 This document specifies the substrate that fixes it, in a phased
@@ -114,8 +114,8 @@ applicable) a downstream owner.
 | Concern                    | Today                                                                                   |
 |----------------------------|-----------------------------------------------------------------------------------------|
 | Emit primitive             | `call uart_puts` with `lea rdi, [rip + xxx_msg]`. Polls THRE; blocking; single-CPU-safe. |
-| Emit sites                 | ~265 `uart_puts` call sites across `src/kernel/**/*.pdx` + `tools/boot_stub.S`.          |
-| Message strings            | 80+ `.global xxx_msg; .ascii "..."` in `tools/boot_stub.S` (~one per witness).           |
+| Emit sites                 | ~265 `uart_puts` call sites across `src/kernel/**/*.pdx` + `src/kernel/boot/boot_stub.S`.          |
+| Message strings            | 80+ `.global xxx_msg; .ascii "..."` in `src/kernel/boot/boot_stub.S` (~one per witness).           |
 | Severity                   | None. Every line has the same weight.                                                    |
 | Filter                     | None. Every line always emits.                                                           |
 | Timestamp                  | None. TSC is available (`rdtsc` encoded — used by `kind_timer.pdx`, `lapic_isr.pdx`).    |
@@ -620,7 +620,7 @@ unsafe {
 
 `FILE_ID` is a compile-time-known u64 index into a per-file rodata
 symbol table (`_klog_files[]`) generated at build-time by a
-`tools/gen-file-ids.sh` pass that indexes every `.pdx` under
+`tools/gates/gen-file-ids.sh` pass that indexes every `.pdx` under
 `src/kernel/`. Line numbers are passed as immediates by the author
 (no `__LINE__` macro; discipline: hand-write the current line at
 authorship).
@@ -716,7 +716,7 @@ tag)`. Batched by subsystem to keep each PR small:
 - **M7-e**: `core/fs/*.pdx` + `core/tty/*.pdx` (~40 sites)
 - **M7-f**: `core/uart/*.pdx` + `core/loader/*.pdx` (~15 sites)
 - **M7-g**: `boot/kernel_main.pdx`  (~100+ sites; the largest, all boot witnesses)
-- **M7-h**: `tools/boot_stub.S`     (rodata strings kept, but rewritten as `.global _tag_xxx: .ascii "xxx OK\0"` — no trailing `\n` since klog appends the `\n` after the tag)
+- **M7-h**: `src/kernel/boot/boot_stub.S`     (rodata strings kept, but rewritten as `.global _tag_xxx: .ascii "xxx OK\0"` — no trailing `\n` since klog appends the `\n` after the tag)
 
 Every M7 sub-issue asserts: **all fingerprint files pass unchanged**
 before landing.

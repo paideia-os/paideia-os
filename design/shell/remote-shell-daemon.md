@@ -261,7 +261,7 @@ Placement rationale: AFTER the daemon bringups above (so the broker table has ev
 
 ## 11 Fingerprint allowlist entries
 
-All four `REMOTE_SHELL * OK` fingerprints are added to `tools/verify-fingerprint-coverage.sh`'s allowlist with the retire-when-R137.M2-lands reason. Each entry explains:
+All four `REMOTE_SHELL * OK` fingerprints are added to `tools/gates/verify-fingerprint-coverage.sh`'s allowlist with the retire-when-R137.M2-lands reason. Each entry explains:
 
 1. Which function emits it,
 2. Why no production path reaches it at M1 (no TCP accept path; no `KIND_REMOTE_SHELL` cap-invoke surface),
@@ -383,5 +383,5 @@ None of these block R137.M1 landing; each is a specific R137.M2 question.
 - `src/kernel/core/svc/jail_supervisor.pdx` — the daemon this one is modeled on (one-for-one shape).
 - `src/kernel/core/svc/shell_session.pdx` — the name-copy byte-loop idiom.
 - `src/kernel/boot/witness/r31_respawn.pdx` — why endpoint 24, not 23 (header L250-280).
-- `tools/verify-fingerprint-coverage.sh` — allowlist entries for the four `OK` tags.
+- `tools/gates/verify-fingerprint-coverage.sh` — allowlist entries for the four `OK` tags.
 - `feedback_pdx_encoder_pitfalls` — the encoder discipline this daemon observes.

@@ -15,7 +15,7 @@ blocks:
 touching:
   - src/kernel/core/tty/line_buffer.pdx                     (new file — ~85 LOC incl. justifications)
   - src/kernel/boot/kernel_main.pdx                         (witness block after tty_vops_witness_done at line 4309; ~70 LOC)
-  - tools/boot_stub.S                                       (2 rodata additions: tty_line_ok_msg, tty_line_fail_msg)
+  - src/kernel/boot/boot_stub.S                                       (2 rodata additions: tty_line_ok_msg, tty_line_fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt                (marker: `R16 TTY LINE OK`)
   - tests/r15/expected-boot-r15-ring3.txt                   (marker)
   - tests/r15/expected-boot-r15-process.txt                 (marker)
@@ -204,7 +204,7 @@ deferred literal AC does NOT block subsystem closure.
   symbols.** Introduced by this module.
 - **`tty_line_ok_msg` / `tty_line_fail_msg` symbols in `boot_stub.S`.**
   Added alongside the R16.M5-002 witness strings at approximately
-  lines 775-782 of `tools/boot_stub.S`.
+  lines 775-782 of `src/kernel/boot/boot_stub.S`.
 
 ### 2.3 Encoder gaps
 
@@ -928,7 +928,7 @@ all three R14B/R15 expected-output files, inserted immediately
 after the `R16 TTY VOPS OK` line and before the `LOADER OK` /
 `R15 IDLE TASK OK` line.
 
-### 5.4 String data — `tools/boot_stub.S`
+### 5.4 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the R16.M5-002 witness strings (currently
 `tty_vops_ok_msg` / `tty_vops_fail_msg` at approximately lines
@@ -1173,7 +1173,7 @@ would surface here (and at ~a dozen other witnesses first).
 |   - Sub-test D (1 reset call + 2 state checks)              |   ~9       |
 |   - Sub-test E (256-fill loop + full-probe + state checks)  |  ~24       |
 |   - fail/success labels + marker emit + push/pop r12        |  ~13       |
-| `tools/boot_stub.S` (2 messages)                            |  ~10       |
+| `src/kernel/boot/boot_stub.S` (2 messages)                            |  ~10       |
 | 3 expected-output fingerprint files (1 marker each)         |   ~3       |
 | `design/kernel/r16-m5-003-tty-line-buffer.md` (this doc)    | (this)     |
 | **Total executable / testing / test-data**                  | **~183**   |

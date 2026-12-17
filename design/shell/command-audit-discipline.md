@@ -312,7 +312,7 @@ convention only.
 ```
 
 Four "OK" fingerprints are allowlisted in
-`tools/verify-fingerprint-coverage.sh` with retirement conditions
+`tools/gates/verify-fingerprint-coverage.sh` with retirement conditions
 tied to the production dispatch surface landing (R127.M5+ shell
 parent, R135 jail supervisor, R137 remote-shell wiring
 begin+end). The verify op's retirement is tied to the R139.M6

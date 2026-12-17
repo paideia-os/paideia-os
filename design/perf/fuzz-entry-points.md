@@ -378,7 +378,7 @@ Until that witness lands, the smoke acceptance for R141.M3 is the
 single `FUZZ ENTRY INIT` fingerprint on every boot, and the three
 `MICROBENCH REGISTER` lines (one for each fuzz site) immediately
 following it in the klog ring. The fingerprint coverage script in
-`tools/verify-fingerprint-coverage.sh` is the natural home for the
+`tools/gates/verify-fingerprint-coverage.sh` is the natural home for the
 `FUZZ ENTRY INIT` assertion; that script's update lands with the
 witness milestone (M4), not here.
 

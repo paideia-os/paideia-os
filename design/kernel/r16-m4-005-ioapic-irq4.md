@@ -16,7 +16,7 @@ blocks:
 touching:
   - src/kernel/core/apic/ioapic.pdx                      (REPLACE — remove 3 unused stubs; add 4 real primitives: ioapic_write, ioapic_read, ioapic_route_irq, ioapic_irq4_init — ~180 LOC net)
   - src/kernel/boot/kernel_main.pdx                      (witness block — ~75 LOC after last-landed R16.M4-004 witness at line 3953)
-  - tools/boot_stub.S                                    (2 rodata additions: ioapic_irq4_ok_msg, ioapic_irq4_fail_msg — ~10 LOC)
+  - src/kernel/boot/boot_stub.S                                    (2 rodata additions: ioapic_irq4_ok_msg, ioapic_irq4_fail_msg — ~10 LOC)
   - tests/r14b/expected-boot-r14b-loader.txt             (marker: `R16 IOAPIC IRQ4 OK`)
   - tests/r15/expected-boot-r15-ring3.txt                (marker)
   - tests/r15/expected-boot-r15-process.txt              (marker)
@@ -1063,7 +1063,7 @@ Emitted via `uart_puts` on `ioapic_irq4_ok_msg`. Marker added to
 all three R14B/R15 expected-output files, inserted immediately
 after `R16 IDT VEC24 OK`.
 
-### 5.4 String data — `tools/boot_stub.S`
+### 5.4 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the last-landed R16.M4-004 witness strings (after
 line 732):

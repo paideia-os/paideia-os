@@ -445,7 +445,7 @@ Fingerprints emitted at M5:
 
 Only the `INIT OK` tag reaches the smoke-mode wire at M5 (the substrate
 has no production caller yet). The other `OK` tags are allowlisted
-upstream in `tools/verify-fingerprint-coverage.sh`; they retire from
+upstream in `tools/gates/verify-fingerprint-coverage.sh`; they retire from
 the allowlist when R127.M6 lands the KIND_JOB op surface with an
 asserting smoke-mode golden.
 

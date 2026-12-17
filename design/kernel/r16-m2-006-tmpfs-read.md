@@ -47,7 +47,7 @@ blocks:
 touching:
   - src/kernel/core/fs/tmpfs/read.pdx             (new module — `tmpfs_read`; ~110 LOC)
   - src/kernel/boot/kernel_main.pdx               (witness block ~80 LOC)
-  - tools/boot_stub.S                             (128-byte destination buffer + 2 message strings; ~18 LOC)
+  - src/kernel/boot/boot_stub.S                             (128-byte destination buffer + 2 message strings; ~18 LOC)
   - tests/r14b/expected-boot-r14b-loader.txt      (marker: "R16 TMPFS READ OK")
   - tests/r15/expected-boot-r15-ring3.txt         (marker)
   - tests/r15/expected-boot-r15-process.txt       (marker)
@@ -989,7 +989,7 @@ Four sub-tests, one marker (matches the two acceptance criteria
 
 ### 9.1 Witness fixture — destination buffer + message strings
 
-In `tools/boot_stub.S`, immediately after the `tmpfs_write_fail_msg`
+In `src/kernel/boot/boot_stub.S`, immediately after the `tmpfs_write_fail_msg`
 string (~line 560):
 
 ```s

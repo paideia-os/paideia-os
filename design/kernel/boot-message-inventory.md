@@ -8,7 +8,7 @@ issues:
   - "R49.M2-003 (#1575): release boot status presentation"
   - "R49.M3-001 (#1576): release-mode boot witness + regression gate"
 status: R49 initial landing — methodology + classification live; per-line
-        table is generated on demand from `tools/generate-boot-inventory.sh`
+        table is generated on demand from `tools/dev/generate-boot-inventory.sh`
 related:
   - design/kernel/kernel-logging-substrate.md   (klog substrate)
   - design/kernel/boot-presentation.md          (M2-003 spec)
@@ -16,7 +16,7 @@ related:
   - src/kernel/core/klog/emit.pdx                (klog_emit_core mute gate)
   - src/kernel/boot/uart.pdx                     (uart_puts mute gate)
   - src/kernel/core/klog/present.pdx             (release presentation)
-  - tools/generate-boot-inventory.sh             (mechanical inventory generator)
+  - tools/dev/generate-boot-inventory.sh             (mechanical inventory generator)
   - tools/run-smoke.sh                           (boot_release regression gate)
 ---
 
@@ -30,7 +30,7 @@ REMOVE. Two things make a static hand-typed table the wrong artifact:
 
 1. **Scale.** The mechanical sweep in §3 finds `578` `call
    klog_s1*/klog_emit_core/uart_puts` sites in `src/kernel/**` plus
-   `363` `.ascii`/`.asciz` strings in `tools/boot_stub.S`. A static
+   `363` `.ascii`/`.asciz` strings in `src/kernel/boot/boot_stub.S`. A static
    table with ~900 rows would be out of date the day it lands.
 
 2. **Locality of information.** The classification (RELEASE / DEBUG /
@@ -42,7 +42,7 @@ REMOVE. Two things make a static hand-typed table the wrong artifact:
 The deliverable is therefore a **methodology + classification policy
 + regenerable table**. The regenerable table is written to
 `build/boot-message-inventory.tsv` by
-`tools/generate-boot-inventory.sh`; this doc pins its shape and the
+`tools/dev/generate-boot-inventory.sh`; this doc pins its shape and the
 rules that generate it.
 
 ## 1. Population sources
@@ -56,7 +56,7 @@ mechanical sources:
 | 1 | `src/kernel/**/*.pdx` + `src/user/**/*.pdx` — `call klog_s1*`               | `klog_emit_core`     | Structured witness / diagnostic line               |
 | 2 | Same — `call klog_emit_core` (direct)                                       | `klog_emit_core`     | Same                                               |
 | 3 | Same — `call uart_puts`                                                     | `uart_puts`          | Raw string (typically boot_stub .ascii fixtures)   |
-| 4 | `tools/boot_stub.S` — `.global X_msg` + `.ascii "..."`                      | Referenced by (3)    | Static message text (`banner_art`, `kpti_ok_msg`, …) |
+| 4 | `src/kernel/boot/boot_stub.S` — `.global X_msg` + `.ascii "..."`                      | Referenced by (3)    | Static message text (`banner_art`, `kpti_ok_msg`, …) |
 | 5 | `src/user/**` — libc `puts` / `write(1, ...)`                               | `sys_write` on fd 1  | Userspace-visible output (`SHELL START`, `$`, …)   |
 
 Sources (1)–(4) are what R49 muted-in-release replaces with the
@@ -68,7 +68,7 @@ better.
 ## 2. Aggregate counts (snapshot)
 
 Numbers below are the mechanical counts at the R49-landing commit.
-`tools/generate-boot-inventory.sh` regenerates the same counts on
+`tools/dev/generate-boot-inventory.sh` regenerates the same counts on
 every run; a divergence between this section and the generator's
 output is a signal that the emit surface has changed and this section
 should be re-pinned.
@@ -77,7 +77,7 @@ should be re-pinned.
 |--------|-------|-------|
 | `call klog_s1*` (all arities) + `call klog_emit_core` | ~510 | Structured witness stream |
 | `call uart_puts` in `src/kernel/**` | 65   | Raw literal emits (bootstub fixtures + a few witnesses) |
-| `.ascii` / `.asciz` in `tools/boot_stub.S`             | 363  | Static message text |
+| `.ascii` / `.asciz` in `src/kernel/boot/boot_stub.S`             | 363  | Static message text |
 | Userspace `sys_write` sites (out of scope for R49)     | –    | Not muted; not counted here |
 
 A typical boot under `boot_r17_shell_echo_hello` renders ~530 lines
@@ -87,7 +87,7 @@ byte; it only produces a distinct, curated RELEASE stream.
 
 ## 3. Mechanical enumeration
 
-`tools/generate-boot-inventory.sh` produces
+`tools/dev/generate-boot-inventory.sh` produces
 `build/boot-message-inventory.tsv` with one row per emit site. Columns:
 
     file<TAB>line<TAB>primitive<TAB>message_symbol<TAB>class
@@ -101,7 +101,7 @@ Extraction rules:
 - **uart_puts sites**: `grep -rEn 'call uart_puts\b'` under `src/kernel/**`. The `message_symbol` is the `[rip + X]` argument
   passed in rdi immediately above the call.
 - **boot_stub fixtures**: every `.global` symbol in
-  `tools/boot_stub.S` followed by an `.ascii`/`.asciz` directive.
+  `src/kernel/boot/boot_stub.S` followed by an `.ascii`/`.asciz` directive.
 
 ## 4. Classification policy
 
@@ -129,7 +129,7 @@ mechanism, only RELEASE rows survive on the wire in release mode
   This column exists so that future landings can name a message as
   removable, but at R49 the answer is "none".
 
-The classification is applied by `tools/generate-boot-inventory.sh`
+The classification is applied by `tools/dev/generate-boot-inventory.sh`
 per these rules:
 
 - boot_stub symbol matches `^banner_(art|msg)$` → RELEASE.
@@ -154,8 +154,8 @@ scattering release output across the tree.
 
 ## 6. Regeneration recipe
 
-    $ bash tools/generate-boot-inventory.sh
-    [inventory] scanning src/kernel + src/user + tools/boot_stub.S
+    $ bash tools/dev/generate-boot-inventory.sh
+    [inventory] scanning src/kernel + src/user + src/kernel/boot/boot_stub.S
     [inventory] wrote build/boot-message-inventory.tsv (rows=…)
     [inventory] release=… debug=… remove=…
 

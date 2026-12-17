@@ -161,7 +161,7 @@ failed assertion.
 |--------------------------------------------------|------------|
 | `src/kernel/core/fs/vfs_close.pdx`               | new, ~85 LOC |
 | `src/kernel/boot/kernel_main.pdx`                | +~50 LOC witness (single block after `vfs_open_witness_done`) |
-| `tools/boot_stub.S`                              | +2 rodata strings (`vfs_close_ok_msg`, `vfs_close_fail_msg`) |
+| `src/kernel/boot/boot_stub.S`                              | +2 rodata strings (`vfs_close_ok_msg`, `vfs_close_fail_msg`) |
 | `tests/r14b/expected-boot-r14b-loader.txt`       | +1 line `R16 VFS CLOSE OK` after `R16 VFS OPEN OK` |
 | `tests/r15/expected-boot-r15-ring3.txt`          | +1 line, same position |
 | `tests/r15/expected-boot-r15-process.txt`        | +1 line, same position |

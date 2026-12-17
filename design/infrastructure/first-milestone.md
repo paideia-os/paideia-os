@@ -32,7 +32,7 @@ Already in place after the Phase-0 scaffolding commit:
 
 - `src/kernel/boot/entry.pdx` — `module PaideiaKernel`, with `_start = unsafe { cli; hlt; jmp $-1 }`.
 - `src/kernel/link.ld` — ELF64 at 1 MiB load address, `ENTRY(_start)`.
-- `tools/build.sh`, `tools/run-qemu.sh`, `tools/find-paideia-as.sh` — the build/run chain (BS-D3..D6).
+- `tools/build.sh`, `tools/run-qemu.sh`, `tools/lib/find-paideia-as.sh` — the build/run chain (BS-D3..D6).
 - `tools/paideia-as/` — submodule pinned at `v0.4.0` (BS-D1).
 
 ### 1.1 Phase-0 smoke verification

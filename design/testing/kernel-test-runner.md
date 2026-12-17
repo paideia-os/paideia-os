@@ -33,7 +33,7 @@ This monorepo already has two independent test-witness lineages under
 
 Without a written-down target shape, a THIRD subsystem's test battery
 would either copy compositor's shape, copy postui-desktop's shape, or
-invent a fourth — and the next `tools/run-qemu-tests.sh`-style
+invent a fourth — and the next `tools/smoke/run-qemu-tests.sh`-style
 consumer would need bespoke logic per subsystem forever. This doc
 freezes the target shape; §4 tracks which existing batteries already
 conform.
@@ -110,7 +110,7 @@ wiring a new subsystem's runner, not after the link fails.
 
 ### (d) `run-qemu.sh` boots the runner and greps fingerprints
 
-`tools/run-qemu-tests.sh` (Wave π / π-04) is the thin wrapper: it does
+`tools/smoke/run-qemu-tests.sh` (Wave π / π-04) is the thin wrapper: it does
 not reimplement QEMU invocation, it calls `tools/run-qemu.sh` per
 runner ELF and greps the resulting serial log for that runner's
 summary-line prefix, reporting per-suite pass/fail and exiting
@@ -126,7 +126,7 @@ script's own header for the exact contract.
   ring-3 process making straight-line function calls. A witness that
   needs two cooperating processes (like `echo_client.pdx` /
   `echo_server.pdx`) is a different shape entirely (a boot-smoke
-  fixture under `tools/boot/`, not a `tests/kernel/<subsystem>/test_
+  fixture under `tools/smoke/boot/`, not a `tests/kernel/<subsystem>/test_
   harness/`) and out of scope here.
 * No claim that every existing `tests/kernel/**` witness must be
   migrated to this shape immediately — §4 tracks the gap honestly
@@ -143,7 +143,7 @@ script's own header for the exact contract.
 | `acpi` | 7 of 9 | `*_synth_witness` | `!{mem}@{}` | none (host L1 only) | Run natively via `host-test.sh --gated`; klog calls are weak no-ops there. `gpe_synth` and `evt_route_synth` need privileged effects (L3). |
 
 Every other `tests/kernel` witness runs natively in the `kernel` suite (`host-test.sh --gated kernel`, any effect row):
-370 of 421 files pass; `tools/rules/l1-kernel-xfail.tsv` lists the rest with the reason, and may only shrink.
+370 of 421 files pass; `tools/gates/rules/l1-kernel-xfail.tsv` lists the rest with the reason, and may only shrink.
 
 A new subsystem's test battery should target the `compositor` row's
 shape from its first file, not the `postui-desktop` row's.

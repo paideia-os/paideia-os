@@ -253,7 +253,7 @@ Sections 1.1–1.5 describe the policy as it will stand once R32 has
 provisioned `paideia_root_pk` and landed the ML-DSA-65 primitive. Until
 then the tree is in what this document names the **scaffold epoch**: no
 signing key exists, so every signature field the build produces is
-bytewise zero — the `.pdxsig` section from `tools/sign-efi.sh`, the
+bytewise zero — the `.pdxsig` section from `tools/image/sign-efi.sh`, the
 PdxFS-lite superblock signature, the registry-v2 signature field. R25.M5
 and R28.M1 both call this the "dev bypass"; the name understates it, and
 the understatement is the risk.

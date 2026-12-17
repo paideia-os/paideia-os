@@ -16,7 +16,7 @@ today with no cross-reference between their histories:
   handlers, `KIND_A11Y_NODE` dispatch, `sys_sched_wait_ns`) and 25
   kernel-linked unit/integration tests under
   `tests/kernel/{compositor,postui-desktop}/`. **No `fn main` exists
-  anywhere in the directory**, and `tools/build-user.sh` explicitly
+  anywhere in the directory**, and `tools/build/build-user.sh` explicitly
   excludes `compositor/*` (along with `a11y/`, `color/`, `ime/`,
   `input_server/`, `libpaideia_ui/`, `postui-desktop/`) from the
   `SHELL_OBJECTS`/`INIT_OBJECTS` link step (paideia-os #2344, to keep

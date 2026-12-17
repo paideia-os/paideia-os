@@ -17,7 +17,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/user_read.pdx                        (NEW helper: user_write_u32_via_walk)
   - src/kernel/core/syscall/dispatch.pdx                         (dispatch_wait4_writeback: raw store → helper call)
-  - tools/verify-syscall-dispatch.sh                             (check 13 accepts the helper-call form)
+  - tools/gates/verify-syscall-dispatch.sh                             (check 13 accepts the helper-call form)
   - tests/r17/expected-boot-r17-init.txt                         (fingerprint: status=0 → status=42)
   - design/kernel/r16-m3-737-dispatch-wait4-writeback-kpti.md    (this doc)
 related:
@@ -184,7 +184,7 @@ Same return convention as `dispatch_write_efault`.
 
 ## 6. Test/verify updates
 
-### 6.1 `tools/verify-syscall-dispatch.sh` — check 13
+### 6.1 `tools/gates/verify-syscall-dispatch.sh` — check 13
 
 The pre-existing check for the wstatus writeback grep'd for `mov (DWORD|QWORD) PTR [rsi]` within 30 instructions after `sys_wait_body`. With the raw store replaced by a helper call, that pattern no longer appears. Updated to accept either the raw-store shape (legacy tolerance) or the helper-call shape:
 
@@ -217,7 +217,7 @@ REAPED
 ### 7.2 Verifier
 
 ```
-$ bash tools/verify-syscall-dispatch.sh build/kernel.elf
+$ bash tools/gates/verify-syscall-dispatch.sh build/kernel.elf
 [ok]   ID 61 (wait4): wstatus writeback present
 Verification: 15 / 15 checks passed
 KERNEL SYSCALL DISPATCH OK
@@ -287,6 +287,6 @@ Still remaining: `pid=23` instead of `pid=2` (or whatever the first free pid pos
 |------|--------|
 | `src/kernel/core/syscall/user_read.pdx` | Added `user_write_u32_via_walk` (~110 lines including comments) |
 | `src/kernel/core/syscall/dispatch.pdx` | `dispatch_wait4_writeback`: raw `mov [rsi], edx` → `call user_write_u32_via_walk`, with push/pop discipline for rax survival |
-| `tools/verify-syscall-dispatch.sh` | Check 13 accepts either raw-store or helper-call form; window widened -A 30 → -A 40 |
+| `tools/gates/verify-syscall-dispatch.sh` | Check 13 accepts either raw-store or helper-call form; window widened -A 30 → -A 40 |
 | `tests/r17/expected-boot-r17-init.txt` | Line 28: `status=0` → `status=42` |
 | `design/kernel/r16-m3-737-dispatch-wait4-writeback-kpti.md` | This doc |

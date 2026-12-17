@@ -12,7 +12,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/handlers/sys_wait.pdx           (NEW module)
   - src/kernel/boot/kernel_main.pdx                         (witness block, ~110 LOC)
-  - tools/boot_stub.S                                       (2 rodata strings)
+  - src/kernel/boot/boot_stub.S                                       (2 rodata strings)
   - tests/r15/expected-boot-r15-process.txt                 (marker line, contains-in-order)
   - tests/r15/expected-boot-r15-ring3.txt                   (marker line, contains-in-order)
   - tests/r14b/expected-boot-r14b-loader.txt                (marker line, contains-in-order)
@@ -735,7 +735,7 @@ sys_wait_witness_fail:
 sys_wait_witness_exit:
 ```
 
-**Rodata strings (added to `tools/boot_stub.S`):**
+**Rodata strings (added to `src/kernel/boot/boot_stub.S`):**
 
 ```
 # R15-M6-005 (#556): sys_wait witness success message
@@ -858,7 +858,7 @@ matching stays byte-identically green.
 |-------------------------------------------------------------------|-----------|
 | `src/kernel/core/syscall/handlers/sys_wait.pdx` (NEW)             | +60       |
 | `src/kernel/boot/kernel_main.pdx` (witness block)                 | +110      |
-| `tools/boot_stub.S` (2 rodata strings)                            | +8        |
+| `src/kernel/boot/boot_stub.S` (2 rodata strings)                            | +8        |
 | `tests/r15/expected-boot-r15-process.txt`                         | +1        |
 | `tests/r15/expected-boot-r15-ring3.txt`                           | +1        |
 | `tests/r14b/expected-boot-r14b-loader.txt`                        | +1        |
@@ -1133,4 +1133,4 @@ For the debugger-agent if the witness reports FAIL:
   - `f6195ed` (phys_alloc callee-save fix)
   - `3e6a550` (self-IPI callee-save audit)
 - Prior-art rodata addition to boot_stub.S:
-  - `tools/boot_stub.S:374-382` (sys_exit witness msgs)
+  - `src/kernel/boot/boot_stub.S:374-382` (sys_exit witness msgs)

@@ -32,7 +32,7 @@ Resides in .bss (zero-initialized on boot). Incremented by handle_timer on each 
 
 ### 2. Tick message constant
 
-Declared in tools/boot_stub.S:
+Declared in src/kernel/boot/boot_stub.S:
 ```asm
 .global _tick_msg
 .align 8

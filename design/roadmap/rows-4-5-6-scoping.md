@@ -946,7 +946,7 @@ issues:
   elf64 src/tools/mkfs-pdxb/main.pdx -o /tmp/main.o` — i.e. it already
   uses the existing raw `--emit elf64` selector (no special host target
   needed at the paideia-as CLI level at all) and links the result with a
-  host toolchain via `tools/mkfs-pdxb.sh` (paideia-os #1861's own "Files
+  host toolchain via `tools/image/mkfs-pdxb.sh` (paideia-os #1861's own "Files
   touched" list). **This mechanism already exists, already works, and
   its one real defect (`movzx`/`movsx` unreachable, #1329) is already
   fixed and pinned** (§0.2). There is no open host-build gap here either.

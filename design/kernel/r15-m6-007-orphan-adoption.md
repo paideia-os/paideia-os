@@ -11,7 +11,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/handlers/sys_exit.pdx           (add orphan_adopt helper + patch sys_exit_body integration point)
   - src/kernel/boot/kernel_main.pdx                         (witness block, ~85 LOC)
-  - tools/boot_stub.S                                       (2 rodata strings)
+  - src/kernel/boot/boot_stub.S                                       (2 rodata strings)
   - tests/r15/expected-boot-r15-process.txt                 (marker line, contains-in-order)
   - tests/r15/expected-boot-r15-ring3.txt                   (marker line, contains-in-order)
   - tests/r14b/expected-boot-r14b-loader.txt                (marker line, contains-in-order)
@@ -742,7 +742,7 @@ orphan_adoption_witness_fail:
 orphan_adoption_witness_exit:
 ```
 
-**Rodata strings (added to `tools/boot_stub.S`):**
+**Rodata strings (added to `src/kernel/boot/boot_stub.S`):**
 
 ```
 # R15-M6-007 (#558): orphan_adoption witness success message
@@ -864,7 +864,7 @@ sys_execve_witness_exit in kernel_main (line 1039).
 |-------------------------------------------------------------------|-----------|
 | `src/kernel/core/syscall/handlers/sys_exit.pdx` (helper + patch)  | +30       |
 | `src/kernel/boot/kernel_main.pdx` (witness block)                 | +85       |
-| `tools/boot_stub.S` (2 rodata strings)                            | +8        |
+| `src/kernel/boot/boot_stub.S` (2 rodata strings)                            | +8        |
 | `tests/r15/expected-boot-r15-process.txt`                         | +1        |
 | `tests/r15/expected-boot-r15-ring3.txt`                           | +1        |
 | `tests/r14b/expected-boot-r14b-loader.txt`                        | +1        |
@@ -1200,4 +1200,4 @@ For the debugger-agent if the witness reports FAIL:
 - Prior-art fingerprint discipline:
   - `design/kernel/r15-m5-007-fd-table-embed.md` §4.3 (contains-in-order marker addition)
 - Prior-art rodata addition to boot_stub.S:
-  - `tools/boot_stub.S:355-395` (task_new / pool / sys_exit / sys_wait / sys_execve witness msgs)
+  - `src/kernel/boot/boot_stub.S:355-395` (task_new / pool / sys_exit / sys_wait / sys_execve witness msgs)

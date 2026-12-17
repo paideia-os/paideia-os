@@ -81,7 +81,7 @@ Sort within each table: **Maturity ASC** (STUB first), then **Dependent count DE
 
 | Repo/Binary | Location | Maturity | Status | OS changes | Summary |
 |---|:-:|:-:|:-:|:-:|---|
-| `postui-desktop` | in-tree | STUB | 🔴 | 0 | Skeleton `entry.pdx` + launcher/status-bar/terminal-widget modules; `init` never forks/execves it; excluded from `tools/build-user.sh` link step. |
+| `postui-desktop` | in-tree | STUB | 🔴 | 0 | Skeleton `entry.pdx` + launcher/status-bar/terminal-widget modules; `init` never forks/execves it; excluded from `tools/build/build-user.sh` link step. |
 | [`svc-compositor`](https://github.com/paideia-os/svc-compositor) | sat | PARTIAL | 🟡 | 0 | **v1.4.0.** Real window table, damage/commit decode, 60Hz render loop, focus-routed input pump, screenshot/query; scanout blit still WEAK-stub. Does not yet consume the kernel-side `KIND_SURFACE`/`KIND_FRAMEBUFFER`/`KIND_SEAT` wiring. |
 | [`svc-wm`](https://github.com/paideia-os/svc-wm) | sat | PARTIAL | 🟡 | 0 | **v1.1.0-src.** Real tiling, decoration, Alt+Space/Alt+Tab/Alt+F4 dispatch; `KIND_INPUT_FOCUS` mint floor-only/ENOSYS on a documented kernel syscall-arity gap. |
 | `compositor` (in-tree library) | in-tree | PARTIAL | 🟡 | 0 | 35 real PWP-vocabulary modules + 25 unit/integration tests + complete kernel cap_invoke wiring — but no `fn main` anywhere, excluded from link step. Real code, zero linked entry point. |

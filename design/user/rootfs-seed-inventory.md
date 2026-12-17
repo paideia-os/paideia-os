@@ -193,7 +193,7 @@ is needed because the top-level short-circuit already covers them.
   rodata; no callable surface. Retired at R108.M2 in favour of the real
   founder-fingerprint symbols.
 * `src/user/init.pdx` — one-line `call rootfs_seed_run` insertion in _start
-* `tools/build-user.sh` — rootfs_seed.o AND founder_constants.o join
+* `tools/build/build-user.sh` — rootfs_seed.o AND founder_constants.o join
   INIT_OBJECTS
 
 ## Argv posture (R62.M1-006, #1837)

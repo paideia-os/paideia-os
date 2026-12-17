@@ -797,14 +797,14 @@ Same incremental-stamp discipline, same filtered `-link` obj-dir staging
 for any object that references a runtime-hostless intrinsic (by §2.4,
 this wave's TLS crypto calls are the new candidates for a
 `tools/user-net-crypto-stub.pdx` substitution, exactly analogous to
-`tools/user-sign-stub.pdx`'s role for `pdxb_sign.o` — **only needed if**
+`tools/build/user-sign-stub.pdx`'s role for `pdxb_sign.o` — **only needed if**
 paideia-as's eventual SHA-256/HKDF/X25519/Ed25519 intrinsics land with
 the same "extern-C thunk with no userspace host" shape `mldsa65_sign`
 did; confirm at §12.4 escalation time, don't assume). Same parallel
 tool-ELF build, same `.elf` copy into `build/user/` for
 `userbin_embed.S`'s `.incbin` lines.
 
-### 9.3 `tools/userbin_embed.S` + `bin_seeds.pdx`
+### 9.3 `tools/build/userbin_embed.S` + `bin_seeds.pdx`
 
 Five new `.incbin` lines (one per CLI; libraries are not directly
 embedded, only linked) and five new `/bin/<tool>` seed rows in

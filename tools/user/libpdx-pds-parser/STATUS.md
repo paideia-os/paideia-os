@@ -2360,7 +2360,7 @@ finalised; the line-editor primitive is the standing M6 commitment).
       previous turn's `timestamp_us`.
 - [ ] **R229.M10.5** (deferred) -- 500-turn smoke golden corpus
       under `smoke/turn-fingerprint-m10.golden.txt`; harness
-      lives at `tools/verify-fingerprint-coverage.sh`.
+      lives at `tools/gates/verify-fingerprint-coverage.sh`.
 
 ### R227.M3 -- Import resolution + module graph (paideia-os#2705, landed)
 

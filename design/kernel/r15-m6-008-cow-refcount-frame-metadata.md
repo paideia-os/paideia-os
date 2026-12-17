@@ -13,7 +13,7 @@ touching:
   - src/kernel/core/mm/phys_alloc.pdx           (+2 store instructions after bit-set)
   - src/kernel/core/mm/phys_free.pdx            (+refcount decref-guard block)
   - src/kernel/boot/kernel_main.pdx             (witness block, ~45 LOC)
-  - tools/boot_stub.S                           (2 rodata strings, +8 lines)
+  - src/kernel/boot/boot_stub.S                           (2 rodata strings, +8 lines)
   - tests/r15/expected-boot-r15-ring3.txt       (marker line, contains-in-order)
   - tests/r15/expected-boot-r15-process.txt     (marker line, contains-in-order)
   - design/kernel/r15-m6-008-cow-refcount-frame-metadata.md (this file)
@@ -593,7 +593,7 @@ fm_done:
 Together, checks 4 and 5 exercise both branches of the refcount
 guard and prove the invariant §3.6.
 
-### 5.4 Rodata strings (append to `tools/boot_stub.S`)
+### 5.4 Rodata strings (append to `src/kernel/boot/boot_stub.S`)
 
 ```asm
 # R15-M6-008 (#559): frame_meta refcount witness success message
@@ -663,7 +663,7 @@ returns, so the outer-function view is moot.
 | `src/kernel/core/mm/phys_alloc.pdx` (+3 insns + comment)         | +6        |
 | `src/kernel/core/mm/phys_free.pdx` (decref-guard block)          | +25       |
 | `src/kernel/boot/kernel_main.pdx` (witness block)                | +55       |
-| `tools/boot_stub.S` (2 rodata strings)                           | +10       |
+| `src/kernel/boot/boot_stub.S` (2 rodata strings)                           | +10       |
 | `tests/r15/expected-boot-r15-ring3.txt`                          | +1        |
 | `tests/r15/expected-boot-r15-process.txt`                        | +1        |
 | `design/kernel/r15-m6-008-cow-refcount-frame-metadata.md` (this) | +580      |
@@ -947,7 +947,7 @@ Known follow-ups (not blockers for #559):
   - `src/kernel/core/mm/phys_free.pdx:42-57` — bit-clear path to guard
   - `src/kernel/boot/kernel_main.pdx:90-131` — phys_free witness (predecessor
     marker; new witness lands immediately after)
-  - `tools/boot_stub.S:340-372` — rodata block for `_msg` symbols
+  - `src/kernel/boot/boot_stub.S:340-372` — rodata block for `_msg` symbols
 - Fingerprints (touching):
   - `tests/r15/expected-boot-r15-ring3.txt`
   - `tests/r15/expected-boot-r15-process.txt`

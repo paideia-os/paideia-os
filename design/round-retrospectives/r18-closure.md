@@ -21,7 +21,7 @@ Six milestones were scoped (M1: SMP bring-up; M2: per-CPU CB; M3: locks + atomic
 ### R18.M1 — SMP bring-up (5 issues: #760–#764 + smoke #765 in M2 boundary)
 
 - **#760 INIT-SIPI-SIPI + BSP wake sequence** — LAPIC ICR write ordering per Intel SDM Vol 3A §8.4 landed; BSP walks a hard-coded AP APIC-ID list and dispatches INIT then two SIPIs with the 10-ms/200-µs waits.
-- **#761 AP trampoline (real→prot→long)** — `tools/ap_trampoline.S` blob placed at physical 0x8000; identity-mapped by boot_stub PML4 low-4 GiB. Trampoline own GDT (code64 sel 0x18, data64 sel 0x20); AP jumps to `_ap_entry` in higher-half via `mov ap_entry_slot(%rip), %rax; jmp *%rax`.
+- **#761 AP trampoline (real→prot→long)** — `src/kernel/boot/ap_trampoline.S` blob placed at physical 0x8000; identity-mapped by boot_stub PML4 low-4 GiB. Trampoline own GDT (code64 sel 0x18, data64 sel 0x20); AP jumps to `_ap_entry` in higher-half via `mov ap_entry_slot(%rip), %rax; jmp *%rax`.
 - **#762 Per-CPU stack + AP kernel entry** — Per-AP 16 KiB stacks allocated from `.bss`; `_ap_entry` reads xAPIC ID from MMIO 0xFEE00020, emits `CPU_ID_XX_HELLO` fingerprint, halts.
 - **#763 MADT stopgap** — hard-coded `_ap_apic_ids : [u8; 4]` table pending R20 MADT integration.
 - **#764 boot_smp smoke** — QEMU `-smp 4`; each AP emits its fingerprint; smoke greps for all 4 lines.
@@ -157,7 +157,7 @@ Filed during R18 (all against `paideia-os/paideia-as`):
 | #1290 | Elaborator T0540 (2+ arg trait-method call at lambda-body position) | **OPEN** | Forced raw rdmsr+indirect idiom in every SMP kernel site. Every `[gs:off]` read/write in R18 code carries a "collapse to `mov [gs:N], reg` once PA-R14-001 lands" retrospective note. |
 | — | PerCpuOps SysVRegs recipes | LANDED as `ded3d48` | Encoder ready; kernel consumers gated on #1290. |
 
-The v0.21 tag is de facto shipped commit-by-commit; the paideia-as maintainer (self) declined to cut the formal tag until #1290 resolves so callers don't get stuck on a half-consumable trait. `tools/find-paideia-as.sh` still passes because `MIN_VERSION=0.4.0` and current is `v0.20.1-23`; the version discipline (workspace.version + git tag + CHANGELOG entry moving together at phase close per user memory) is intentionally paused for paideia-as until #1290 lands.
+The v0.21 tag is de facto shipped commit-by-commit; the paideia-as maintainer (self) declined to cut the formal tag until #1290 resolves so callers don't get stuck on a half-consumable trait. `tools/lib/find-paideia-as.sh` still passes because `MIN_VERSION=0.4.0` and current is `v0.20.1-23`; the version discipline (workspace.version + git tag + CHANGELOG entry moving together at phase close per user memory) is intentionally paused for paideia-as until #1290 lands.
 
 ---
 

@@ -83,7 +83,7 @@ Documenting this taxonomy in the process guide would let future preflights speci
 
 5. **§C amendment for `sys_read` (or user-space UART RX ring)** — the §C freeze intentionally omits `sys_read`, which means the R13 shell cannot be interactive by design. R14 either amends §C to add read syscalls (canonical) or lands a user-space UART RX ring polled from `sys_yield` (non-canonical, R14-only workaround). Either way, this unblocks M7 interactive shell, Rev-1 M8 shell v2, and Rev-2 M9 VFS.
 
-6. **User linker + `tools/build-user.sh`** — compile `src/user/*.pdx` under a user-space linker script, `objcopy -O binary`, `.incbin` into `kernel.elf`. Unblocks #435 `shell.bin` embedding, which unblocks ring-3 first jump.
+6. **User linker + `tools/build/build-user.sh`** — compile `src/user/*.pdx` under a user-space linker script, `objcopy -O binary`, `.incbin` into `kernel.elf`. Unblocks #435 `shell.bin` embedding, which unblocks ring-3 first jump.
 
 7. **Chain execution of the deferred Rev-2 milestones**, once steps 1–6 land:
    M8 (kernel-user transition, real ring-3 SYSRET) → M9 (VFS + tmpfs, #485) → M10 (fork/exec/wait, #486, needs PA-R13-012) → M11 (signals, needs §C `sys_signal_register`/`sys_signal_return`) → M12 (exec builtin, needs M10) → M13 (multicore, needs PA-R13-012 + `gs:` prefix + `mfence`) → M14 (ring-3 preemption, needs TSS + real `sched_preempt_to`) → M15 (Rev-2 smoke bundle).

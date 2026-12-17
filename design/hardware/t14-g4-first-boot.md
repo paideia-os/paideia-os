@@ -7,7 +7,7 @@ real-HW smoke).
 + USB-serial adapter + DB-9 null-modem cable + Lenovo Universal USB-C
 Dock Gen 2 (or equivalent DB-9 exposure).
 **Status:** Landable pre-first-light — the artifact
-(`tools/build-image.sh` output) and every dependency in this recipe is
+(`tools/image/build-image.sh` output) and every dependency in this recipe is
 present as of R28.M1 close. Live-boot confirmation is a separate
 operator step whose outcome seeds the R28.M2 fingerprints in
 `tests/hw/`.
@@ -22,13 +22,13 @@ attached serial console, running the R28 MVP image
 
 - `design/roadmap/r19-t14-g4-boot-guide.md` — R19 UEFI-stub first-light
   (predecessor artifact, no kernel loaded).
-- `tools/nvme-hw-smoke.md` — NVMe HW witness (R24.M6 #908; GDB-driven).
-- `tools/xhci-keyboard-smoke.md` — xHCI + HID keyboard witness.
+- `tools/hw/nvme-hw-smoke.md` — NVMe HW witness (R24.M6 #908; GDB-driven).
+- `tools/hw/xhci-keyboard-smoke.md` — xHCI + HID keyboard witness.
 - `design/kernel/serial-console-fallback.md` — the serial capture
   recipes this doc's §5 pulls from (#1003).
-- `tools/run-smoke-hw.sh` — the fingerprint verifier this doc's §6
+- `tools/smoke/run-smoke-hw.sh` — the fingerprint verifier this doc's §6
   hands off to (#1002).
-- `tools/hw-smoke-r51-nvme-t14g4.md` — R51.M8-006 (#1680) unified BDEV
+- `tools/hw/hw-smoke-r51-nvme-t14g4.md` — R51.M8-006 (#1680) unified BDEV
   HW witness; extends this doc's §6.1 with the mount+write+flush+
   unmount+remount+read sequence against the internal NVMe device.
 
@@ -48,15 +48,15 @@ git clone --recursive git@github.com:paideia-os/paideia-os.git
 cd paideia-os
 (cd tools/paideia-as && cargo build --release -p paideia-as)
 bash tools/build.sh                     # kernel.elf     (~15 gates)
-bash tools/build-uefi-stub.sh           # uefi_stub.efi
-bash tools/build-user.sh                # shell/init/true/child_hello
-bash tools/build-image.sh               # ONE command, all four phases
+bash tools/build/build-uefi-stub.sh           # uefi_stub.efi
+bash tools/build/build-user.sh                # shell/init/true/child_hello
+bash tools/image/build-image.sh               # ONE command, all four phases
 ```
 
 Or in one shot:
 
 ```
-bash tools/build-image.sh               # runs all four component builds
+bash tools/image/build-image.sh               # runs all four component builds
 ```
 
 Output: `build/mvp/paideia-mvp.img` — partitionless FAT32 ESP,
@@ -221,7 +221,7 @@ This is the R51.M8-003 (#1677) sequence — mount, snapshot digest,
 write 32 journaled records with the six-step FLUSH barrier order,
 clean unmount, remount, WAL replay, snapshot digest compare — run
 interactively by the operator at the shell prompt rather than emitted
-automatically by the boot log. See `tools/hw-smoke-r51-nvme-t14g4.md`
+automatically by the boot log. See `tools/hw/hw-smoke-r51-nvme-t14g4.md`
 for the full procedure, the fingerprint fields (superblock digest,
 itable digest, WAL-head LBA, `mount_gen`, `blkdev_row_family`), and the
 promotion checklist. No expected values are recorded here or there
@@ -245,7 +245,7 @@ $
 ```
 
 Proves PdxFS-lite mount succeeded, `/etc/hello` file exists in the
-rootfs blob (seeded by `tools/mkfs-pdxfs-lite-seed.sh`), and userspace
+rootfs blob (seeded by `tools/image/mkfs-pdxfs-lite-seed.sh`), and userspace
 `cat` (or shell builtin equivalent) can read the file through the
 `sys_open` / `sys_read` path.
 
@@ -296,14 +296,14 @@ capture tool wrote to a log file — `tio --log` or `cat > log`):
 
 ```
 PAIDEIA_HW_SMOKE=1 PAIDEIA_HW_SMOKE_LOG=/tmp/paideia.log \
-    tools/run-smoke-hw.sh boot
+    tools/smoke/run-smoke-hw.sh boot
 ```
 
 For a single-power-on end-to-end pass through boot + pdxfs + net
 verification:
 
 ```
-PAIDEIA_HW_SMOKE=1 tools/run-smoke-hw.sh all
+PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh all
 ```
 
 Fingerprint files under `tests/hw/expected-hw-{boot,pdxfs,net}.txt`
@@ -370,7 +370,7 @@ Per `design/kernel/serial-console-fallback.md §6`:
 ### 9.6 Shell prompt appears but keyboard input does not echo
 
 - xHCI + HID Boot Keyboard driver did not attach — see
-  `tools/xhci-keyboard-smoke.md` for the diagnostic recipe.
+  `tools/hw/xhci-keyboard-smoke.md` for the diagnostic recipe.
 - On T14 G4 the internal keyboard is an I²C-HID device that requires
   ACPICA (R34) — until then, USB keyboards attached via the dock work
   but the built-in laptop keyboard is dark. Serial-console-only
@@ -409,13 +409,13 @@ After a clean run per §5–7:
 
 ## 11. Cross-references
 
-- `tools/build-image.sh` — R28.M1 #998, MVP image assembly.
-- `tools/mkfs-pdxfs-lite-seed.sh` — R28.M1 #1000, rootfs blob with
+- `tools/image/build-image.sh` — R28.M1 #998, MVP image assembly.
+- `tools/image/mkfs-pdxfs-lite-seed.sh` — R28.M1 #1000, rootfs blob with
   `/etc/hello`.
-- `tools/build-uefi-image.sh` — R28.M1 #999, ESP layout (branded
+- `tools/image/build-uefi-image.sh` — R28.M1 #999, ESP layout (branded
   `/EFI/PAIDEIA/` + fallback `/EFI/BOOT/`).
-- `tools/build-uefi-stub.sh` — R19 UEFI PE32+ stub.
-- `tools/run-smoke-hw.sh` — R28.M2 #1002, fingerprint verifier.
+- `tools/build/build-uefi-stub.sh` — R19 UEFI PE32+ stub.
+- `tools/smoke/run-smoke-hw.sh` — R28.M2 #1002, fingerprint verifier.
 - `design/kernel/serial-console-fallback.md` — R28.M2 #1003, capture
   recipes.
 - `design/roadmap/r19-t14-g4-boot-guide.md` — R19 first-light
@@ -423,7 +423,7 @@ After a clean run per §5–7:
 - `design/hardware/quirks.md §2` — T14 G4 quirks rows.
 - `design/security/pe-secure-boot-signing.md` — why R28.M1 ships
   unsigned + deferred #1001 signing.
-- `tools/hw-smoke-r51-nvme-t14g4.md` — R51.M8-006 #1680, §6.1's
+- `tools/hw/hw-smoke-r51-nvme-t14g4.md` — R51.M8-006 #1680, §6.1's
   unified BDEV HW witness (closes R51.M8).
 
 ---

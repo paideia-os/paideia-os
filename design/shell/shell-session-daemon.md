@@ -331,7 +331,7 @@ ordinal is dropped rather than smearing an adjacent counter.
 
 Four `OK`-tagged fingerprints are extracted by the fingerprint-
 coverage gate and allowlisted in
-`tools/verify-fingerprint-coverage.sh` under
+`tools/gates/verify-fingerprint-coverage.sh` under
 "Wave UMB-W11 R127.M1". Each retires when R127.M2's asserting
 smoke-mode golden drives the matching verb end-to-end:
 

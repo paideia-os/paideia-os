@@ -6,8 +6,8 @@
 **Owners:** acpi + drivers + capabilities
 **Enforcement:** `tools/build.sh` (`[ec-confine]` — storage confinement,
 arity pins, no-widening check), `tests/kernel/cap/ec_query_synth.pdx`
-(three boot fingerprints), `tools/verify-cap-stride.sh`,
-`tools/lint-no-kernel-aml.sh`.
+(three boot fingerprints), `tools/gates/verify-cap-stride.sh`,
+`tools/gates/lint-no-kernel-aml.sh`.
 
 Companion to `design/acpi/embedded-controller.md`, which specifies the
 **ring-3** half. Read that one first; this document only covers what the
@@ -77,7 +77,7 @@ defined.
 ## 1. What is in the kernel, and what is emphatically not
 
 `design/acpi/no-aml-in-kernel.md` forbids a firmware-bytecode interpreter
-in ring 0, and `tools/lint-no-kernel-aml.sh` enforces it down to the
+in ring 0, and `tools/gates/lint-no-kernel-aml.sh` enforces it down to the
 token level — including inside `justification:` strings, which are code
 and are not comment-stripped. `_Qxx` dispatch *is* bytecode evaluation:
 the query byte selects a control method. So the register handshake, the
@@ -112,7 +112,7 @@ in the controller's own scope (not by the §5.3 upward search rule, which
 would find an ancestor's `_Q80`), invokes the method, treats byte 0 as
 "nothing pending" rather than as `_Q00`, bounds episode nesting at 4, and
 counts a missing method rather than latching it as a fault.
-`tools/verify-aml-parser.sh` pins its signature and its arity.
+`tools/gates/verify-aml-parser.sh` pins its signature and its arity.
 
 What was missing was that **the decoded query went nowhere**.
 `aml_ec_query_pump` returned a status to a caller that did not exist, and

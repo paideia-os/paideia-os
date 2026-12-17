@@ -168,7 +168,7 @@ Encoder gotcha discovered during implementation: the label name `loop` (as an as
 
 ## Verification
 
-`tools/verify-user-dispatch.sh` (new). Wired into `tools/build-user.sh` after `verify-user-tokenizer.sh`. Marker: `R17 DISPATCH OK`. Twenty checks:
+`tools/gates/verify-user-dispatch.sh` (new). Wired into `tools/build/build-user.sh` after `verify-user-tokenizer.sh`. Marker: `R17 DISPATCH OK`. Twenty checks:
 
 1. `dispatch_line` symbol present, size > 40 bytes.
 2. `dispatch_init` symbol present, size > 20 bytes.
@@ -208,5 +208,5 @@ Encoder gotcha discovered during implementation: the label name `loop` (as an as
 - Prior: #621 (skeleton), #622 (reader), #623 (tokenizer).
 - Feedback: `feedback_workerbee_verify_claims.md` (real bodies, no stubs).
 - Cross-repo: `feedback_cross_repo_escalation.md` (escalation pattern for paideia-as gaps).
-- Files: `src/user/dispatch.pdx`, `src/user/shell.pdx`, `tools/verify-user-dispatch.sh`, `tools/build-user.sh`.
+- Files: `src/user/dispatch.pdx`, `src/user/shell.pdx`, `tools/gates/verify-user-dispatch.sh`, `tools/build/build-user.sh`.
 - Precedent: `src/kernel/core/fs/vops.pdx` (call rax + SysV pad), `src/kernel/core/fs/path.pdx:224` (runtime table population).

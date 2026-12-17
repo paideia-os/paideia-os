@@ -51,7 +51,7 @@ blocks:
 touching:
   - src/kernel/core/fs/tmpfs/vops.pdx           (new module — table + adapters + stubs + init; ~200 LOC)
   - src/kernel/boot/kernel_main.pdx             (call `tmpfs_vops_init` + witness block ~110 LOC)
-  - tools/boot_stub.S                           (2 message strings; ~10 LOC)
+  - src/kernel/boot/boot_stub.S                           (2 message strings; ~10 LOC)
   - tests/r14b/expected-boot-r14b-loader.txt    (marker: "R16 TMPFS VOPS OK")
   - tests/r15/expected-boot-r15-ring3.txt       (marker)
   - tests/r15/expected-boot-r15-process.txt     (marker)
@@ -694,7 +694,7 @@ slots null; only tmpfs guarantees the stub behaviour.
 |   - Sub-test H (scratch vnode + vops_lookup)           |   ~30     |
 |   - fail/success labels + marker emit                  |   ~15     |
 |   - inline comments                                    |   ~20     |
-| `tools/boot_stub.S` (2 message strings)                |   ~10     |
+| `src/kernel/boot/boot_stub.S` (2 message strings)                |   ~10     |
 | 3 expected-output test files (1 marker each)           |    3      |
 | **Total code**                                         |  **~325** |
 

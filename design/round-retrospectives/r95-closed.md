@@ -213,7 +213,7 @@ per-message peer-address override.
 * `k_scenarios` = `"scenarios\0"` (10 bytes). Used as the KV key.
 
 Neither tag carries a standalone uppercase OK token, so
-`tools/verify-fingerprint-coverage.sh`'s OK_TOK extractor does not
+`tools/gates/verify-fingerprint-coverage.sh`'s OK_TOK extractor does not
 gate on either -- no golden line or allowlist entry required. Matches
 the R92 boot rollup precedent (`tag_boot_r92_route_ok` family).
 

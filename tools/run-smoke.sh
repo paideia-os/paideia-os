@@ -14,7 +14,7 @@
 #                         CLAUDE_JOB_DIR is set, else
 #                         /tmp/paideia-pdxb-smoke.img — overridable
 #                         via DISK_IMAGE_PATH env). Missing images are
-#                         mkfs'd through tools/mkfs-pdxb.sh (R53.M1-002
+#                         mkfs'd through tools/image/mkfs-pdxb.sh (R53.M1-002
 #                         #1731) before QEMU launch.
 #   --wipe                Force re-mkfs (mkfs-pdxb.sh --force) of the
 #                         backing image even when it already exists.
@@ -59,9 +59,9 @@
 #     * boot_r72_tcp_echo: validates the R72 TCP substrate boot witness (self-connect handshake + port-7 echo + mutual orderly close), 10s timeout, no special QEMU flags (R72.M1-007 #1929)
 #     * boot_r92_icmp: validates the R92.M3 off-box ICMP-ping cascade (route-table update witness + arp-pending retry + arp-resolve + icmp echo/reply against QEMU SLIRP's gateway 10.0.2.2), 15s timeout, requires PAIDEIA_NIC=virtio (default) so run-qemu.sh attaches -netdev user + -device virtio-net-pci giving SLIRP networking (R92.M3-003 paideia-os #2041)
 #     * boot_r93_udp_dns: validates the R93 DHCP+DNS cascade -- DHCP DISCOVER/OFFER/REQUEST/ACK against QEMU SLIRP (10.0.2.15/24, gw 10.0.2.2, dns 10.0.2.3) followed by an A-record resolution of "example.com" against 10.0.2.3. Golden pins both lease-ok and dns-resolve-ok fingerprints. 20s timeout, requires PAIDEIA_NIC=virtio for SLIRP responsiveness. R98.M1-002 (#2101) added PAIDEIA_NET_SMOKE=1 gate (skips cleanly outside the lane) (R93.M4-001 paideia-os #2058)
-#     * boot_r94_tcp_offbox: validates the R94 hardened TCP cascade against QEMU SLIRP's hostfwd. Fingerprint contract (R98.M2-002 #2103 tightened) pins the ok pair (handshake_ok + roundtrip_ok bytes=4 -- matches tools/net-smoke-httpd.sh's PAYLOAD=PONG default). 20s timeout, requires PAIDEIA_NET_SMOKE=1 + PAIDEIA_HOSTFWD='tcp::5555-:5555' + tools/net-smoke-httpd.sh listener on host tcp/5555. Skips cleanly outside the lane (R98.M1-002 #2101).
+#     * boot_r94_tcp_offbox: validates the R94 hardened TCP cascade against QEMU SLIRP's hostfwd. Fingerprint contract (R98.M2-002 #2103 tightened) pins the ok pair (handshake_ok + roundtrip_ok bytes=4 -- matches tools/smoke/net-smoke-httpd.sh's PAYLOAD=PONG default). 20s timeout, requires PAIDEIA_NET_SMOKE=1 + PAIDEIA_HOSTFWD='tcp::5555-:5555' + tools/smoke/net-smoke-httpd.sh listener on host tcp/5555. Skips cleanly outside the lane (R98.M1-002 #2101).
 #     * boot_r91_nic: pins the R91.M5-003 NIC probe fingerprint `boot r91 nic probe ok` (retires R91.M6 deferred item #8). 10s timeout, PAIDEIA_NET_SMOKE=1 gated (R98.M1-001 #2100).
-#     * boot_net_smoke: networking-smoke lane composite. Runs boot_r91_nic + boot_r93_udp_dns + boot_r94_tcp_offbox in sequence, starts+kills tools/net-smoke-httpd.sh around the R94 leg, aborts on first failure, emits a single rollup line. Sets PAIDEIA_NET_SMOKE=1 + PAIDEIA_HOSTFWD='tcp::5555-:5555' for its children (R98.M1-001/002 paideia-os #2100/#2101).
+#     * boot_net_smoke: networking-smoke lane composite. Runs boot_r91_nic + boot_r93_udp_dns + boot_r94_tcp_offbox in sequence, starts+kills tools/smoke/net-smoke-httpd.sh around the R94 leg, aborts on first failure, emits a single rollup line. Sets PAIDEIA_NET_SMOKE=1 + PAIDEIA_HOSTFWD='tcp::5555-:5555' for its children (R98.M1-001/002 paideia-os #2100/#2101).
 #     * boot_smp: validates R18.M1 SMP bring-up fingerprint on -smp 4; BSP wakes 3 APs (APIC IDs 1/2/3), each emits CPU_ID_XX_HELLO; bookended by SMP BRINGUP START / DONE (R18.M1 #764)
 #     * boot_panic: validates M3-003 fake-panic emission chain witness, 8s timeout
 #     * prod: expects exit code 2 (kernel didn't build), skips verification
@@ -916,7 +916,7 @@ case "${EXPECTED}" in
         # strict) golden -- exercising it outside the networking-smoke
         # lane would fail the strict `bytes=4` line every time. The
         # composite `boot_net_smoke` mode owns the responder lifecycle
-        # (tools/net-smoke-httpd.sh) and sets PAIDEIA_NET_SMOKE=1 +
+        # (tools/smoke/net-smoke-httpd.sh) and sets PAIDEIA_NET_SMOKE=1 +
         # PAIDEIA_HOSTFWD before recursively invoking this mode.
         #
         # R98.M2-002 (#2103): fingerprint sequence tightened. Golden
@@ -925,15 +925,15 @@ case "${EXPECTED}" in
         #   `boot r94 offbox roundtrip ok -- bytes=4`
         # rather than the permissive substring `boot r94 offbox` that
         # would also match the skip variant. `bytes=4` matches
-        # tools/net-smoke-httpd.sh's default PAYLOAD="PONG".
+        # tools/smoke/net-smoke-httpd.sh's default PAYLOAD="PONG".
         #
         # Manual invocation outside the composite:
         #   PAIDEIA_NET_SMOKE=1 PAIDEIA_HOSTFWD='tcp::5555-:5555' \
-        #     bash -c 'PAYLOAD=PONG tools/net-smoke-httpd.sh & \
+        #     bash -c 'PAYLOAD=PONG tools/smoke/net-smoke-httpd.sh & \
         #              sleep 0.2; \
         #              tools/run-smoke.sh boot_r94_tcp_offbox'
         if [[ "${PAIDEIA_NET_SMOKE:-0}" != "1" ]]; then
-            echo "smoke: boot_r94_tcp_offbox skipped (PAIDEIA_NET_SMOKE!=1; opt-in via composite boot_net_smoke or set the flag + start tools/net-smoke-httpd.sh)"
+            echo "smoke: boot_r94_tcp_offbox skipped (PAIDEIA_NET_SMOKE!=1; opt-in via composite boot_net_smoke or set the flag + start tools/smoke/net-smoke-httpd.sh)"
             exit 0
         fi
         FINGERPRINT_MODE=1
@@ -1207,7 +1207,7 @@ case "${EXPECTED}" in
         #   2. Sets PAIDEIA_HOSTFWD='tcp::5555-:5555' so run-qemu.sh's
         #      hostfwd-extras block wires host tcp/5555 to guest
         #      tcp/5555 for the R94 witness's off-box connect.
-        #   3. Starts tools/net-smoke-httpd.sh in the background on
+        #   3. Starts tools/smoke/net-smoke-httpd.sh in the background on
         #      port 5555 with PAYLOAD="PONG" (4 bytes -- matches the
         #      R98.M2-002 (#2103) tightened golden line
         #      `roundtrip ok -- bytes=4`) before boot_r94_tcp_offbox
@@ -1231,7 +1231,7 @@ case "${EXPECTED}" in
         # child would then fail on the strict golden with a confusing
         # error rather than a clean skip.
         if ! command -v python3 >/dev/null 2>&1 && ! command -v nc >/dev/null 2>&1; then
-            echo "smoke: boot_net_smoke skipped (neither python3 nor nc found -- see tools/net-smoke-httpd.sh)" >&2
+            echo "smoke: boot_net_smoke skipped (neither python3 nor nc found -- see tools/smoke/net-smoke-httpd.sh)" >&2
             exit 0
         fi
 
@@ -1262,7 +1262,7 @@ case "${EXPECTED}" in
         #    QEMU SLIRP host tcp/5555 -> guest tcp/5555 for the connect.
         _netsmoke_httpd_pid=""
         PORT=5555 PAYLOAD=PONG HANG=15 \
-            "${REPO_ROOT}/tools/net-smoke-httpd.sh" &
+            "${REPO_ROOT}/tools/smoke/net-smoke-httpd.sh" &
         _netsmoke_httpd_pid=$!
         # Give the listener a fraction of a second to bind before the
         # guest boots + reaches the witness's connect (~1s minimum).
@@ -1762,7 +1762,7 @@ case "${EXPECTED}" in
         # tests/r25/expected-pdxfs-e2e.txt file matching
         # "PDXFS E2E OK mounted=1\n" (or "PDXFS E2E SKIP not mounted\n"
         # if the boot-time caller runs pre-mount for structural proof).
-        echo "smoke: boot_r25_pdxfs_e2e — SKIP (witness not wired at R25.M7; live E2E deferred to R26+ per tools/pdxfs-lite-e2e-smoke.md — chained on #906 nvme_write_blocking + driver-attach)"
+        echo "smoke: boot_r25_pdxfs_e2e — SKIP (witness not wired at R25.M7; live E2E deferred to R26+ per tools/hw/pdxfs-lite-e2e-smoke.md — chained on #906 nvme_write_blocking + driver-attach)"
         exit 0
         ;;
     boot_r54_nvme_write)
@@ -2035,7 +2035,7 @@ case "${EXPECTED}" in
         #   * Host-side (via the --with-disk / --wipe pipeline the
         #     leading-flag parser R53.M4-001 #1748 + image-lifecycle
         #     block R53.M4-002 #1749 already own): the caller passes
-        #     --wipe so tools/mkfs-pdxb.sh materialises a fresh PDXB
+        #     --wipe so tools/image/mkfs-pdxb.sh materialises a fresh PDXB
         #     superblock at ${DISK_IMAGE_PATH} before QEMU launches.
         #     The two-phase orchestrator meta-mode (sibling
         #     boot_r53_round_trip #1752) invokes THIS mode with
@@ -2153,7 +2153,7 @@ case "${EXPECTED}" in
         #
         #   1. Phase 1 is invoked with `--wipe`, so the image-lifecycle
         #      block (added by #1749) deletes any stale image and calls
-        #      `tools/mkfs-pdxb.sh` to produce a fresh PDXB superblock
+        #      `tools/image/mkfs-pdxb.sh` to produce a fresh PDXB superblock
         #      before QEMU launches. The phase-1 boot witness writes
         #      /test-file (deterministic 4 KiB pattern) and issues a
         #      clean umount; its golden asserts the write + umount chain.
@@ -2220,7 +2220,7 @@ case "${EXPECTED}" in
         #
         #   * Host-side (via the R53.M4-001 (#1748) --with-disk / --wipe
         #     pipeline and R53.M4-002 (#1749) image-lifecycle block):
-        #     the caller passes --wipe so tools/mkfs-pdxb.sh
+        #     the caller passes --wipe so tools/image/mkfs-pdxb.sh
         #     materialises a fresh PDXB superblock at
         #     ${DISK_IMAGE_PATH} before QEMU launches. The two-phase
         #     orchestrator meta-mode (sibling boot_r54_bdev_round_trip)
@@ -2319,7 +2319,7 @@ case "${EXPECTED}" in
         #
         #   1. Phase 1 is invoked with `--wipe`, so the image-lifecycle
         #      block deletes any stale image and calls
-        #      `tools/mkfs-pdxb.sh` before QEMU launches. The phase-1
+        #      `tools/image/mkfs-pdxb.sh` before QEMU launches. The phase-1
         #      boot witness writes 0xDEADBEEFCAFEBABE to LBA 16 via
         #      nvme_write_blocking and its golden asserts the write-ok
         #      tag.
@@ -2371,7 +2371,7 @@ case "${EXPECTED}" in
         #
         #   * Host-side (via the R53.M4-001 (#1748) --with-disk / --wipe
         #     pipeline and R53.M4-002 (#1749) image-lifecycle block):
-        #     the caller passes --wipe so tools/mkfs-pdxb.sh
+        #     the caller passes --wipe so tools/image/mkfs-pdxb.sh
         #     materialises a fresh PDXB superblock at
         #     ${DISK_IMAGE_PATH} before QEMU launches. The two-phase
         #     orchestrator meta-mode (sibling boot_r55_write_e2e)
@@ -2485,7 +2485,7 @@ case "${EXPECTED}" in
         #
         #   1. Phase 1 is invoked with `--wipe`, so the image-
         #      lifecycle block deletes any stale image and calls
-        #      `tools/mkfs-pdxb.sh` before QEMU launches. The phase-1
+        #      `tools/image/mkfs-pdxb.sh` before QEMU launches. The phase-1
         #      boot witness writes "hello world\n" (13 bytes,
         #      backslash+n literal) through pdxfs_block_write into
         #      inode 2 at offset 0; its golden asserts the write-ok
@@ -2656,7 +2656,7 @@ ln -sfn "${LOG}" /tmp/paideia-os-smoke.log 2>/dev/null || true
 #                                mkfs-pdxb.sh --force)
 #   - image present, no --wipe → use as-is (re-boot path)
 #
-# Delegates to tools/mkfs-pdxb.sh (R53.M1-002 #1731) which owns the
+# Delegates to tools/image/mkfs-pdxb.sh (R53.M1-002 #1731) which owns the
 # actual dd + mkfs-pdxb binary invocation + layout. Its exit-3
 # signal (the mkfs-pdxb binary from R53.M1-001 #1730 is not built
 # yet) fails the smoke cleanly with a pointer at the missing
@@ -2700,7 +2700,7 @@ if [[ ${WITH_DISK} -eq 1 ]]; then
         fi
         mkfs_stderr="$(mktemp -t paideia-mkfs-stderr-XXXXXX)"
         PDXB_IMAGE_SIZE_MIB="${DISK_IMAGE_SIZE_MIB}" \
-            "${REPO_ROOT}/tools/mkfs-pdxb.sh" "${mkfs_flags[@]}" \
+            "${REPO_ROOT}/tools/image/mkfs-pdxb.sh" "${mkfs_flags[@]}" \
             "${DISK_IMAGE_PATH}" >/dev/null 2>"${mkfs_stderr}"
         mkfs_rc=$?
         if [[ ${mkfs_rc} -ne 0 ]]; then
@@ -2708,7 +2708,7 @@ if [[ ${WITH_DISK} -eq 1 ]]; then
                 echo "smoke: --with-disk requested but mkfs-pdxb binary is not built yet" >&2
                 echo "smoke: land R53.M1-001 (#1730 — src/tools/mkfs-pdxb/main.pdx) then re-run 'bash tools/build.sh'" >&2
             else
-                echo "smoke: tools/mkfs-pdxb.sh failed (rc=${mkfs_rc})" >&2
+                echo "smoke: tools/image/mkfs-pdxb.sh failed (rc=${mkfs_rc})" >&2
             fi
             [[ -s "${mkfs_stderr}" ]] && cat "${mkfs_stderr}" >&2
             rm -f "${mkfs_stderr}"

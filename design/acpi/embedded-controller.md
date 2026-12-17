@@ -4,7 +4,7 @@
 **Date:** 2026-08-15
 **Round:** R30.M7 (issues #1079, #1080, #1081)
 **Owners:** acpi + drivers
-**Enforcement:** `tools/verify-aml-parser.sh` (module compile, storage
+**Enforcement:** `tools/gates/verify-aml-parser.sh` (module compile, storage
 confinement, signature pinning, EC-gate inversion) + the corpus in
 `tests/user/aml/aml_harness.c`.
 
@@ -65,7 +65,7 @@ redesigning anything (§7).
 ## 3. Placement: userspace, and why the kernel cannot host this
 
 `design/acpi/no-aml-in-kernel.md` forbids an AML interpreter in ring 0,
-and `tools/lint-no-kernel-aml.sh` enforces it down to the token level.
+and `tools/gates/lint-no-kernel-aml.sh` enforces it down to the token level.
 The `_Qxx` path is AML method evaluation by definition — the query byte
 *selects a control method* — so #1080 cannot be kernel code, and #1081
 cannot be separated from #1080 (§1). The whole mechanism therefore lands
@@ -88,7 +88,7 @@ gone wrong is a userspace refusal rather than a ring-0 fault.
 
 Port access stays confined to `aml_region_port_in` / `aml_region_port_out`
 — still the only two functions in the repository containing `in`/`out`,
-still asserted by `tools/verify-aml-parser.sh`. `aml_ec.pdx` calls them;
+still asserted by `tools/gates/verify-aml-parser.sh`. `aml_ec.pdx` calls them;
 it does not contain a port instruction.
 
 ---
@@ -282,7 +282,7 @@ and an out-of-range EC write is the destructive case of §2.
 value)` takes an EC-space address that `aml_region` derived from the
 binding row's own offset arithmetic — the same confined footing #1075/
 #1076 put the GPIO pad path on. There is no base parameter and no
-region parameter; `tools/verify-aml-parser.sh` pins the exact declared
+region parameter; `tools/gates/verify-aml-parser.sh` pins the exact declared
 signature, so a mutant that adds one fails the build rather than the
 review.
 
@@ -450,7 +450,7 @@ form; it lives there because `aml_path_buf` is confined to `aml_eval.o`.
 ## 10. Opening the #1065 gate, mechanically
 
 #1065 made "the EC transaction is gated" a build-time fact:
-`tools/verify-aml-parser.sh` asserted that **no object** relocates
+`tools/gates/verify-aml-parser.sh` asserted that **no object** relocates
 against `aml_region_ec_backing_set`, and the corpus pinned
 `aml_region_ec_hw_committed()` at 0. Its own comment said R31 must update
 both, and that leaving the gate shut after the driver landed would be as
@@ -488,11 +488,11 @@ and what the existing #1065 assertions continue to prove.
 | a consumer that ACTS on a lid close or a power press | none exists anywhere; the routing, classification, admission and per-class loss accounting are all witnessed by a boot fixture and read by nothing else | `design/drivers/embedded-controller-events.md` §1 |
 | A boot fingerprint | this milestone adds no kernel code, so no mode can reach it; the corpus is the witness and it runs in the pre-push matrix | n/a |
 
-The last row is deliberate. `tools/verify-fingerprint-coverage.sh` now
+The last row is deliberate. `tools/gates/verify-fingerprint-coverage.sh` now
 fails the build on any emitted-but-unasserted marker, and the honest way
 to satisfy it here is to emit none: the assertions this milestone needs —
 fault injection, reentrancy, a wedged device — are ones a QEMU boot
-cannot make, and `tools/verify-aml-parser.sh` is a first-class member of
+cannot make, and `tools/gates/verify-aml-parser.sh` is a first-class member of
 the pre-push matrix.
 
 ---

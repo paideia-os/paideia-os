@@ -470,7 +470,7 @@ Pareto-simpler zombie-retention design.
   making `rsp % 16 == 8` on entry to klog_panic, matching SysV.
   Alignment is fine even on the impossible-path.
 
-- **Dispatch-verify script gate.** `tools/verify-syscall-dispatch.sh`
+- **Dispatch-verify script gate.** `tools/gates/verify-syscall-dispatch.sh`
   check 11 uses `grep -A 10 "sys_exit_body"` to look for `hlt` or
   `klog_panic` within 10 lines of the sys_exit_body call. Post-#724
   D2 the new instructions between the call and `dispatch_exit_halt`

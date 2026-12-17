@@ -265,14 +265,14 @@ Each subsystem lists (a) responsibility, (b) invariants, (c) primary interfaces,
 
 ### 2.11 User-space Toolchain + Shell
 
-**Responsibility.** `tools/build-user.sh` (globs `src/user/*.pdx`, compiles under user linker script, `objcopy -O binary`, produces `shell.bin`), user linker script (`src/user/link-user.ld`, base VA at ring-3 canonical low), embedding via `.incbin` in `kernel.elf`, shell source (main loop: readline → parse → dispatch → builtin exec).
+**Responsibility.** `tools/build/build-user.sh` (globs `src/user/*.pdx`, compiles under user linker script, `objcopy -O binary`, produces `shell.bin`), user linker script (`src/user/link-user.ld`, base VA at ring-3 canonical low), embedding via `.incbin` in `kernel.elf`, shell source (main loop: readline → parse → dispatch → builtin exec).
 
 **Invariants.**
 - User binary is position-fixed (no PIC at R14B). Base VA pinned per §11.2 decision (recommended: 0x0000_0000_0040_0000 — 4 MiB, well above null-page + comfortably below kernel's low-VA identity map that is retired post-M2).
 - Shell binary size < 16 KiB at R14B close. Enforced by linker script post-M22.
 
 **Primary interfaces.**
-- NEW at R14B-β: `tools/build-user.sh`, `src/user/link-user.ld`.
+- NEW at R14B-β: `tools/build/build-user.sh`, `src/user/link-user.ld`.
 - NEW at R14B-ζ: `src/user/shell.pdx` (real body, not the R13 straight-line demo).
 
 **MVS for demo.** All of the above.
@@ -324,7 +324,7 @@ Boot (M1: link.ld) → Boot (M2: far-jmp higher-half)
     → MM (M4: kpti_user_pgd_create real)
       → Boot/Syscall smoke (M5: boot_r14b_kpti closure)
         → PA + Process (M6: v0.12.0 + TSS `ltr` = LANDED but need to close #424 confirm)
-          → User (M7: tools/build-user.sh + linker + .incbin)
+          → User (M7: tools/build/build-user.sh + linker + .incbin)
             → Governance (M8: §C amendment resolution)
               → Process (M9: ELF-lite loader kernel-side)
                 → Process/Sysc (M10: first ring-3 SYSRET into user _start)
@@ -410,8 +410,8 @@ Four phases (R14B-α, β, γ, ε; there is no R14B-δ in the phase letters — t
 - **Issue count.** 2 (TSS audit tag, submodule bump if needed).
 
 #### M7 · `r14b-m7-user-toolchain`
-- **Goal.** `tools/build-user.sh` compiles `src/user/*.pdx` under `src/user/link-user.ld` (user linker script) and produces `shell.bin` at fixed base VA (recommended: 0x0000_0000_0040_0000). `.incbin` embed of `shell.bin` into `kernel.elf` via a new symbol `_shell_bin_start` / `_shell_bin_end`.
-- **Deliverable.** `tools/build-user.sh` script. `src/user/link-user.ld`. `build.sh` runs `build-user.sh` first. `readelf -s build/kernel.elf | grep _shell_bin` shows both symbols.
+- **Goal.** `tools/build/build-user.sh` compiles `src/user/*.pdx` under `src/user/link-user.ld` (user linker script) and produces `shell.bin` at fixed base VA (recommended: 0x0000_0000_0040_0000). `.incbin` embed of `shell.bin` into `kernel.elf` via a new symbol `_shell_bin_start` / `_shell_bin_end`.
+- **Deliverable.** `tools/build/build-user.sh` script. `src/user/link-user.ld`. `build.sh` runs `build-user.sh` first. `readelf -s build/kernel.elf | grep _shell_bin` shows both symbols.
 - **Exit fingerprint.** Boot fingerprint unchanged; new `SHELL BIN sz=N` audit tag on kernel_main emit where N is `_shell_bin_end - _shell_bin_start`.
 - **Prereqs.** M6.
 - **Blocked-by.** None (parse surface for 0.6.0 covers the shell source shape landed in R13; if a new construct is needed for the shell body it will surface an escalation at M22–M24).
@@ -696,7 +696,7 @@ Baseline discipline that MUST hold for every commit in R14B, per `feedback_paide
 
 7. **Design-doc parity for every real landing.** Every real handler landing includes a `design/audit/entries/r14b-mN-###-*.md` entry naming the pillar alignment, the substrate assumption, the deferral chain, and the exit fingerprint. The r13-m6-* audit entries are the model.
 
-8. **paideia-as version discipline.** workspace.version + git tag + CHANGELOG entry move together at each phase close (per `feedback_paideia_as_version_discipline.md`). tools/find-paideia-as.sh remains strict.
+8. **paideia-as version discipline.** workspace.version + git tag + CHANGELOG entry move together at each phase close (per `feedback_paideia_as_version_discipline.md`). tools/lib/find-paideia-as.sh remains strict.
 
 ### 7.1 Backtracking discipline
 
@@ -821,7 +821,7 @@ R14B is closed when ALL of the following hold, as observed at a single git commi
 
 3. **Zero open R14B-tagged tracking issues in `paideiaos/paideia-os` repo.** Milestone completion issues #484 (m8 kernel-user), #485 (m9 VFS), #486 (m10 fork/exec/wait) are retired — either satisfied by R14B milestones or explicitly re-deferred to R17-post with a documented rationale in `design/milestones/r14b-closure.md`.
 
-4. **paideia-as submodule pinned at whichever release closes the R14B encoder needs** (anticipated v0.13.0 or v0.14.0 per §6). CHANGELOG entry present. `tools/find-paideia-as.sh` strict.
+4. **paideia-as submodule pinned at whichever release closes the R14B encoder needs** (anticipated v0.13.0 or v0.14.0 per §6). CHANGELOG entry present. `tools/lib/find-paideia-as.sh` strict.
 
 5. **Retrospective document written**: `design/round-retrospectives/r14b-shell-reached.md` with: (a) rate of backtracking events vs plan target (<30%), (b) rate of encoder escalations vs plan target (6), (c) rate of design-doc-first vs code-first landings, (d) subsequent-phase carryover list. Follows the r13-retrospective template.
 
@@ -944,7 +944,7 @@ Per `feedback-references.md`, this section lists citations. Uncertain items are 
 - Feature inventory (pillars + Tier-1 Critical): `/home/snunez/Development/PaideiaOS/design/00-feature-inventory.md`.
 - Current syscall dispatcher: `/home/snunez/Development/PaideiaOS/src/kernel/core/syscall/dispatch.pdx`.
 - Current user shell source: `/home/snunez/Development/PaideiaOS/src/user/shell.pdx`.
-- Boot stub: `/home/snunez/Development/PaideiaOS/tools/boot_stub.S` (candidate for pvh_entry.pdx migration under paideia-as v1.5 32-bit round — see `project-paideia-as-32bit-mode-round.md`).
+- Boot stub: `/home/snunez/Development/PaideiaOS/src/kernel/boot/boot_stub.S` (candidate for pvh_entry.pdx migration under paideia-as v1.5 32-bit round — see `project-paideia-as-32bit-mode-round.md`).
 
 ---
 

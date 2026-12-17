@@ -19,7 +19,7 @@ designed to support SYSRET-compatible user/kernel transitions. The implementatio
 and loads it via the privileged `lgdt` instruction. Slots 6–7 are reserved for TSS installation
 in a follow-up issue (m4-002).
 
-**CRITICAL FIX**: The boot-phase GDT (tools/boot_stub.S) defined code32 at selector 0x08.
+**CRITICAL FIX**: The boot-phase GDT (src/kernel/boot/boot_stub.S) defined code32 at selector 0x08.
 However, IDT trampolines use CS=0x08 to dispatch ISRs in 64-bit mode. This mismatch is a
 latent bug: the CPU would fetch ISR handlers using 32-bit code-segment semantics. m4-001
 corrects this by making 0x08 a proper code64 descriptor.
@@ -95,7 +95,7 @@ The `lgdt [rdi]` instruction loads this 10-byte structure into the CPU's interna
 
 ### Before (boot_stub.S GDT)
 ```
-// tools/boot_stub.S
+// src/kernel/boot/boot_stub.S
 gdt:
   dq 0x0000000000000000       // slot 0: null
   dq 0x0020980000000000       // slot 1: code32 at 0x08 (!!! P=1, DPL=0, Type=10, D=1)

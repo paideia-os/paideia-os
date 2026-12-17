@@ -10,9 +10,9 @@ Scope: `src/user/{cat,cp,mkdir,mv,rm}.pdx` and `src/user/{dispatch,tokenizer}.pd
 Five coreutils and the shell tokenizer/dispatch pair each exist twice in the
 tree today, under two divergent shipping models:
 
-* **In-tree** — `src/user/<name>.pdx` compiled by `tools/build-user.sh` into
+* **In-tree** — `src/user/<name>.pdx` compiled by `tools/build/build-user.sh` into
   `build/user/<name>.elf`, embedded byte-for-byte into `init.elf` via
-  `tools/init_userbin_embed.S`'s `.incbin`, then written to tmpfs at
+  `tools/build/init_userbin_embed.S`'s `.incbin`, then written to tmpfs at
   `/bin/<name>` by `src/kernel/boot/witness/bin_seeds.pdx::witness_bin_seeds`
   during `boot_continue_after_ring3`. Boot-early, no capability wire required,
   no signature check, no manifest.
@@ -68,7 +68,7 @@ Phase C.**
 
 `witness_bin_seeds` pre-seeds `/bin/{child_hello, sh, true,
 elevate_broker_daemon, ls, cat, ps, rm, mv, cp, mkdir, touch, dmesg}` from
-in-tree `src/user/*.pdx` sources via `tools/init_userbin_embed.S` `.incbin`
+in-tree `src/user/*.pdx` sources via `tools/build/init_userbin_embed.S` `.incbin`
 of `build/user/*.elf`. `rootfs_seed` is defence-in-depth (four of seven
 manifest entries are still 9-byte stubs; a no-op on normal boot because
 `bin_seeds` runs first). Satellite work is authored + released independently
@@ -90,7 +90,7 @@ payload. Two source kinds:
 ...
 ```
 
-`tools/build-user.sh` invokes each satellite's build (drives `paideia-as
+`tools/build/build-user.sh` invokes each satellite's build (drives `paideia-as
 compile` inside the submodule), collects the ELF, and re-emits
 `init_userbin_embed.S` to `.incbin` from either `build/user/` (in-tree) or
 `tools/user/<name>/build-out/` (satellite). `bin_seeds.pdx`'s writer loop
@@ -130,7 +130,7 @@ lands ML-DSA-65 sign/verify + `sha3_256`.
 ## 5. CI gate
 
 `tools/verify-bin-seeds-equivalence.sh` (mirror of
-`tools/verify-syscall-shim-coverage.sh`, invoked by the pre-push hook):
+`tools/gates/verify-syscall-shim-coverage.sh`, invoked by the pre-push hook):
 
 1. For each row in `tools/bin_seeds.manifest`, boot a QEMU instance with
    `/bin/<name>` from that row, then run a fixture pair against it:

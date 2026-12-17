@@ -156,7 +156,7 @@ refusal into its existing OOM rollback. The pid-0 refusal is not decorative:
 `(0 - 1) << 12` is `0xFFFFFFFFFFFFF000`, which lands the slab one slot **below**
 the pool base, and a `jae MAX_PIDS` bound alone does not stop it.
 
-### 6.3 `tools/verify-task-pool-bounds.sh`
+### 6.3 `tools/gates/verify-task-pool-bounds.sh`
 
 Runs beside `no-aml-lint`, `fingerprint-coverage` and `cap-stride`, before any
 assembler work. Checks: internal consistency of the constants; **the assertion**
@@ -249,7 +249,7 @@ the refusal on `_pid_table[pid] != 0` belongs to a `#1583` follow-up.
 
 * `src/kernel/core/sched/task_pool.pdx` — the geometry constants and
   `task_slab_of_pid`
-* `tools/verify-task-pool-bounds.sh` — the gate
+* `tools/gates/verify-task-pool-bounds.sh` — the gate
 * `tests/kernel/sched/task_pool_bounds.pdx` — the witness
 * `design/kernel/task-struct-layout.md` — the 2224-byte struct freeze
 * `src/kernel/core/sched/ap_bringup.pdx` §"Storage layout" — the same

@@ -221,7 +221,7 @@ esac
 # this flag -- it is cheap and has no daemon dependency per
 # design/testing/compositor-qemu-smoke-plan.md §4 SSS-01, so gating it
 # at runtime buys nothing today. COMPOSITOR_INIT=1 exists so (a) the
-# Wave β boot-smoke fixture (tools/boot/compositor-smokes/
+# Wave β boot-smoke fixture (tools/smoke/boot/compositor-smokes/
 # boot_r113_compositor.sh) documents its intent explicitly rather than
 # relying on undocumented always-on behavior, and (b) a future runtime
 # cmdline/fw_cfg parser has a real, already-named guest-visible entry

@@ -22,7 +22,7 @@ Landed across R113.M6-027..031 (paideia-os #2407-#2411).
 
 This subtree compiles and type-checks but is **not yet linked into any
 running binary** (see the `postui-desktop/*` exclusion branch in
-`tools/build-user.sh`, alongside `compositor/`, `input_server/`, `a11y/`,
+`tools/build/build-user.sh`, alongside `compositor/`, `input_server/`, `a11y/`,
 `color/`, `ime/`, `libpaideia_ui/`) -- it is a scaffold awaiting the
 process-spawn wire that hands it real capabilities (a `KIND_SURFACE`
 sub-cap for its terminal Frame, and optionally a `KIND_BATTERY` read cap

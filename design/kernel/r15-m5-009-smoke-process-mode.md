@@ -12,7 +12,7 @@ blocks:
   - "R15.M6 (sys_fork lifecycle proofs will layer over the same 3-task fingerprint)"
 touching:
   - src/kernel/boot/kernel_main.pdx              (~45 LOC pool witness block, appended to task_new witness)
-  - tools/boot_stub.S                            (2 new .ascii messages, ~6 LOC)
+  - src/kernel/boot/boot_stub.S                            (2 new .ascii messages, ~6 LOC)
   - tools/run-smoke.sh                           (1 new smoke-mode case, ~6 LOC)
   - tests/r15/expected-boot-r15-process.txt      (new fingerprint, ~14 LOC)
   - design/kernel/r15-m5-009-smoke-process-mode.md (this doc)
@@ -94,7 +94,7 @@ contains-in-order match against captured serial output.
 | `pid_alloc()`                | `core/sched/task_pool.pdx:32`                   | Linear scan starting at index 1; returns lowest free pid. |
 | `aspace_create_user()`       | `core/mm/aspace_create.pdx:96`                  | `() -> u64 !{mem} @{}`. Returns pml4_pa or 0xFFFFFFFF (ASPACE_CREATE_OOM). |
 | `uart_puts` register profile | `boot/uart.pdx:81`                              | Clobbers rax/rcx/rsi/rdi only. Preserves rbx, r12–r15. Verified §3.3. |
-| `.ascii` string emit in boot_stub.S | `tools/boot_stub.S:355-362`              | Prior art: `task_new_witness_ok_msg` — the pool witness follows the same `.global` + `.align 8` + `.ascii "...\n\0"` recipe. |
+| `.ascii` string emit in boot_stub.S | `src/kernel/boot/boot_stub.S:355-362`              | Prior art: `task_new_witness_ok_msg` — the pool witness follows the same `.global` + `.align 8` + `.ascii "...\n\0"` recipe. |
 
 ### 2.2 What is NOT in place
 
@@ -238,7 +238,7 @@ pool_witness_exit:
   `boot_stub.S` (rsp ≡ 0 mod 16 at kernel_main_64 entry, preserved
   through the prior witnesses).
 
-### 3.4 String data — `tools/boot_stub.S`
+### 3.4 String data — `src/kernel/boot/boot_stub.S`
 
 Append immediately after `task_new_witness_fail_msg` (line 362 area):
 
@@ -459,7 +459,7 @@ serialized).
 | Location                                             | LOC     | Kind                     |
 |------------------------------------------------------|---------|--------------------------|
 | `src/kernel/boot/kernel_main.pdx` pool_witness block | ~45     | .pdx assembly + justification comment |
-| `tools/boot_stub.S` two `.ascii` strings + `.global` | ~8      | assembler data           |
+| `src/kernel/boot/boot_stub.S` two `.ascii` strings + `.global` | ~8      | assembler data           |
 | `tools/run-smoke.sh` `boot_r15_process)` case + doc  | ~8      | bash                     |
 | `tests/r15/expected-boot-r15-process.txt`            | ~14     | plain text               |
 | `design/kernel/r15-m5-009-smoke-process-mode.md`     | (this)  | markdown                 |

@@ -1995,7 +1995,7 @@ discipline.
 pdxclock, pdxwatch, pdxpaint; libraries not embedded) and six new
 `/bin/<name>` seed rows in `bin_seeds.pdx`.
 
-**Files touched:** `tools/userbin_embed.S`,
+**Files touched:** `tools/build/userbin_embed.S`,
 `src/kernel/boot/bin_seeds.pdx`.
 
 **Fingerprint:** r102 bin seeds ok [legacy: R102 BIN SEEDS OK]

@@ -127,7 +127,7 @@ The verifier check 10 enforces this: it fails if any `cmp al,` appears, and requ
 
 ## Verification
 
-`tools/verify-user-tokenizer.sh` (new). Wired into `tools/build-user.sh` after `verify-user-shell.sh`. Marker: `R17 TOKENIZER OK`. Ten checks:
+`tools/gates/verify-user-tokenizer.sh` (new). Wired into `tools/build/build-user.sh` after `verify-user-shell.sh`. Marker: `R17 TOKENIZER OK`. Ten checks:
 
 1. `argv_buf` symbol in `.bss`, size 0x80.
 2. `argc` symbol in `.bss`, size 0x8.
@@ -155,4 +155,4 @@ The verifier check 10 enforces this: it fails if any `cmp al,` appears, and requ
 - Prior: paideia-os#621 (skeleton), #622 (line reader).
 - Next: paideia-os#624 (builtin dispatch), #625 (fork/exec_child).
 - Upstream mitigated: paideia-as#1248.
-- Files: `src/user/tokenizer.pdx`, `src/user/shell.pdx`, `tools/verify-user-tokenizer.sh`, `tools/build-user.sh`.
+- Files: `src/user/tokenizer.pdx`, `src/user/shell.pdx`, `tools/gates/verify-user-tokenizer.sh`, `tools/build/build-user.sh`.

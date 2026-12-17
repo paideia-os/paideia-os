@@ -43,17 +43,17 @@ Vec).
    byte-identical .o.
 2. Cut paideia-as v0.20.1 + CHANGELOG entry.
 3. Bump `tools/paideia-as` submodule pointer in paideia-os.
-4. Rerun `tools/test-reproducibility.sh` and confirm exit 0.
+4. Rerun `tools/dev/test-reproducibility.sh` and confirm exit 0.
 
 ## Local canary
 
-`tools/test-reproducibility.sh` performs three clean builds and asserts
+`tools/dev/test-reproducibility.sh` performs three clean builds and asserts
 sha256 identity across all three. NOT wired into pre-push hook — it will fail
 until step 3 above lands, and wiring it in would block every push. Developers
-run it manually: `./tools/test-reproducibility.sh`.
+run it manually: `./tools/dev/test-reproducibility.sh`.
 
 Once #1253 lands + submodule bumps:
-- Wire the canary into the pre-push hook (single run, `./tools/test-reproducibility.sh`).
+- Wire the canary into the pre-push hook (single run, `./tools/dev/test-reproducibility.sh`).
 - Close this issue and #1253.
 
 ## References

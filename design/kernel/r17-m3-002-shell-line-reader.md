@@ -115,7 +115,7 @@ exit_on_eof:
 
 **Impact**: ~1 line changed (getline → shell_read_line); flow unchanged.
 
-## Verification (tools/verify-user-shell.sh)
+## Verification (tools/gates/verify-user-shell.sh)
 
 **Updated marker**: "R17 SHELL READER OK" (pass) / "R17 SHELL READER FAIL" (fail).
 
@@ -189,7 +189,7 @@ When the shell is executed:
 
 ## Ground Rules Checklist
 
-✓ Deliver "R17 SHELL READER OK" from verifier (tools/verify-user-shell.sh)  
+✓ Deliver "R17 SHELL READER OK" from verifier (tools/gates/verify-user-shell.sh)  
 ✓ Extend src/user/shell.pdx: add shell_read_line function, update _start to call it  
 ✓ Update verifier script: check for shell_read_line call, sys_read in function, cmp 0x0A pattern  
 ✓ Include this design doc (design/kernel/r17-m3-002-shell-line-reader.md)  
@@ -201,7 +201,7 @@ When the shell is executed:
 Run:
 ```bash
 cargo build --release -p paideia-os
-tools/verify-user-shell.sh build/user/shell.elf
+tools/gates/verify-user-shell.sh build/user/shell.elf
 tools/run-smoke.sh boot_r17_init
 ```
 
@@ -246,7 +246,7 @@ Expected:
 
 **Mitigation**: Insert `and rax, 0xff` immediately after `mov al, [r8]` and before `cmp al, 0x0A` to explicitly zero upper bits, making the byte-width intent explicit to the assembler and robust to future changes.
 
-**Verification Tightening**: `tools/verify-user-shell.sh` now checks that any `cmp .*, 0xa` in `shell_read_line` is preceded by one of:
+**Verification Tightening**: `tools/gates/verify-user-shell.sh` now checks that any `cmp .*, 0xa` in `shell_read_line` is preceded by one of:
 - `and rax, 0xff` (explicit mitigation) — preferred
 - `movzx eax, al` (zero-extension) — acceptable alternative
 - Byte-narrow opcode `3c 0a` (assembler chose correct form) — acceptable alternative
@@ -264,5 +264,5 @@ If none are found, the verifier emits `[WARN]` and fails the check, surfacing th
 - design/user/syscall-table.md: SC+ frozen syscall enumeration
 - src/user/shell.pdx: shell implementation
 - src/user/syscall_shim.pdx: sys_read syscall wrapper
-- tools/verify-user-shell.sh: verification script
+- tools/gates/verify-user-shell.sh: verification script
 - paideia-as issue #1248: cmp al, imm8 incorrectly emitted with REX.W

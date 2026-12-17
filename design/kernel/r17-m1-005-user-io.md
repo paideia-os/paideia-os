@@ -11,8 +11,8 @@ blocks:
   - "R17.M2 init (#616+), R17.M3 shell (#622+) — all depend on puts/getline for I/O"
 touching:
   - src/user/io.pdx                     (update: retire R13 legacy puts, add puts_new + getline)
-  - tools/verify-user-io.sh             (new: build-time call-site + symbol canary)
-  - tools/build-user.sh                 (add verify-user-io.sh invocation post-link)
+  - tools/gates/verify-user-io.sh             (new: build-time call-site + symbol canary)
+  - tools/build/build-user.sh                 (add verify-user-io.sh invocation post-link)
   - design/kernel/r17-m1-005-user-io.md (this doc)
 related:
   - "#610 (r17-m1-001 syscall_shim — raw wrappers sys_read/sys_write)"
@@ -150,7 +150,7 @@ Both functions are added to `src/user/io.pdx` alongside the R13 legacy `puts`.
   (the linker resolves the `call strlen` symbol at link time).
 
 - **`sys_read`/`sys_write` from #610** — both functions call these syscall wrappers.
-  These symbols are defined in `syscall_shim.pdx` and linked together by `tools/build-user.sh`.
+  These symbols are defined in `syscall_shim.pdx` and linked together by `tools/build/build-user.sh`.
 
 - **R13 legacy `puts`** — retained for backward compatibility with existing callers.
 
@@ -167,7 +167,7 @@ execution. R17.M1 has no ring-3 execution surface yet. This issue provides a
 
 Runtime exercise is deferred to **#615 (libc_test.pdx)**.
 
-### 3.1 `tools/verify-user-io.sh` (new)
+### 3.1 `tools/gates/verify-user-io.sh` (new)
 
 A shell script that uses `objdump -d` to extract function bytecode from `shell.elf`,
 verifies symbol existence, function size, call-site signatures, and absence of
@@ -177,7 +177,7 @@ Exit codes:
 - 0: `R17 USER IO OK` — all verifications passed.
 - 1: `R17 USER IO FAIL` — one or more verifications failed.
 
-### 3.2 `tools/build-user.sh` — append verifier invocation
+### 3.2 `tools/build/build-user.sh` — append verifier invocation
 
 Two-line append after the existing `verify-user-errno.sh` invocation.
 
@@ -186,8 +186,8 @@ Two-line append after the existing `verify-user-errno.sh` invocation.
 | File                                                  | LOC delta |
 |-------------------------------------------------------|-----------|
 | `src/user/io.pdx` (update: add puts_new + getline)   | +50       |
-| `tools/verify-user-io.sh` (new)                       | +60       |
-| `tools/build-user.sh` (append verifier invocation)    | +2        |
+| `tools/gates/verify-user-io.sh` (new)                       | +60       |
+| `tools/build/build-user.sh` (append verifier invocation)    | +2        |
 | `design/kernel/r17-m1-005-user-io.md` (this doc)      | ~300      |
 | **Total**                                             | **~412**  |
 
@@ -211,4 +211,4 @@ No smoke-fingerprint drift. AC directly testable at build time.
 - String helpers design: `design/kernel/r17-m1-002-user-string.md`
 - errno slot design: `design/kernel/r17-m1-004-user-errno.md`
 - User-space link map: `src/user/link.ld` (R15-M1-003) — no edit required
-- Build orchestrator: `tools/build-user.sh` — extended by +2 lines
+- Build orchestrator: `tools/build/build-user.sh` — extended by +2 lines

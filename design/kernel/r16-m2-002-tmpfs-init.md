@@ -18,7 +18,7 @@ touching:
   - src/kernel/core/fs/tmpfs/inode.pdx          (append `tmpfs_inode_alloc` leaf; ~15 LOC delta)
   - src/kernel/core/fs/tmpfs/init.pdx           (new module — `tmpfs_init`; ~55 LOC)
   - src/kernel/boot/kernel_main.pdx             (witness block ~55 LOC)
-  - tools/boot_stub.S                           (2 message strings)
+  - src/kernel/boot/boot_stub.S                           (2 message strings)
   - tests/r14b/expected-boot-r14b-loader.txt    (marker: "R16 TMPFS INIT OK")
   - tests/r15/expected-boot-r15-ring3.txt       (marker)
   - tests/r15/expected-boot-r15-process.txt     (marker)
@@ -475,7 +475,7 @@ Fingerprint added to:
 - `tests/r15/expected-boot-r15-process.txt` — same position.
 
 The witness failure message is `R16 TMPFS INIT FAIL`; both strings
-land in `tools/boot_stub.S` next to the `tmpfs_inode_pool_*_msg`
+land in `src/kernel/boot/boot_stub.S` next to the `tmpfs_inode_pool_*_msg`
 pair (line ~499).
 
 ## 6. Alternatives considered (rejected)

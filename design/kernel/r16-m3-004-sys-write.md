@@ -23,7 +23,7 @@ blocks:
 touching:
   - src/kernel/core/syscall/handlers/sys_write.pdx       (new module — ~115 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                      (witness block ~140 LOC + `_sys_write_witness_task` slab)
-  - tools/boot_stub.S                                    (2 rodata additions: ok_msg, fail_msg — path + src_buf reused)
+  - src/kernel/boot/boot_stub.S                                    (2 rodata additions: ok_msg, fail_msg — path + src_buf reused)
   - tests/r14b/expected-boot-r14b-loader.txt             (marker: `R16 SYS WRITE OK`)
   - tests/r15/expected-boot-r15-ring3.txt                (marker)
   - tests/r15/expected-boot-r15-process.txt              (marker)
@@ -212,9 +212,9 @@ The five steps (byte-identical to #589 phases except in phase 3):
 | `_tmpfs_vops`     | `core/fs/tmpfs/vops.pdx` (#586, LANDED)              | Published tmpfs vops table. Used by the witness preamble to wire the freshly-created x_idx's vnode-pool slot (may need re-wiring if unlink+create produces a new idx — see §4.4).                    |
 | Packed fd_entry   | `design/kernel/r16-m3-001-sys-open.md` §3.2          | Encoding frozen: `entry = vnode_idx (low 16) | offset (high 48)`. `and rax, 0xFFFF` extracts vnode_idx; `shr rax, 16` extracts offset.                                                              |
 | vnode-pool wiring | Persisted from #589's sys_read witness preamble      | Root vnode, tmp_idx vnode slots wired to `_tmpfs_vops` in kernel_main.pdx lines 2960-2989. **Persists into the sys_write witness** (see §4.4). Only x_idx may need re-wiring after unlink+create.    |
-| `tmpfs_write_src_buf` | `tools/boot_stub.S:546`                          | 100-byte source buffer, byte-wise 0x41 ('A'). Reused as the sys_write source; no new symbol.                                                                                                        |
-| `witness_path_tmp_x` | `tools/boot_stub.S:658` (#589, LANDED)            | `"/tmp/x\0"`. Reused by the sys_write preamble's `sys_open_body` call.                                                                                                                              |
-| `witness_name_tmp` / `witness_name_any` | `tools/boot_stub.S:515, 523`   | `"tmp\0"`, `"x\0"`. Reused by the preamble's `tmpfs_lookup` / `tmpfs_unlink` / `tmpfs_create` calls.                                                                                                |
+| `tmpfs_write_src_buf` | `src/kernel/boot/boot_stub.S:546`                          | 100-byte source buffer, byte-wise 0x41 ('A'). Reused as the sys_write source; no new symbol.                                                                                                        |
+| `witness_path_tmp_x` | `src/kernel/boot/boot_stub.S:658` (#589, LANDED)            | `"/tmp/x\0"`. Reused by the sys_write preamble's `sys_open_body` call.                                                                                                                              |
+| `witness_name_tmp` / `witness_name_any` | `src/kernel/boot/boot_stub.S:515, 523`   | `"tmp\0"`, `"x\0"`. Reused by the preamble's `tmpfs_lookup` / `tmpfs_unlink` / `tmpfs_create` calls.                                                                                                |
 
 ### 2.2 What is NOT in place — nothing new
 
@@ -957,7 +957,7 @@ sys_write_witness_fail:
 sys_write_witness_done:
 ```
 
-### 5.5 String data — `tools/boot_stub.S`
+### 5.5 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the sys_read messages (~line 626):
 
@@ -1265,7 +1265,7 @@ a future tmpfs page-boundary-crossing scenario).
 |   - `_sys_write_witness_task` declaration                   |    ~5      |
 |   - preamble + 4 sub-tests, fail/success labels             |  ~105      |
 |   - inline comments                                         |   ~30      |
-| `tools/boot_stub.S` (2 messages)                            |  ~8        |
+| `src/kernel/boot/boot_stub.S` (2 messages)                            |  ~8        |
 | 3 expected-output fingerprint files (1 marker each)         |  ~3        |
 | `design/kernel/r16-m3-004-sys-write.md` (this doc)          | (this)     |
 | **Total executable / testing / test-data**                  | **~266**   |

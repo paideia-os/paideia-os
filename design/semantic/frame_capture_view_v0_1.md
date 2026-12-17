@@ -233,7 +233,7 @@ frame capture schema ok [legacy: FRAME CAPTURE SCHEMA OK] size=0x60
 The tag is BOOT-VISIBLE.  Because no consumer of a
 `FrameCaptureView@0.1` record exists yet in the default 14-mode smoke
 matrix (both emitter and consumer land at M7-033), the fingerprint
-sits on the `tools/verify-fingerprint-coverage.sh` allowlist with a
+sits on the `tools/gates/verify-fingerprint-coverage.sh` allowlist with a
 rationale line that names M7-033 as its natural pin-in-cascade landing.
 
 The single hex KV was chosen over a wider record-shape summary

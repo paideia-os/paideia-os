@@ -11,7 +11,7 @@
  *   between .data and .bss. Both sections share the `data` PT_LOAD,
  *   and a location-counter jump between them would stretch that ONE
  *   segment across the 1 MiB hole, giving p_memsz = 0x102000 for a few
- *   KiB of real content. tools/verify-user-image-extent.sh (rule 3)
+ *   KiB of real content. tools/gates/verify-user-image-extent.sh (rule 3)
  *   fails the build if any src/user/*.ld drifts back into that shape.
  */
 

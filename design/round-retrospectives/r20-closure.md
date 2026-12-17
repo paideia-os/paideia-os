@@ -110,7 +110,7 @@ the R34 userspace ACPICA bubble.
 
 - **#822 no-AML-in-kernel guardrail** — `design/acpi/no-aml-in-kernel.md`
   design doc (pillars 3+6+Q5 rationale + forbidden-token set) +
-  `tools/lint-no-kernel-aml.sh` grep-based enforcement (two-shape
+  `tools/gates/lint-no-kernel-aml.sh` grep-based enforcement (two-shape
   matcher: LOOSE for aml/dsdt/ssdt, TIGHT for acpica; comment-stripped;
   runs in <1s). Wired into `tools/build.sh` and the pre-push hook as
   gate #1 (before the assembler pass — a violation fails fast). Kernel
@@ -137,14 +137,14 @@ the R34 userspace ACPICA bubble.
 ### R20.M5 — Fixture harness + closure (2 issues: #823 + #824)
 
 - **#823 T14 G4 fixture harness** — three pieces landed at R20 close:
-  - `tools/parse-acpi-fixture.sh` — host-side harness. Validates a
+  - `tools/hw/parse-acpi-fixture.sh` — host-side harness. Validates a
     fixture directory contains the expected six ACPI table binaries
     (`rsdp.bin`, `xsdt.bin`, `apic.bin`, `mcfg.bin`, `facp.bin`,
     `hpet.bin`), verifies each file's SIG4 header, reports
     present/missing counts. `--help` prints inline usage. Exit codes
     document the pre-capture (WARN, exit 0) vs post-capture (FAIL,
     exit 3 on SIG mismatch) states.
-  - `tools/capture-t14-g4-acpi.md` — operator-side capture recipe.
+  - `tools/hw/capture-t14-g4-acpi.md` — operator-side capture recipe.
     Boot Linux on the T14 G4, `dd if=/sys/firmware/acpi/tables/<TBL>
     of=/tmp/t14g4-acpi/<tbl>.bin`, transfer, `git add`. Includes
     BIOS-setup crossref to R19 §3 and firmware-provenance capture
@@ -285,7 +285,7 @@ Full row set at `design/hardware/quirks.md` §2.
   `src/kernel/acpi/` and are exercised only via the synthetic fixture
   witnesses (GDB-invocable; no automatic runtime hook until
   `kernel_main_uefi` calls `phase1_acpi_gather` at R21 open).
-- `tools/lint-no-kernel-aml.sh` joins as a pre-push gate (#822) —
+- `tools/gates/lint-no-kernel-aml.sh` joins as a pre-push gate (#822) —
   first gate to run, ~<1s. The 14-mode QEMU matrix + no-AML lint +
   opcode-canary = 16/16 gates.
 
@@ -416,7 +416,7 @@ needs from R20:
 - The T14 G4 fixture. R21 can (and should) do its first-boot on the
   T14 G4 alongside R21.M5 or R21.M6, at which point the operator
   captures the ACPI tables + populates the fixture directory (per
-  `tools/capture-t14-g4-acpi.md`), and the T14 G4 fixture witness gets
+  `tools/hw/capture-t14-g4-acpi.md`), and the T14 G4 fixture witness gets
   enabled per its file header.
 
 **R21 blockers (external):**

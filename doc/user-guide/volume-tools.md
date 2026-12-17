@@ -166,7 +166,7 @@ submodule, pinned to its `r64v2-closed` tag), linked against three
 shared-library submodules (`libpdx-volume`, `libpdx-audit`,
 `libpdx-elevate` — link-only; none of the three ships a `/lib`
 artifact of its own) by `tools/build.sh`'s `r64v2-tools` step, embedded
-into the kernel image by `tools/userbin_embed.S`, and tmpfs-seeded to
+into the kernel image by `tools/build/userbin_embed.S`, and tmpfs-seeded to
 `/bin/mkfs.pdxfs`, `/bin/mount.pdxfs`, `/bin/umount.pdxfs` at boot by
 `src/kernel/boot/witness/bin_seeds.pdx`'s `bs_mkfs_pdxfs_seed` /
 `bs_mount_pdxfs_seed` / `bs_umount_pdxfs_seed` blocks — the same

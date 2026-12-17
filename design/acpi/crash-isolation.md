@@ -79,7 +79,7 @@ re-introduced:
 
 - **`KIND_AML_SESSION` does not exist.** It was renamed `KIND_FW_SESSION`
   by #1569 *before any code was written*, because
-  `tools/lint-no-kernel-aml.sh` refuses any identifier beginning `aml`
+  `tools/gates/lint-no-kernel-aml.sh` refuses any identifier beginning `aml`
   under `src/kernel/**` — the Pillar 3 guardrail keeping a bytecode
   interpreter out of ring 0.
 - **`KIND_EC_*` does not exist yet.** `KIND_EC_QUERY` is a *planned* R31
@@ -166,7 +166,7 @@ is woken, not merely disconnected.
 **There is no `acpi_supervisor` process to kill.** The binary is built
 (`build/user/acpi_supervisor.elf`) and its RPC surface is witnessed
 kernel-side under the "Option B" posture recorded at
-`kernel_main.pdx:20428`, but it is not in `tools/userbin_embed.S` and no
+`kernel_main.pdx:20428`, but it is not in `tools/build/userbin_embed.S` and no
 boot path spawns it: *"the actual ring-3 spawn wires up post-R20b when
 multi-task boot orchestration lands"*. Both witnesses therefore drive
 **synthetic** deaths — `death_witness.pdx` through a fabricated ring-3 trap
@@ -216,7 +216,7 @@ those windows still live, and the sweep would have reported success.
 **#1086 is still open**, and the remaining distance is now specific rather
 than structural:
 
-1. `acpi_supervisor` is still not in `tools/userbin_embed.S`. Embedding it is
+1. `acpi_supervisor` is still not in `tools/build/userbin_embed.S`. Embedding it is
    mechanical.
 2. `init_caps_validate`'s kind-accept set (`init_caps.pdx` L178-184) admits
    kinds `0..15` plus `0x15`/`0x16`. `acpi_supervisor`'s sidecar declares

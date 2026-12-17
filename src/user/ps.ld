@@ -40,7 +40,7 @@ SECTIONS
      * a `. = 0x00700000;` here would stretch the single `data` PT_LOAD to
      * cover the 1 MiB hole between .data and .bss, driving p_memsz to
      * 0x102000 and forcing the loader to map 258 frames for six frames of
-     * real content.  tools/verify-user-image-extent.sh fails the build if
+     * real content.  tools/gates/verify-user-image-extent.sh fails the build if
      * any user image reacquires that hole.
      */
     .bss (NOLOAD) : ALIGN(4K) {

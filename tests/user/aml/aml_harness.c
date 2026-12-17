@@ -16,7 +16,7 @@
  * against. A boot witness at this milestone could only prove that the
  * code links — there is no runtime path that feeds it a DSDT yet. Proving
  * behaviour is worth more than proving linkage, so this is wired as a
- * build-time check (like tools/verify-elaborator-negatives.sh) rather
+ * build-time check (like tools/gates/verify-elaborator-negatives.sh) rather
  * than as a QEMU witness.
  *
  * WHY A GUARD PAGE
@@ -5862,7 +5862,7 @@ static void test_region_fieldunit_store_is_real_now(void)
  *   privilege is not evidence. So the port path is pinned two other
  *   ways, both airtight and neither touching a port:
  *
- *     1. STRUCTURALLY. tools/verify-aml-parser.sh disassembles
+ *     1. STRUCTURALLY. tools/gates/verify-aml-parser.sh disassembles
  *        aml_region.o and asserts that every `in` and `out` instruction
  *        lies inside those two functions and nowhere else.
  *     2. BEHAVIOURALLY, via a discriminator that needs no transaction: a

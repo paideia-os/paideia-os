@@ -12,8 +12,8 @@ blocks:
   - "R17.M3 shell (#622+) — once init runs and writes to TTY"
 touching:
   - src/user/init.pdx                              (extend: add dev_tty0_path rodata + open/dup2/close sequence)
-  - tools/build-user.sh                            (extend: append verify-user-init.sh call)
-  - tools/verify-user-init.sh                      (new: byte-pattern canary for init TTY fd init)
+  - tools/build/build-user.sh                            (extend: append verify-user-init.sh call)
+  - tools/gates/verify-user-init.sh                      (new: byte-pattern canary for init TTY fd init)
   - design/kernel/r17-m2-002-init-open-tty-fds.md (this doc)
 related:
   - "#616 (R17-M2-001 init source) — base on which this extends"
@@ -210,7 +210,7 @@ At R17.M2, sys_debug_puts still works (it's a universal debug escape hatch, does
 require fd=1 to be initialized). However, once fds 0/1/2 are set up, subsequent
 writes to fd=1 via sys_write would also succeed.
 
-### 3.3 Verifier: tools/verify-user-init.sh
+### 3.3 Verifier: tools/gates/verify-user-init.sh
 
 New script (~60 LOC) performs byte-pattern canary checks on init.elf:
 
@@ -233,7 +233,7 @@ Append verifier call after init.elf is linked and objcopy'd:
 
 ```bash
 echo "[verify-user] byte-pattern canary on sys_open/sys_dup2/sys_close in init.elf"
-"${REPO_ROOT}/tools/verify-user-init.sh" "${BUILD_DIR}/init.elf"
+"${REPO_ROOT}/tools/gates/verify-user-init.sh" "${BUILD_DIR}/init.elf"
 ```
 
 **Output** (success case):

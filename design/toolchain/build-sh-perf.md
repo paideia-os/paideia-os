@@ -91,7 +91,7 @@ Convert to:
 ```bash
 find "${KERNEL_SRC}" -name '*.pdx' -print0 \
   | xargs -0 -n1 -P "${PARALLEL_JOBS:-$(nproc)}" \
-      "${REPO_ROOT}/tools/compile-one.sh"
+      "${REPO_ROOT}/tools/lib/compile-one.sh"
 ```
 
 where `compile-one.sh` does the incremental timestamp check + the
@@ -111,9 +111,9 @@ have no cross-dependency. Group them into a single background-batch:
 
 ```bash
 pids=()
-"${REPO_ROOT}/tools/verify-fingerprint-coverage.sh" &   ; pids+=($!)
-"${REPO_ROOT}/tools/verify-file-id-hardcodes.sh"    &   ; pids+=($!)
-"${REPO_ROOT}/tools/verify-no-raw-mmio.sh"          &   ; pids+=($!)
+"${REPO_ROOT}/tools/gates/verify-fingerprint-coverage.sh" &   ; pids+=($!)
+"${REPO_ROOT}/tools/gates/verify-file-id-hardcodes.sh"    &   ; pids+=($!)
+"${REPO_ROOT}/tools/gates/verify-no-raw-mmio.sh"          &   ; pids+=($!)
 # … etc
 for p in "${pids[@]}"; do wait "$p" || exit 1; done
 ```
@@ -225,14 +225,14 @@ fast-path):
 - `tools/paideia-as/` HEAD commit (via `git rev-parse HEAD:tools/paideia-as`)
 - `src/kernel/link.ld`
 - every `tools/*.S` (boot_stub, userbin_embed, ap_trampoline, ap_trampoline_embed)
-- `tools/ap_trampoline.ld`, `tools/build-user.sh`, `build/user/shell.bin`
+- `src/kernel/boot/ap_trampoline.ld`, `tools/build/build-user.sh`, `build/user/shell.bin`
 
 A shell one-liner:
 
 ```bash
 NEWEST_DEP=$(find "${KERNEL_SRC}" "${REPO_ROOT}/tests/kernel" \
                   "${REPO_ROOT}/tools/build.sh" \
-                  "${REPO_ROOT}/tools/build-user.sh" \
+                  "${REPO_ROOT}/tools/build/build-user.sh" \
                   "${REPO_ROOT}/tools/verify-"*.sh \
                   "${REPO_ROOT}/tools/lint-"*.sh \
                   "${REPO_ROOT}/tools/"*.S \

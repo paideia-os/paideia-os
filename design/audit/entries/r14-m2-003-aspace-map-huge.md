@@ -79,7 +79,7 @@ Softarch analyzed three options:
 - design/milestones/r14-preflight.md (R14 kickoff sequencing).
 - design/milestones/r14-kickoff.md (Path B higher-half relocation).
 - src/kernel/core/mm/aspace_map.pdx (subject).
-- tools/boot_stub.S:41 (PML4[256] alias installation — Phase 1 of higher-half).
+- src/kernel/boot/boot_stub.S:41 (PML4[256] alias installation — Phase 1 of higher-half).
 - #450, #451, #436 (R13-deferred landings unblocked by this + R14.M3).
 - #484 (m8 kernel-user transition deferral bundle — B1 blocker now resolved).
 

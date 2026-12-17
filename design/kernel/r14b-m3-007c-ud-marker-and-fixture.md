@@ -20,7 +20,7 @@ touching:
   - src/kernel/core/int/exceptions.pdx (rewrite _typed_handler_6)
   - src/kernel/boot/kernel_main.pdx (extend #652 payload from 1 → 3
     bytes, arm _ud_witness_active flag, add global)
-  - tools/boot_stub.S (2 new rodata strings)
+  - src/kernel/boot/boot_stub.S (2 new rodata strings)
   - tests/r14b/expected-boot-r14b-ud.txt (new)
   - tools/run-smoke.sh (new mode case)
   - design/kernel/r14b-m3-007c-ud-marker-and-fixture.md (this file)
@@ -351,7 +351,7 @@ symbol resolution pattern that #652 already proved.
 
 ### 3.5 New rodata strings
 
-Two additions to `tools/boot_stub.S` (append after the existing
+Two additions to `src/kernel/boot/boot_stub.S` (append after the existing
 `ring3_hello_ok_msg` block at line 297..299):
 
 ```asm
@@ -532,7 +532,7 @@ mark, resume. No `sys_debug_puts` required.
 |-------------------------------------------------------------|-----------|
 | `src/kernel/core/int/exceptions.pdx` (`_typed_handler_6`)   | +25       |
 | `src/kernel/boot/kernel_main.pdx` (payload + flag + global) | +12       |
-| `tools/boot_stub.S` (2 rodata strings)                      | +10       |
+| `src/kernel/boot/boot_stub.S` (2 rodata strings)                      | +10       |
 | `tests/r14b/expected-boot-r14b-ud.txt` (new fingerprint)    | +12       |
 | `tools/run-smoke.sh` (new mode case)                        | +7        |
 | `design/kernel/r14b-m3-007c-ud-marker-and-fixture.md`       | +380      |
@@ -645,7 +645,7 @@ deliberately break the handler? Overkill for #650's AC).
 **Reject as primary** — cleanup issue for later once we accumulate
 enough witnesses to warrant a shared witness-integrity discipline.
 `ud_witness_fail_msg` is landed in the boot stub anyway so the future
-implementation of this backtrack does not need to touch `tools/boot_stub.S`.
+implementation of this backtrack does not need to touch `src/kernel/boot/boot_stub.S`.
 
 ### 7.4 Backtrack D — Payload via loader (`elf_lite_load` a ud2 stub)
 
@@ -733,7 +733,7 @@ Not a backtrack for #650 as currently posed.
 - Payload substrate: `src/kernel/boot/kernel_main.pdx:262..410` (#652 witness)
 - Continuation: `src/kernel/boot/kernel_main.pdx:438..572`
   (`boot_continue_after_ring3` — unchanged by this issue)
-- Rodata strings: `tools/boot_stub.S:88..340`
+- Rodata strings: `src/kernel/boot/boot_stub.S:88..340`
 - Intel SDM Vol 2A — UD2 (opcode 0F 0B; raises #UD)
 - Intel SDM Vol 3A §6.5 — Fault vs Trap RIP semantics
   (#UD is a fault; RIP points at the faulting instruction)

@@ -507,7 +507,7 @@ here.
 | `src/kernel/core/loader/seed_caps.pdx` | stamps `(pid, gen)` from the previously-unused `task_ptr` |
 | `src/kernel/core/driver/process_death.pdx` | `driver_death_notify` runs the sweep between steps 1 and 2 |
 | `tools/build.sh` | invokes the `[cap-stride]` gate |
-| `tools/verify-cap-stride.sh` | the gate itself, five halves (§4.2) |
+| `tools/gates/verify-cap-stride.sh` | the gate itself, five halves (§4.2) |
 | `tests/kernel/cap/owner_sweep_synth.pdx` | the composed five-kind witness, plus the slot-reuse witness (§2.3.1) |
 
 ### 8.1 `cap_revoke(handle)` is unreachable, and that is stated rather than implied

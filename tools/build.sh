@@ -7,7 +7,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-PAIDEIA_AS="$("${REPO_ROOT}/tools/find-paideia-as.sh")"
+PAIDEIA_AS="$("${REPO_ROOT}/tools/lib/find-paideia-as.sh")"
 # The runtime archive ships beside the compiler (release build or binary cache); a dev-opt build has none.
 SAT_RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
 [[ -f "${SAT_RUNTIME_A}" ]] || SAT_RUNTIME_A="${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
@@ -68,7 +68,7 @@ if [[ "${COMPOSITOR_TESTS}" -eq 1 ]]; then
 
     # src/user/compositor/*.pdx -- EXCLUDING selftest.pdx, which owns
     # its own competing `_start` for the separate Wave β β-01
-    # compositor_selftest.elf (tools/build-user.sh) and must never share
+    # compositor_selftest.elf (tools/build/build-user.sh) and must never share
     # a link unit with this harness's `_start` (test_harness/main.pdx).
     while IFS= read -r -d '' pdx; do
         rel="${pdx#"${REPO_ROOT}"/}"
@@ -139,16 +139,10 @@ if [[ -z "${NO_INCREMENTAL:-}" && ${__MODE_SAME} -eq 1 && "${__STAMP_CC}" == "${
         "${REPO_ROOT}/src" \
         "${REPO_ROOT}/tests/kernel" \
         "${REPO_ROOT}/tools/build.sh" \
-        "${REPO_ROOT}/tools/build-user.sh" \
-        "${REPO_ROOT}/tools/build-image.sh" \
-        "${REPO_ROOT}/tools/build-uefi-image.sh" \
-        "${REPO_ROOT}/tools/build-uefi-stub.sh" \
-        "${REPO_ROOT}"/tools/verify-*.sh \
-        "${REPO_ROOT}"/tools/verify-*.py \
-        "${REPO_ROOT}/tools/rules" \
-        "${REPO_ROOT}"/tools/lint-*.sh \
-        "${REPO_ROOT}"/tools/*.S \
-        "${REPO_ROOT}"/tools/*.ld \
+        "${REPO_ROOT}/tools/lib" \
+        "${REPO_ROOT}/tools/build" \
+        "${REPO_ROOT}/tools/image" \
+        "${REPO_ROOT}/tools/gates" \
         "${LINK_SCRIPT}" \
         "${PAIDEIA_AS}" \
         -type f -newer "${STAMP}" -print -quit 2>/dev/null)
@@ -167,7 +161,7 @@ if [[ -z "${NO_INCREMENTAL:-}" && ${__MODE_SAME} -eq 1 && "${__STAMP_CC}" == "${
     fi
     if [[ -z "${NEWEST_DEP}" && "${KERNEL_SAT_CHANGED}" -eq 0 ]]; then
         echo "[satellite-only] changed: ${CHANGED_SATS//$'\n'/ }"
-        "${REPO_ROOT}/tools/verify-user-satellites.sh"
+        "${REPO_ROOT}/tools/gates/verify-user-satellites.sh"
         # shellcheck disable=SC2086
         "${REPO_ROOT}/tools/host-test.sh" --gated ${CHANGED_SATS}
         printf '%s\n' "${PAIDEIA_AS_ID}" >"${STAMP}"
@@ -213,27 +207,27 @@ __PRE_GATE_LABEL[user-satellites]="satellite module under tools/user/ does not a
 __PRE_GATE_LABEL[call-clobber]="caller-saved register read after a clobbering call"
 __PRE_GATE_LABEL[implicit-sync]="implicit-sync display path (P1 invariant)"
 __PRE_GATE_LABEL[aud-kind-max]="AUD_KIND_MAX below the highest KIND_* tag"
-__PRE_GATE_LABEL[build-user]="tools/build-user.sh failed"
+__PRE_GATE_LABEL[build-user]="tools/build/build-user.sh failed"
 __PRE_GATE_LABEL[effect-rows]="asm call outside the caller's effect/capability rows"
 
 declare -A __PRE_GATE_PID
-"${REPO_ROOT}/tools/lint-no-kernel-aml.sh"      & __PRE_GATE_PID[no-aml-lint]=$!
-"${REPO_ROOT}/tools/verify-fingerprint-coverage.sh" & __PRE_GATE_PID[fingerprint-coverage]=$!
-"${REPO_ROOT}/tools/verify-cap-stride.sh"       & __PRE_GATE_PID[cap-stride]=$!
-"${REPO_ROOT}/tools/verify-task-pool-bounds.sh" & __PRE_GATE_PID[task-pool-bounds]=$!
-"${REPO_ROOT}/tools/verify-init-handoff.sh"     & __PRE_GATE_PID[init-handoff]=$!
-"${REPO_ROOT}/tools/verify-cap-descriptor.sh"   & __PRE_GATE_PID[cap-descriptor-confine]=$!
-"${REPO_ROOT}/tools/verify-mutation-marker.sh"  & __PRE_GATE_PID[mutation-marker]=$!
-"${REPO_ROOT}/tools/verify-file-id-hardcodes.sh" & __PRE_GATE_PID[file-id-hardcodes]=$!
-"${REPO_ROOT}/tools/verify-no-raw-mmio.sh"      & __PRE_GATE_PID[no-raw-mmio]=$!
-"${REPO_ROOT}/tools/verify-no-frame-forbidden.sh" & __PRE_GATE_PID[no-frame-forbidden]=$!
-"${REPO_ROOT}/tools/verify-user-satellites.sh" & __PRE_GATE_PID[user-satellites]=$!
-"${REPO_ROOT}/tools/verify-call-clobber.sh"    & __PRE_GATE_PID[call-clobber]=$!
-"${REPO_ROOT}/tools/verify-implicit-sync-forbidden.sh" & __PRE_GATE_PID[implicit-sync]=$!
-"${REPO_ROOT}/tools/verify-aud-kind-max.sh"    & __PRE_GATE_PID[aud-kind-max]=$!
-python3 -I "${REPO_ROOT}/tools/verify-effect-rows.py" "${REPO_ROOT}" --cache "${BUILD_DIR}/.effect-rows.pickle" & __PRE_GATE_PID[effect-rows]=$!
+"${REPO_ROOT}/tools/gates/lint-no-kernel-aml.sh"      & __PRE_GATE_PID[no-aml-lint]=$!
+"${REPO_ROOT}/tools/gates/verify-fingerprint-coverage.sh" & __PRE_GATE_PID[fingerprint-coverage]=$!
+"${REPO_ROOT}/tools/gates/verify-cap-stride.sh"       & __PRE_GATE_PID[cap-stride]=$!
+"${REPO_ROOT}/tools/gates/verify-task-pool-bounds.sh" & __PRE_GATE_PID[task-pool-bounds]=$!
+"${REPO_ROOT}/tools/gates/verify-init-handoff.sh"     & __PRE_GATE_PID[init-handoff]=$!
+"${REPO_ROOT}/tools/gates/verify-cap-descriptor.sh"   & __PRE_GATE_PID[cap-descriptor-confine]=$!
+"${REPO_ROOT}/tools/gates/verify-mutation-marker.sh"  & __PRE_GATE_PID[mutation-marker]=$!
+"${REPO_ROOT}/tools/gates/verify-file-id-hardcodes.sh" & __PRE_GATE_PID[file-id-hardcodes]=$!
+"${REPO_ROOT}/tools/gates/verify-no-raw-mmio.sh"      & __PRE_GATE_PID[no-raw-mmio]=$!
+"${REPO_ROOT}/tools/gates/verify-no-frame-forbidden.sh" & __PRE_GATE_PID[no-frame-forbidden]=$!
+"${REPO_ROOT}/tools/gates/verify-user-satellites.sh" & __PRE_GATE_PID[user-satellites]=$!
+"${REPO_ROOT}/tools/gates/verify-call-clobber.sh"    & __PRE_GATE_PID[call-clobber]=$!
+"${REPO_ROOT}/tools/gates/verify-implicit-sync-forbidden.sh" & __PRE_GATE_PID[implicit-sync]=$!
+"${REPO_ROOT}/tools/gates/verify-aud-kind-max.sh"    & __PRE_GATE_PID[aud-kind-max]=$!
+python3 -I "${REPO_ROOT}/tools/gates/verify-effect-rows.py" "${REPO_ROOT}" --cache "${BUILD_DIR}/.effect-rows.pickle" & __PRE_GATE_PID[effect-rows]=$!
 # Not a gate, but independent of them: build the userland (build/user) alongside.
-"${REPO_ROOT}/tools/build-user.sh"             & __PRE_GATE_PID[build-user]=$!
+"${REPO_ROOT}/tools/build/build-user.sh"             & __PRE_GATE_PID[build-user]=$!
 
 echo "[pre-compile lints] ${#__PRE_GATE_PID[@]} jobs in parallel (source gates + build-user)"
 
@@ -316,7 +310,7 @@ cmp -s "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}" && rm -f "${BUILD_MODE_FILE
 #      with undefined references for code no tool ever calls. Revisit
 #      this exclusion the day a tool's elevate path stops being a stub.
 #   3. copy each tool's build-out/<name>.elf into build/user/<name>.elf
-#      so tools/userbin_embed.S's .incbin lines below can find them.
+#      so tools/build/userbin_embed.S's .incbin lines below can find them.
 # Hard-fails the whole build.sh on any of the six sub-builds failing.
 # Mirrors this script's own STAMP no-op discipline (lines 22-54 above),
 # scoped to just these six submodule trees.
@@ -369,7 +363,7 @@ if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
     # exists only in the paideia-as Rust runtime and has no user-space
     # host). Both classes need to be excluded from the tool link. A
     # userspace stub for the three signing entry points is compiled
-    # from tools/user-sign-stub.pdx and dropped into libpdx-volume-link
+    # from tools/build/user-sign-stub.pdx and dropped into libpdx-volume-link
     # in place of pdxb_sign.o so downstream tools still get definitions
     # for pdxb_sign_superblock / pdxb_sign_inode_tail / pdxb_verify_
     # inode_tail (they route to STUB result_codes at runtime).
@@ -390,7 +384,7 @@ if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
         shopt -u nullglob
     done
     # Compile the user-space sign stub and stage it into libpdx-volume-link.
-    SIGN_STUB_SRC="${REPO_ROOT}/tools/user-sign-stub.pdx"
+    SIGN_STUB_SRC="${REPO_ROOT}/tools/build/user-sign-stub.pdx"
     SIGN_STUB_OBJ="${BUILD_DIR}/user/libpdx-volume-link/user-sign-stub.o"
     "${PAIDEIA_AS}" build --emit elf64 "${SIGN_STUB_SRC}" -o "${SIGN_STUB_OBJ}"
 
@@ -407,7 +401,7 @@ if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
     done
 
     # A tool that fails to link is fatal unless listed here; a listed tool gets a 512 B stub so
-    # tools/userbin_embed.S still resolves. mkfs.pdxfs exceeds the user page budget (#2741).
+    # tools/build/userbin_embed.S still resolves. mkfs.pdxfs exceeds the user page budget (#2741).
     SAT_APPS_STUB_OK=" mkfs.pdxfs "
     for app in "${SAT_APPS[@]}"; do
         if ! wait "${SAT_APP_PID[${app}]}"; then
@@ -467,7 +461,7 @@ fi
 # shape: sibling libs first (SAT_LIBS_R102), apps in parallel with
 # --extra-obj-dir pointing at each lib's build-out/, then copy each
 # app's build-out/<name>.elf into build/user/<name>.elf so
-# tools/userbin_embed.S's future .incbin lines (per R102.MON-003) can
+# tools/build/userbin_embed.S's future .incbin lines (per R102.MON-003) can
 # find them. See design/graphics/r102-user-plan.md §4.10 R102.MON-002
 # and design/round-retrospectives/r102-closure.md for the full plan.
 SAT_LIBS_R102=(libpdx-font libpdx-gfx libpdx-event)
@@ -506,30 +500,30 @@ else
     echo "[r102-tools] partial-wave OK (full r102-tools pipeline lands in R102 follow-up)"
 fi
 
-echo "[boot-stub] tools/boot_stub.S -> boot_stub.o (32+64-bit, as --64)"
+echo "[boot-stub] src/kernel/boot/boot_stub.S -> boot_stub.o (32+64-bit, as --64)"
 BOOT_STUB_OBJ="${BUILD_DIR}/boot_stub.o"
-as --64 --noexecstack -o "${BOOT_STUB_OBJ}" "${REPO_ROOT}/tools/boot_stub.S"
+as --64 --noexecstack -o "${BOOT_STUB_OBJ}" "${REPO_ROOT}/src/kernel/boot/boot_stub.S"
 
-echo "[userbin] tools/userbin_embed.S -> userbin_embed.o"
+echo "[userbin] tools/build/userbin_embed.S -> userbin_embed.o"
 USERBIN_OBJ="${BUILD_DIR}/userbin_embed.o"
-( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${USERBIN_OBJ}" tools/userbin_embed.S )
+( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${USERBIN_OBJ}" tools/build/userbin_embed.S )
 
 # R18-M1-002 (#761): AP boot trampoline. Standalone-link the trampoline
 # blob to VMA=0x8000, extract flat bytes via objcopy, then .incbin the
 # result into kernel .rodata via tools/ap_trampoline_embed.S. See
-# tools/ap_trampoline.S / tools/ap_trampoline.ld for the trampoline
+# src/kernel/boot/ap_trampoline.S / src/kernel/boot/ap_trampoline.ld for the trampoline
 # proper.
-echo "[ap-tramp] tools/ap_trampoline.S -> ap_trampoline.bin (real->prot->long)"
+echo "[ap-tramp] src/kernel/boot/ap_trampoline.S -> ap_trampoline.bin (real->prot->long)"
 AP_TRAMP_OBJ="${BUILD_DIR}/ap_trampoline.o"
 AP_TRAMP_ELF="${BUILD_DIR}/ap_trampoline.elf"
 AP_TRAMP_BIN="${BUILD_DIR}/ap_trampoline.bin"
-as --64 --noexecstack -o "${AP_TRAMP_OBJ}" "${REPO_ROOT}/tools/ap_trampoline.S"
-ld -T "${REPO_ROOT}/tools/ap_trampoline.ld" -o "${AP_TRAMP_ELF}" "${AP_TRAMP_OBJ}"
+as --64 --noexecstack -o "${AP_TRAMP_OBJ}" "${REPO_ROOT}/src/kernel/boot/ap_trampoline.S"
+ld -T "${REPO_ROOT}/src/kernel/boot/ap_trampoline.ld" -o "${AP_TRAMP_ELF}" "${AP_TRAMP_OBJ}"
 objcopy -O binary "${AP_TRAMP_ELF}" "${AP_TRAMP_BIN}"
 
-echo "[ap-tramp-embed] tools/ap_trampoline_embed.S -> ap_trampoline_embed.o"
+echo "[ap-tramp-embed] src/kernel/boot/ap_trampoline_embed.S -> ap_trampoline_embed.o"
 AP_TRAMP_EMBED_OBJ="${BUILD_DIR}/ap_trampoline_embed.o"
-( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${AP_TRAMP_EMBED_OBJ}" tools/ap_trampoline_embed.S )
+( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${AP_TRAMP_EMBED_OBJ}" src/kernel/boot/ap_trampoline_embed.S )
 
 # #761: propagate the trampoline's parameter-slot byte offsets from the
 # standalone-linked ap_trampoline.elf into kernel.elf as absolute
@@ -551,7 +545,7 @@ if [[ -z "${PML4_OFF}" || -z "${STACK_OFF}" || -z "${ENTRY_OFF}" ]]; then
 fi
 cat > "${AP_TRAMP_OFF_SRC}" <<EOF
 # Auto-generated by tools/build.sh from build/ap_trampoline.elf .set symbols.
-# DO NOT EDIT. See tools/ap_trampoline.S for the source of truth.
+# DO NOT EDIT. See src/kernel/boot/ap_trampoline.S for the source of truth.
 .global _ap_trampoline_pml4_offset
 .set    _ap_trampoline_pml4_offset,  0x${PML4_OFF}
 .global _ap_trampoline_stack_offset
@@ -562,7 +556,7 @@ EOF
 as --64 --noexecstack -o "${AP_TRAMP_OFF_OBJ}" "${AP_TRAMP_OFF_SRC}"
 
 # Parallel compile (perf #3): dispatch every .pdx → .o through
-# tools/compile-one.sh under xargs -P. Each invocation does its own
+# tools/lib/compile-one.sh under xargs -P. Each invocation does its own
 # incremental check (source, compiler, compile-one.sh). OBJECTS[] is
 # populated by a post-pass find over the (now guaranteed-current) .o
 # tree so link order is deterministic (sort -z).
@@ -581,9 +575,9 @@ if [[ "${CAS}" != off && -d "${CAS}" && -z "$(find "${CAS}/.pruned" -mtime -1 2>
 fi
 
 find "${KERNEL_SRC}" -name '*.pdx' -print0 \
-  | python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "${KERNEL_SRC}" \
+  | python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "${KERNEL_SRC}" \
   | xargs -0 -r -n1 -P "${PARALLEL_JOBS}" -I{} \
-        "${REPO_ROOT}/tools/compile-one.sh" "{}" "${KERNEL_SRC}"
+        "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${KERNEL_SRC}"
 
 # Host tools under src/tools (Linux ELF, used by the disk smokes): one
 # directory per tool, linked static.
@@ -591,7 +585,7 @@ for tool_dir in "${REPO_ROOT}"/src/tools/*/; do
     tool="$(basename "${tool_dir}")"
     find "${tool_dir}" -name '*.pdx' -print0 \
       | BUILD_DIR="${BUILD_DIR}/tools-obj/${tool}" \
-        xargs -0 -P "${PARALLEL_JOBS}" -I{} "${REPO_ROOT}/tools/compile-one.sh" "{}" "${tool_dir%/}"
+        xargs -0 -P "${PARALLEL_JOBS}" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${tool_dir%/}"
     mkdir -p "${BUILD_DIR}/tools"
     ld -static -nostdlib -o "${BUILD_DIR}/tools/${tool}" "${BUILD_DIR}/tools-obj/${tool}"/*.o
 done
@@ -636,9 +630,9 @@ if [[ -d "${TESTS_KERNEL_DIR}" ]]; then
         -not -path '*/compositor/*' \
         -not -path '*/postui-desktop/*' \
         -print0 \
-      | python3 -I "${REPO_ROOT}/tools/stale-pdx.py" "${REPO_ROOT}" \
+      | python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "${REPO_ROOT}" \
       | xargs -0 -r -n1 -P "${PARALLEL_JOBS}" -I{} \
-            "${REPO_ROOT}/tools/compile-one.sh" "{}" "${REPO_ROOT}"
+            "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${REPO_ROOT}"
 
     while IFS= read -r -d '' pdx; do
         rel="${pdx#"${REPO_ROOT}"/}"
@@ -655,14 +649,14 @@ fi
 # R29-M2-002 (#1024): elaborator negatives under tests/kernel/drivers/
 # elaborator/ are INTENTIONALLY REJECTED by paideia-as. They must never
 # be swept into the kernel build — verified separately via
-# tools/verify-elaborator-negatives.sh, wired into .githooks/pre-push
+# tools/gates/verify-elaborator-negatives.sh, wired into .githooks/pre-push
 # as the `elaborator-negatives` step. The `-not -path` filter above
 # excludes the whole directory; verification lives in the negatives
 # script rather than the object-emitting build path.
 
-# Symbol confinement and signature pins: data in tools/rules/, one pass over every object.
-python3 -I "${REPO_ROOT}/tools/verify-rules.py" "${REPO_ROOT}" "${BUILD_DIR}" "${OBJECTS[@]}"
-python3 -I "${REPO_ROOT}/tools/verify-stack-abi.py" "${REPO_ROOT}" "${BUILD_DIR}"
+# Symbol confinement and signature pins: data in tools/gates/rules/, one pass over every object.
+python3 -I "${REPO_ROOT}/tools/gates/verify-rules.py" "${REPO_ROOT}" "${BUILD_DIR}" "${OBJECTS[@]}"
+python3 -I "${REPO_ROOT}/tools/gates/verify-stack-abi.py" "${REPO_ROOT}" "${BUILD_DIR}"
 
 # GPE port I/O: `in`/`out` carry no effect-row coupling yet (paideia-as#1312), so gpe_io.o is the
 # only object under core/acpi/ allowed the IN/OUT opcodes.
@@ -1682,7 +1676,7 @@ if [[ ! -f "${KBGC_SRC}" || ! -f "${GATT_SRC}" || ! -f "${BTGC_SRC}" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# block_vops.pdx and vops_block.pdx must exist; _pdxfs_block_vops itself is in tools/rules/confine.tsv.
+# block_vops.pdx and vops_block.pdx must exist; _pdxfs_block_vops itself is in tools/gates/rules/confine.tsv.
 R53_BLOCKVOPS_SRC="${REPO_ROOT}/src/kernel/core/fs/pdxfs/block_vops.pdx"
 R53_VOPSBLOCK_SRC="${REPO_ROOT}/src/kernel/core/fs/pdxfs/vops_block.pdx"
 if [[ ! -f "${R53_BLOCKVOPS_SRC}" || ! -f "${R53_VOPSBLOCK_SRC}" ]]; then
@@ -1740,7 +1734,7 @@ echo "[r53-m5-006-confine] R53.M5-006 close-out -- pdxb volume-table lineage dis
 #       referencing KIND_DISPLAY_TIMELINE / dpt_row_signal /
 #       dpy_timeline_wait_le in the same file.
 #
-# See tools/verify-implicit-sync-forbidden.sh for the argument.
+# See tools/gates/verify-implicit-sync-forbidden.sh for the argument.
 # verify-implicit-sync-forbidden.sh runs with the pre-compile gates.
 
 # ---------------------------------------------------------------------------
@@ -2029,10 +2023,10 @@ __POST_GATE_LABEL[weak-conflicts]="weak symbol conflicts with another definition
 __POST_GATE_LABEL[l1-kernel]="L1 kernel witnesses failed (build/l1-kernel.log)"
 
 declare -A __POST_GATE_PID
-"${REPO_ROOT}/tools/verify-syscall-dispatch.sh" "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[syscall-dispatch]=$!
-"${REPO_ROOT}/tools/verify-sched-guards.sh"     "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[sched-guards]=$!
-"${REPO_ROOT}/tools/verify-tty-read-wrapper.sh"                            & __POST_GATE_PID[tty-read-wrapper]=$!
-python3 -I "${REPO_ROOT}/tools/verify-weak-conflicts.py" --cache "${BUILD_DIR}/.weak-conflicts.pickle" "${OBJECTS[@]}" & __POST_GATE_PID[weak-conflicts]=$!
+"${REPO_ROOT}/tools/gates/verify-syscall-dispatch.sh" "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[syscall-dispatch]=$!
+"${REPO_ROOT}/tools/gates/verify-sched-guards.sh"     "${BUILD_DIR}/kernel.elf" & __POST_GATE_PID[sched-guards]=$!
+"${REPO_ROOT}/tools/gates/verify-tty-read-wrapper.sh"                            & __POST_GATE_PID[tty-read-wrapper]=$!
+python3 -I "${REPO_ROOT}/tools/gates/verify-weak-conflicts.py" --cache "${BUILD_DIR}/.weak-conflicts.pickle" "${OBJECTS[@]}" & __POST_GATE_PID[weak-conflicts]=$!
 { HOST_TEST_QUICK=1 "${REPO_ROOT}/tools/host-test.sh" --gated kernel >"${BUILD_DIR}/l1-kernel.log" 2>&1 \
     || { grep -E '^(FAIL|XPASS)' "${BUILD_DIR}/l1-kernel.log" >&2; false; }; } & __POST_GATE_PID[l1-kernel]=$!
 

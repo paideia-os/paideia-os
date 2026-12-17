@@ -199,7 +199,7 @@ The `cwd_init` call must occur immediately after `dispatch_init` and before the 
 
 ## 8. Verifier Coverage
 
-**Script**: `tools/verify-user-builtins-m4.sh`
+**Script**: `tools/gates/verify-user-builtins-m4.sh`
 
 **Marker**: `R17 BUILTINS M4 OK` / `R17 BUILTINS M4 FAIL`
 

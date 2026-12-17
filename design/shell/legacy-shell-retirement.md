@@ -107,7 +107,7 @@ semantic effect of the edit.
 
 - `_start`, `main`, `_sd_legacy_fallback`, `_sd_semantic_stub`,
   `envp_slot`, every status code in the `SH_DISPATCH_*` taxonomy.
-- The hard-linked `legacy-sh.elf` alias in `tools/build-user.sh`.
+- The hard-linked `legacy-sh.elf` alias in `tools/build/build-user.sh`.
 - `bin_seeds.pdx` kernel-side seeds (`/bin/sh = sh_dispatch.elf` and
   `/bin/legacy-sh = shell.elf` continue to point at the same blobs).
 - The two prior boot smokes
@@ -187,7 +187,7 @@ semantic path; `legacy-sh` remains available via alias and via
 
 Three sites in one landing:
 
-1. `tools/build-user.sh` ALIAS block: drop the hard-link creation.
+1. `tools/build/build-user.sh` ALIAS block: drop the hard-link creation.
    `build/user/legacy-sh.elf` is no longer produced.
 2. `src/kernel/boot/witness/bin_seeds.pdx`: drop the `/bin/legacy-sh`
    seed. The path no longer exists in the running image.
@@ -240,7 +240,7 @@ breaking the fingerprint sequence).
 - `design/user/execve-abi.md` — envp ABI the gate scans.
 - `src/user/sh_dispatch.pdx` — the dispatcher binary.
 - `src/user/shell.pdx` — the legacy shell (unchanged at M11).
-- `tools/build-user.sh` — SH_DISPATCH + ALIAS build blocks.
+- `tools/build/build-user.sh` — SH_DISPATCH + ALIAS build blocks.
 - `tests/boot_smokes/boot_sh_dispatch_flip.pdx` — M11 smoke.
 - `tests/boot_smokes/boot_sh_dispatch_legacy.pdx`,
   `tests/boot_smokes/boot_sh_dispatch_semantic_stub.pdx` — pre-M11

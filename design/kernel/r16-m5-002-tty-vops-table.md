@@ -22,7 +22,7 @@ touching:
   - src/kernel/core/tty/read.pdx                          (new file; tty_read minimal primitive — extended at #606; ~30 LOC)
   - src/kernel/core/tty/write.pdx                         (new file; tty_write minimal primitive — extended at #607; ~30 LOC)
   - src/kernel/boot/kernel_main.pdx                       (call tty_vops_init after the #602 witness done; add tty_vops witness block ~60 LOC)
-  - tools/boot_stub.S                                     (2 rodata additions: tty_vops_ok_msg, tty_vops_fail_msg)
+  - src/kernel/boot/boot_stub.S                                     (2 rodata additions: tty_vops_ok_msg, tty_vops_fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt              (marker: `R16 TTY VOPS OK`)
   - tests/r15/expected-boot-r15-ring3.txt                 (marker)
   - tests/r15/expected-boot-r15-process.txt               (marker)
@@ -1026,7 +1026,7 @@ fallthrough also guarantees no crash if invoked before
 |   - 3 sub-tests                                             |  ~24       |
 |   - fail/success labels + marker emit                       |  ~12       |
 |   - Inline comments                                         |   ~4       |
-| `tools/boot_stub.S` (2 messages)                            |  ~10       |
+| `src/kernel/boot/boot_stub.S` (2 messages)                            |  ~10       |
 | 3 expected-output fingerprint files (1 marker each)         |   ~3       |
 | `design/kernel/r16-m5-002-tty-vops-table.md` (this doc)     | (this)     |
 | **Total executable / testing / test-data**                  | **~248**   |

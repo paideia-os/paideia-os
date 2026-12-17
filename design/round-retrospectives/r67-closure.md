@@ -42,7 +42,7 @@ write new code. That distinction drives the disposition below.
   QEMU/OVMF at R19 (commit `b3316b3`, "R19 UEFI/OVMF smoke
   integration + build-uefi-stub SIGPIPE fix"), gated behind the
   `PAIDEIA_UEFI_OVMF=1` opt-in pre-push flag
-  (`tools/run-uefi-ovmf.sh` / `tools/verify-fingerprint-coverage.sh`).
+  (`tools/smoke/run-uefi-ovmf.sh` / `tools/gates/verify-fingerprint-coverage.sh`).
   This is real, exercised QEMU/OVMF coverage of the *mechanism*
   #1841 asks about (a FastBoot-compatible UEFI firmware accepting and
   executing the signed image) — it is not, and cannot be, a
@@ -92,9 +92,9 @@ QEMU/OVMF.
 
 - `src/boot/uefi_acpi.pdx:67` (`efi_find_rsdp`) exists, is documented,
   and is reachable via the R19.M4 kernel-handoff path.
-- `tools/run-uefi-ovmf.sh` + the `PAIDEIA_UEFI_OVMF=1` pre-push gate
+- `tools/smoke/run-uefi-ovmf.sh` + the `PAIDEIA_UEFI_OVMF=1` pre-push gate
   (from R19, `b3316b3`) exercise UEFI-stub PE32+ acceptance under
-  OVMF today; `bash tools/verify-fingerprint-coverage.sh` allowlists
+  OVMF today; `bash tools/gates/verify-fingerprint-coverage.sh` allowlists
   its fingerprint the same way it allowlists R69's opt-in SMP markers.
 - No real-T14-G4 serial transcript exists yet — that is precisely
   what #1844/#1853/#1854/#1855/#1856 remain open to produce.

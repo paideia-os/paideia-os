@@ -1,31 +1,31 @@
 # Satellite-tool .elf preservation across build-user.sh invocations
 
 **Wave:** ο (hygiene) **Repo:** paideia-os (monorepo)
-**Files:** `tools/build-user.sh`, `tools/build.sh` (r64v2-tools block,
-~line 209 onward), `tools/build-image.sh`, `tools/mkimage.sh`.
+**Files:** `tools/build/build-user.sh`, `tools/build.sh` (r64v2-tools block,
+~line 209 onward), `tools/image/build-image.sh`, `tools/image/mkimage.sh`.
 
 ## 1. The bug
 
-`tools/build.sh` builds the userland set via `tools/build-user.sh`
+`tools/build.sh` builds the userland set via `tools/build/build-user.sh`
 (line 207), then immediately after, its own r64v2-tools block
 (§ "R64v2 (#1976/#1977): sibling-lib + satellite-tool ELF pipeline")
 builds `mkfs.pdxfs`, `mount.pdxfs`, and `umount.pdxfs` as separate git
 submodules and copies each tool's real (or stub, on link failure)
-`.elf` into `build/user/<name>.elf` so `tools/userbin_embed.S`'s
+`.elf` into `build/user/<name>.elf` so `tools/build/userbin_embed.S`'s
 `.incbin` lines can find them.
 
-`tools/build-image.sh` (the R28 MVP image builder) and `tools/mkimage.sh`
+`tools/image/build-image.sh` (the R28 MVP image builder) and `tools/image/mkimage.sh`
 both orchestrate a build pipeline that:
 
 1. Runs `tools/build.sh` in full (which performs the sequence above,
    ending with `build/user/{mkfs,mount,umount}.pdxfs.elf` staged).
 2. Later, as a **separate, standalone step**, invokes
-   `tools/build-user.sh` again directly — to (re)build only the
+   `tools/build/build-user.sh` again directly — to (re)build only the
    generic userland set (shell, init, true, child_hello, ls, rm, mv,
    cp, …) — because that script is also the documented single source
    of truth for those binaries outside of a full `tools/build.sh` run.
 
-`tools/build-user.sh`'s own body opens with an unconditional
+`tools/build/build-user.sh`'s own body opens with an unconditional
 `rm -rf "${BUILD_DIR}"` where `BUILD_DIR="${REPO_ROOT}/build/user"` —
 the exact directory the r64v2-tools block staged the satellite `.elf`
 files into. Step 2's standalone `build-user.sh` invocation has no
@@ -52,7 +52,7 @@ staging step makes that assumption false as soon as it runs once.
 
 ## 3. Fix
 
-`tools/build-user.sh` now stashes any `*.pdxfs.elf` file already
+`tools/build/build-user.sh` now stashes any `*.pdxfs.elf` file already
 present in `${BUILD_DIR}` to a `mktemp -d` scratch directory
 immediately before the `rm -rf`, then restores them immediately after
 the `mkdir -p` that follows it. The glob (`*.pdxfs.elf`) matches this
@@ -99,8 +99,8 @@ This is intentionally a narrow, defensive fix scoped to
 This change is a shell-script edit with no `.pdx`/kernel surface —
 verification is `bash tools/build.sh` (must still complete and stage
 all three satellite `.elf` files) followed by
-`bash tools/build-image.sh` (must complete with all three satellite
+`bash tools/image/build-image.sh` (must complete with all three satellite
 `.elf` files still present in `build/user/` after its own standalone
-`tools/build-user.sh` step, where before this fix they would be
+`tools/build/build-user.sh` step, where before this fix they would be
 missing). Per this org's build discipline, that verification pass is
 run by the invoking session, not authored inline in this document.

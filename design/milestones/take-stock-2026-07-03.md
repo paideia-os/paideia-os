@@ -14,7 +14,7 @@ Ratios are against the eventual clean-slate OS goal, not against R13 or R14 scop
 
 ### 1.1 Boot (PVH entry, GDT, protected→long, kernel image)
 
-**State.** PVH boot stub (`tools/boot_stub.S`, 145 lines) sets PML4, PDPT (four 1 GiB huge pages covering the low 4 GiB), long-mode via CR4.PAE + IA32_EFER.LME + CR0.PG, ljmp into 64-bit code. Kernel `_start` receives control at low identity-mapped VA. Real 8-slot GDT installed by kernel (`src/kernel/boot/gdt.pdx`, 109 lines) with SYSRET-compatible layout (STAR[47:32] = 0x0018). `banner.pdx` outputs `PaideiaOS R8` on COM1. Second-stage kernel image is statically linked (0 relocations per r14-preflight §B).
+**State.** PVH boot stub (`src/kernel/boot/boot_stub.S`, 145 lines) sets PML4, PDPT (four 1 GiB huge pages covering the low 4 GiB), long-mode via CR4.PAE + IA32_EFER.LME + CR0.PG, ljmp into 64-bit code. Kernel `_start` receives control at low identity-mapped VA. Real 8-slot GDT installed by kernel (`src/kernel/boot/gdt.pdx`, 109 lines) with SYSRET-compatible layout (STAR[47:32] = 0x0018). `banner.pdx` outputs `PaideiaOS R8` on COM1. Second-stage kernel image is statically linked (0 relocations per r14-preflight §B).
 
 **Missing against C1 (feature-inventory).** UEFI boot path entirely absent — no `GetMemoryMap`, no ACPI RSDP discovery, no GOP init, no ExitBootServices. TPM PCR extension for measured boot absent. Multiboot-legacy explicitly excluded per Pillar 5, but the replacement (UEFI + measured handoff) has zero code. Kernel image is loaded by QEMU-PVH directly to 0x100000; no bootloader flow beyond `boot_stub.S`.
 
@@ -214,7 +214,7 @@ That is 10 kinds with real bodies. `cap_mint`, `cap_verify`, `cap_invoke_dispatc
 | #925 | PA-R13-012 `xchg` / `lock cmpxchg` / `lock` prefix (bundle) | HARD blocker for Rev-2 m10 + m13 |
 | #926 | PA-R14-001 GS-relative memory operand | HARD blocker for Path A per-CPU dispatch (filed 2026-07-03 per r14-preflight §F) |
 
-**Build discipline.** `tools/build.sh` compiles `src/kernel/*.pdx` per PA calling conventions. `tools/find-paideia-as.sh` enforces strict submodule pinning. No CI/CD in paideia-os per `feedback_paideia_os_no_cicd.md`; verification is local via `tools/run-smoke.sh` + pre-push hook (4 modes: boot_r8_only, boot_r10, boot_r11, boot_r12).
+**Build discipline.** `tools/build.sh` compiles `src/kernel/*.pdx` per PA calling conventions. `tools/lib/find-paideia-as.sh` enforces strict submodule pinning. No CI/CD in paideia-os per `feedback_paideia_os_no_cicd.md`; verification is local via `tools/run-smoke.sh` + pre-push hook (4 modes: boot_r8_only, boot_r10, boot_r11, boot_r12).
 
 **Percent complete: 55%.** Encoder coverage is adequate for ring-0 kernel work up to R13. It is NOT adequate for multicore (missing gs-relative + atomics + mfence), FP context (missing fxsave), or interactive shell w/o §C amendment. paideia-as v0.12.0 bundle (PA-R13-001 + 010 + 011 + 012 + PA-R14-001) is the substrate pathway.
 
@@ -256,7 +256,7 @@ Anchors: `MEMORY.md > project_paideiaos_vision.md` ("clean-slate x86_64-asm micr
 **Root cause.** Four dependencies were invisible at R13 kickoff and stacked serially only when R13.M8 tried to reach ring-3:
 1. `aspace_map` huge-page collision (boot huge pages in PML4[0]/PML4[256] would be clobbered by 4 KiB walker descent).
 2. TSS + `ltr` requires paideia-as `ltr r16` encoder (PA-R13-001, #914).
-3. User linker + `tools/build-user.sh` discipline — `build.sh` globs `src/kernel/` only.
+3. User linker + `tools/build/build-user.sh` discipline — `build.sh` globs `src/kernel/` only.
 4. `cap_smoke` fixture coupling to `kind=1` — real KIND_PROCESS handler returning fresh pid breaks R8 slot-0 assertion.
 
 Straight-order: (1) → (2) → (3) → functional (4).
@@ -386,7 +386,7 @@ Straight-order: (1) → (2) → (3) → functional (4).
 
 ### 3.2 Subsystems needing scaffolding before depth is productive
 
-- **Userspace execution.** Needs, in strict dependency order: (a) `tools/build-user.sh` discipline (compile `src/user/*.pdx` under user linker script, `objcopy -O binary`, `.incbin` into `kernel.elf`) — this is a build-system task, not a code task. (b) TSS + `ltr` install (#424, blocked on paideia-as PA-R13-001). (c) Higher-half kernel VMA (Path B / #480) so user aspaces populate low half without collision. (d) `cap_smoke` migration (DONE at r14-m2-001, #482). (e) §C amendment for `sys_read` (see 2.2). Only after all five does depth work on userspace become productive.
+- **Userspace execution.** Needs, in strict dependency order: (a) `tools/build/build-user.sh` discipline (compile `src/user/*.pdx` under user linker script, `objcopy -O binary`, `.incbin` into `kernel.elf`) — this is a build-system task, not a code task. (b) TSS + `ltr` install (#424, blocked on paideia-as PA-R13-001). (c) Higher-half kernel VMA (Path B / #480) so user aspaces populate low half without collision. (d) `cap_smoke` migration (DONE at r14-m2-001, #482). (e) §C amendment for `sys_read` (see 2.2). Only after all five does depth work on userspace become productive.
 - **Filesystem.** Needs §C amendment decision (2.2) plus ring-3 (above). Then VFS layer decisions, tmpfs, block-device driver, ELF-lite loader. Everything is upstream.
 - **Multi-CPU.** Needs PA-R14-001 (GS prefix), PA-R13-012 (atomics), PA-R13-005 (mfence). Then per-CPU struct instantiation, SIPI trampoline, AP bootstrap, IPI vector routing. All is substrate.
 - **Process management (12%).** KIND_PROCESS real. Needs: fork (COW walker), exec (ELF-lite loader), wait (KIND_REPLY glue), signals (Rev-2 m11), process teardown. All upstream of ring-3. Once ring-3 lands, this becomes shallow and productive within a round or two.
@@ -403,7 +403,7 @@ Ranked by leverage (each unblocks how many downstream subsystems):
 
 3. **TSS install (#424)** — gated on item 1. Once paideia-as v0.12.0 lands, this is a 1-issue landing that opens ring-3 exception delivery. Do NOT try to work around it; ring-3 without TSS.RSP0 triple-faults on first exception.
 
-4. **`tools/build-user.sh` + user linker script.** Independent of item 1 and item 2. Can land any time. This is a 1-issue-sized build-system task. Unblocks: `shell.bin` embed → ring-3 first jump substrate.
+4. **`tools/build/build-user.sh` + user linker script.** Independent of item 1 and item 2. Can land any time. This is a 1-issue-sized build-system task. Unblocks: `shell.bin` embed → ring-3 first jump substrate.
 
 5. **§C amendment decision (Option 1 vs Option 2 per r14-preflight §E).** Governance task at R14-M1 side-work. Unblocks: interactive shell, VFS, fork/exec/wait file semantics. Blocks nothing today because deferred milestones are already tagged as deferred. But blocking any depth-work on Path C.
 
@@ -423,7 +423,7 @@ The R14 kickoff document recommends Paths B → C → A → D. This report concu
 
 **R14-M5 through M8 (Path B tail + user-space bring-up prerequisites).**
 - Path B smoke fixture + closure (M6).
-- `tools/build-user.sh` discipline (M7 or side-work in M4).
+- `tools/build/build-user.sh` discipline (M7 or side-work in M4).
 - If paideia-as v0.12.0 has landed by then: TSS install (#424, M8), then ring-3 first jump substrate.
 
 **R14-M9 through M15 (Path C).**
@@ -476,7 +476,7 @@ The r13-retrospective proposed three landing categories (lesson (c)):
 **R14 execution.**
 1. Land Path B (higher-half + KPTI) — currently task #60 in-progress. Do not scope-creep into Path C.
 2. Resolve §C amendment (Option 1 vs Option 2) as an M1 side-work document, not as a landing.
-3. File `tools/build-user.sh` as a distinct issue and land in M4 or M5, independent of Path B kernel-side work.
+3. File `tools/build/build-user.sh` as a distinct issue and land in M4 or M5, independent of Path B kernel-side work.
 4. Track paideia-as v0.12.0 progress; once landed, submodule bump + TSS install (#424) is R14's next opening.
 
 **Depth first, on the ready subsystems.**
@@ -516,7 +516,7 @@ The r13-retrospective proposed three landing categories (lesson (c)):
 - R13-m5-003 audit (syscall table §C): `/home/snunez/Development/PaideiaOS/design/audit/entries/r13-m5-003-syscall-table.md`.
 - R13-m6-001 real KIND_PROCESS handler: `/home/snunez/Development/PaideiaOS/src/kernel/core/cap/kind_process.pdx`.
 - Syscall dispatcher: `/home/snunez/Development/PaideiaOS/src/kernel/core/syscall/dispatch.pdx`.
-- Boot stub: `/home/snunez/Development/PaideiaOS/tools/boot_stub.S`.
+- Boot stub: `/home/snunez/Development/PaideiaOS/src/kernel/boot/boot_stub.S`.
 - Kernel main: `/home/snunez/Development/PaideiaOS/src/kernel/boot/kernel_main.pdx`.
 - User shell source: `/home/snunez/Development/PaideiaOS/src/user/shell.pdx`.
 

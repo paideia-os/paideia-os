@@ -213,7 +213,7 @@ userspace-server substrate (#1015) lands.
 ### R24.M6 — Round closure (3 issues: #908–#910)
 
 - **#908 T14 G4 NVMe scratch-device R/W smoke** — `gated:hardware`.
-  Harness landable at R24 close: `tools/nvme-hw-smoke.md` (operator
+  Harness landable at R24 close: `tools/hw/nvme-hw-smoke.md` (operator
   recipe covering BIOS Intel VMD toggle + UEFI boot media prep +
   GDB attach + witness invocation + quirks-db promotion pass);
   `tests/kernel/drivers/nvme/hw_smoke.pdx` (witness
@@ -390,7 +390,7 @@ Zero paideia-as submodule bumps required across R24.
    substrate, so proving one proves both. When R25+ wires the
    driver-attach path, the witness swaps in the composed call
    without shape change. Not a bug, but a documentation gap that
-   the operator-run recipe (`tools/nvme-hw-smoke.md` §2.3) papers
+   the operator-run recipe (`tools/hw/nvme-hw-smoke.md` §2.3) papers
    over with an explicit "Identify Controller is exercised
    transitively" callout.
 
@@ -465,7 +465,7 @@ R25 needs from R24:
   opens under QEMU (`-drive if=none,file=disk.img,format=raw -device
   nvme`); T14 promotion moment queued alongside the R23 first-
   visual-output moment + the R24 NVMe HW smoke recipe in
-  `tools/nvme-hw-smoke.md`.
+  `tools/hw/nvme-hw-smoke.md`.
 
 ---
 
@@ -499,7 +499,7 @@ Ledger of items deferred past R24 close:
    slot servers require widening the cache to a per-slot table.
 
 6. **T14 G4 first-light for NVMe** — GATED ON HARDWARE. Recipe
-   ready at `tools/nvme-hw-smoke.md`. Witness placeholder ready at
+   ready at `tools/hw/nvme-hw-smoke.md`. Witness placeholder ready at
    `tests/kernel/drivers/nvme/hw_smoke.pdx`. Promotion of
    `design/hardware/quirks.md §2.4` VMD row `PROVISIONAL →
    CONFIRMED` + any new rows discovered happens on first boot with
@@ -545,7 +545,7 @@ CONFIRMED` at this pass.
 
 Quirks-db discipline recap at M6:
 - **§2.4 Storage — VMD row.** Handling column enriched with an
-  explicit cross-reference to `tools/nvme-hw-smoke.md` §1.2.1 (the
+  explicit cross-reference to `tools/hw/nvme-hw-smoke.md` §1.2.1 (the
   BIOS toggle is the load-bearing knob) + `tests/kernel/drivers/nvme/hw_smoke.pdx`
   (the witness that verifies the toggle worked). Row stays
   `PROVISIONAL` — promotion to `CONFIRMED` happens at the R24 HW
@@ -577,12 +577,12 @@ descriptor stride) were downgraded on inspection.
 
 ## Real-Hardware Verification Procedure (T14 G4 Raptor Lake, R24 gated:hardware)
 
-Full recipe at `tools/nvme-hw-smoke.md`. Summary:
+Full recipe at `tools/hw/nvme-hw-smoke.md`. Summary:
 
 1. **Prepare boot media.** Build kernel + ESP image per
    `design/roadmap/r19-t14-g4-boot-guide.md`.
 2. **BIOS setup.** Confirm **Intel VMD Controller = Disabled**
-   (per §2.4 VMD row + `tools/nvme-hw-smoke.md §1.2.1` — the
+   (per §2.4 VMD row + `tools/hw/nvme-hw-smoke.md §1.2.1` — the
    load-bearing knob).
 3. **Boot on T14 G4.** Expect fingerprints: R21 substrate + R22
    PCI ENUM DONE + `NVME PROBE N=1` (or 0 if VMD is still

@@ -12,7 +12,7 @@ blocks:
 touching:
   - src/kernel/core/tty/write.pdx                            (existing file, monotonic growth: 38 LOC → ~80 LOC incl. justifications + witness strings)
   - src/kernel/boot/kernel_main.pdx                          (witness block inserted after tty_read_witness_done at line 4788; ~50 LOC)
-  - tools/boot_stub.S                                        (2 rodata additions: tty_write_ok_msg, tty_write_fail_msg after tty_read strings at line 812)
+  - src/kernel/boot/boot_stub.S                                        (2 rodata additions: tty_write_ok_msg, tty_write_fail_msg after tty_read strings at line 812)
   - tests/r14b/expected-boot-r14b-loader.txt                 (marker `R16 TTY WRITE OK` after `R16 TTY READ OK`)
   - tests/r15/expected-boot-r15-ring3.txt                    (marker)
   - tests/r15/expected-boot-r15-process.txt                  (marker)

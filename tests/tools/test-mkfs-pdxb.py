@@ -76,7 +76,7 @@ FLAG_SIG_UNSIGNED  = 1 << 3
 
 # ---------------------------------------------------------------------------
 # Repo-root resolution: the test lives at tests/tools/, so the wrapper
-# lives at ../../tools/mkfs-pdxb.sh relative to this file.
+# lives at ../../tools/image/mkfs-pdxb.sh relative to this file.
 # ---------------------------------------------------------------------------
 
 HERE = Path(__file__).resolve().parent

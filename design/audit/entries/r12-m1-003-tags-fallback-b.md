@@ -4,7 +4,7 @@ issue: 405
 cross_repo: paideia-as#910
 status: RESOLVED (2026-07-02)
 resolution: paideia-as #910 fix landed at commit 26ba157; tags.pdx reverted to inline PRIMARY form; boot_stub.S trimmed of the 6 R12 tag globals.
-file: src/kernel/core/cap/tags.pdx, tools/boot_stub.S
+file: src/kernel/core/cap/tags.pdx, src/kernel/boot/boot_stub.S
 function: cap_mem_msg, cap_ipc_msg, cap_dev_msg, cap_sched_msg, cap_dispatch_ok_msg, cap_denied_msg
 effects: []
 capabilities: []
@@ -23,7 +23,7 @@ symbol with truncation or zero-padding to the declared N.
 
 paideia-os reverted to the PRIMARY form:
 - `src/kernel/core/cap/tags.pdx` now contains inline `pub let cap_X_msg : [u8; N] = "..."` declarations for all 6 strings.
-- `tools/boot_stub.S` trimmed of the 6 R12 tag globals (banner_msg, cap_ok_msg, ipc_ok_msg, idt_ok_msg, _tick_msg, _task_a_msg, _task_b_msg remain).
+- `src/kernel/boot/boot_stub.S` trimmed of the 6 R12 tag globals (banner_msg, cap_ok_msg, ipc_ok_msg, idt_ok_msg, _tick_msg, _task_a_msg, _task_b_msg remain).
 - Handler references (flat `[rip + cap_X_msg]`) unchanged — they now resolve against tags.pdx symbols instead of boot_stub.S symbols. Byte-count semantics preserved: [16, 16, 18, 16, 17, 12].
 
 Verification: `nm build/core/cap/tags.o` shows 6 V symbols (was 0); `nm build/kernel.elf` shows the 6 symbols at 0x103ea0-0x103f00 range; regression matrix green.
@@ -94,7 +94,7 @@ FALLBACK A was abandoned without a build attempt.
 Matching the proven pattern used for `banner_msg` (B3-004), `cap_ok_msg`
 (B5-005), `ipc_ok_msg` (B6-004), `idt_ok_msg` (R9-m1-002), `_tick_msg`
 (R9-m4-001), `_task_a_msg`/`_task_b_msg` (R10-m4-002): define the six tag
-strings directly in `tools/boot_stub.S` as `.global` symbols in the
+strings directly in `src/kernel/boot/boot_stub.S` as `.global` symbols in the
 `.rodata`-adjacent `.text.boot`/data area of the boot stub, each NUL-terminated
 so `uart_puts` (which walks bytes until NUL) stops correctly.
 
@@ -133,7 +133,7 @@ string-literal bindings inside module scope), the migration is:
 
 1. Revert `tags.pdx` to its PRIMARY form (six `pub let X : [u8; N] = "..."`
    bindings), confirming with `nm` that all six symbols now emit.
-2. Delete the six `.global` blocks from `tools/boot_stub.S` (the
+2. Delete the six `.global` blocks from `src/kernel/boot/boot_stub.S` (the
    R12-m1-002 block appended after `_task_b_msg`).
 3. Rebuild and rerun the R8/R10/R11 regression smokes plus any R12 smokes
    introduced by then, confirming byte-identical serial output.
@@ -144,7 +144,7 @@ symbol name, not its origin module.
 ## Regression preservation
 
 This change touches only `tags.pdx` (rewritten to a stub) and appends new
-symbols to `tools/boot_stub.S` strictly after the existing `_task_b_msg`
+symbols to `src/kernel/boot/boot_stub.S` strictly after the existing `_task_b_msg`
 block (line 128 in the pre-change file). No existing symbol, byte layout,
 or instruction above that line is altered, so R8/R10/R11 fingerprints are
 expected to remain byte-identical.
@@ -155,4 +155,4 @@ expected to remain byte-identical.
 - Consumer stubs: `design/audit/entries/r12-m2-002-stub-handlers.md`
 - Cross-repo issue: paideia-os/paideia-as#910
 - Precedent pattern: `design/audit/entries/banner-r15.md` and B3-004 through
-  R10-m4-002 `.global` tag-string additions to `tools/boot_stub.S`
+  R10-m4-002 `.global` tag-string additions to `src/kernel/boot/boot_stub.S`

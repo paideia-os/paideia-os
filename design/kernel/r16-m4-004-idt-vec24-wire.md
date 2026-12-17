@@ -18,7 +18,7 @@ touching:
   - src/kernel/core/uart/rx_trampoline.pdx               (new module — ~50 LOC incl. justification)
   - src/kernel/core/int/idt.pdx                          (extend idt_install with one cmp/je branch + one direct-lea label — ~10 LOC delta)
   - src/kernel/boot/kernel_main.pdx                      (witness block — ~55 LOC after last-landed R16.M4 witness)
-  - tools/boot_stub.S                                    (2 rodata additions: ok_msg, fail_msg)
+  - src/kernel/boot/boot_stub.S                                    (2 rodata additions: ok_msg, fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt             (marker: `R16 IDT VEC24 OK`)
   - tests/r15/expected-boot-r15-ring3.txt                (marker)
   - tests/r15/expected-boot-r15-process.txt              (marker)
@@ -834,7 +834,7 @@ Emitted via `uart_puts` on `idt_vec24_ok_msg`. Fingerprint
 added to all three R14B/R15 expected-output files, inserted
 immediately after `R16 UART RX ISR OK`.
 
-### 5.4 String data — `tools/boot_stub.S`
+### 5.4 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the last-landed R16.M4-003 witness strings:
 
@@ -1147,7 +1147,7 @@ IRQ 4 delivery (from #599 onward).
 |   - 3 sub-tests + labels + comments                         |   ~50      |
 |   - preceding/trailing comment banner                       |    ~5      |
 |   - IDT layout doc-comment inside the witness               |   ~10      |
-| `tools/boot_stub.S` (2 messages)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 messages)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)         | ~3         |
 | `design/kernel/r16-m4-004-idt-vec24-wire.md` (this doc)     | (this)     |
 | **Total executable / testing / test-data**                  | **~136**   |

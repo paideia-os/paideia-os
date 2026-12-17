@@ -16,7 +16,7 @@ blocks:
 touching:
   - src/kernel/core/tty/init.pdx                            (new file — new directory; ~55 LOC incl. justification)
   - src/kernel/boot/kernel_main.pdx                         (witness block; ~50 LOC after uart_rx_smoke_witness_done at line 4191)
-  - tools/boot_stub.S                                       (2 rodata additions: ok_msg, fail_msg)
+  - src/kernel/boot/boot_stub.S                                       (2 rodata additions: ok_msg, fail_msg)
   - tests/r14b/expected-boot-r14b-loader.txt                (marker: `R16 TTY VNODE OK`)
   - tests/r15/expected-boot-r15-ring3.txt                   (marker)
   - tests/r15/expected-boot-r15-process.txt                 (marker)
@@ -723,7 +723,7 @@ also the R16.M4 subsystem-closer). Insertion is strictly
 additive; contains-in-order matching means no earlier or later
 line reorders.
 
-### 5.4 String data — `tools/boot_stub.S`
+### 5.4 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the last R16.M4 witness string (currently the
 `uart_rx_smoke_*_msg` / `uart_rx_smoke_prefix_msg` group at
@@ -970,7 +970,7 @@ restores the strict form of §7.5.
 |   - preceding/trailing comment banner                       |   ~6       |
 |   - fail/success emit                                       |  ~10       |
 |   - blank lines / structural spacing                        |   ~4       |
-| `tools/boot_stub.S` (2 messages)                            | ~8         |
+| `src/kernel/boot/boot_stub.S` (2 messages)                            | ~8         |
 | 3 expected-output fingerprint files (1 marker each)         | ~3         |
 | `design/kernel/r16-m5-001-tty-vnode-alloc.md` (this doc)    | (this)     |
 | **Total executable / testing / test-data**                  | **~116**   |

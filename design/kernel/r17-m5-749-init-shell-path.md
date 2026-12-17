@@ -105,7 +105,7 @@ selects init_shell.elf at kernel_main load time via a build variant
 
 | Aspect | Value |
 |--------|-------|
-| Surface change | new src/user/init_shell.pdx + tools/userbin_embed.S + tools/build-user.sh + tools/build.sh + kernel_main.pdx + tools/run-smoke.sh |
+| Surface change | new src/user/init_shell.pdx + tools/build/userbin_embed.S + tools/build/build-user.sh + tools/build.sh + kernel_main.pdx + tools/run-smoke.sh |
 | Binaries | 2 init binaries (init.elf, init_shell.elf) OR 2 kernel builds |
 | #723 AC preservation | trivial — boot_r17_init still uses init.elf, unchanged |
 | Blast radius | isolated per binary |
@@ -161,10 +161,10 @@ Four touched surfaces:
 
 No changes to:
 - `kernel_main.pdx` (init binary unchanged; kernel bootstrap unchanged).
-- `tools/build-user.sh`, `tools/userbin_embed.S` (single init.elf).
+- `tools/build/build-user.sh`, `tools/build/userbin_embed.S` (single init.elf).
 - `tools/run-smoke.sh` (no new mode in this landing; that's prereq #7 of #636).
 - Boot-stub `.S` files (no new global kernel symbols).
-- `tools/verify-user-init.sh` (call counts use `>= 1`; ≥1 fork/execve/wait4 already covered).
+- `tools/gates/verify-user-init.sh` (call counts use `>= 1`; ≥1 fork/execve/wait4 already covered).
 
 ---
 
@@ -527,7 +527,7 @@ on the seed without redoing prereq #2.
 Backtracking to Option D: if runtime issues in the shell binary make
 sharing an init between AC mode and shell mode untenable, extract
 the `init_fork_sh` block into a new `src/user/init_shell.pdx`, add
-to `tools/build-user.sh` and `tools/userbin_embed.S`, add a new
+to `tools/build/build-user.sh` and `tools/build/userbin_embed.S`, add a new
 kernel bootstrap path that loads `init_shell.elf` under a build
 variant, and add `boot_r17_shell` to `tools/run-smoke.sh`. This
 backtrack is one commit and does not require reverting befaa1b or

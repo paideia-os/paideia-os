@@ -17,7 +17,7 @@ blocks:
 touching:
   - src/kernel/core/tty/read.pdx                             (existing file, monotonic growth: 38 LOC → ~140 LOC incl. justifications + witness fixture slab)
   - src/kernel/boot/kernel_main.pdx                          (witness block inserted after tty_input_witness_done at line 4573; ~100 LOC)
-  - tools/boot_stub.S                                        (2 rodata additions: tty_read_ok_msg, tty_read_fail_msg after the tty_input strings at line 802)
+  - src/kernel/boot/boot_stub.S                                        (2 rodata additions: tty_read_ok_msg, tty_read_fail_msg after the tty_input strings at line 802)
   - tests/r14b/expected-boot-r14b-loader.txt                 (marker `R16 TTY READ OK` after `R16 TTY INPUT OK`)
   - tests/r15/expected-boot-r15-ring3.txt                    (marker)
   - tests/r15/expected-boot-r15-process.txt                  (marker)
@@ -1091,7 +1091,7 @@ R14B/R15 expected-output files, inserted immediately after the
 - **The BEL side-effect of `tty_process_input` on overflow.**
   This is a #605 concern; #606 doesn't emit BEL.
 
-### 5.5 String data — `tools/boot_stub.S`
+### 5.5 String data — `src/kernel/boot/boot_stub.S`
 
 Append after the R16.M5-004 witness strings (currently at lines
 795-802):
@@ -1261,7 +1261,7 @@ Marked `pub` to admit:
       with ~140-LOC extended file per §3.10. Symbol `tty_read`
       keeps its identity; add `tty_read_try` and
       `_tty_read_witness_buf`.
-- [ ] `tools/boot_stub.S` — append the two `tty_read_*_msg`
+- [ ] `src/kernel/boot/boot_stub.S` — append the two `tty_read_*_msg`
       rodata entries per §5.5.
 - [ ] `src/kernel/boot/kernel_main.pdx` — insert the witness
       block at §5.2 immediately after `tty_input_witness_done:`
@@ -1292,7 +1292,7 @@ Prerequisite deltas since R16.M5:
   `jne ttr_read_done` fires, sched_block never reached.
 
 Verification stance: STRUCTURAL-ONLY at #667.
-`tools/verify-tty-read-wrapper.sh` greps compiled `tty_read`
+`tools/gates/verify-tty-read-wrapper.sh` greps compiled `tty_read`
 disassembly for the eight load-bearing mnemonics (push rbx,
 push r12, call tty_read_try, cli, call uart_rx_notify_set_waiter,
 call sched_block, symmetric pops). Runtime exercise is deferred

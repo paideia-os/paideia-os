@@ -77,7 +77,7 @@ TASK A
 **Issues:** #445 (m3-001 Phase 1), #446 (m3-002), #447 (m3-003), #448 (m3-004), #449 (m3-005)
 **Status:** COMPLETE (Phase-1 alias only; Phase-2 kernel VMA move deferred to R14 per #480)
 
-**M3-001 Phase 1** wrote PML4[256] to mirror PML4[0] in `tools/boot_stub.S` after PDPT population and before CR3 load — a passive higher-half alias. Kernel execution remains in the low identity map; Phase 2 (kernel VMA relocation + far-jmp transition) is deferred to R14. **M3-002** landed `aspace_create_user_pgd` as a stub returning `ASPACE_CREATE_NOT_YET`; full USER_PGD instantiation waits on a dedicated trampoline PDPT and m5-002's CR3-swap machinery. **M3-003 / M3-004 / M3-005** enabled SMEP (CR4.20), SMAP (CR4.21), and NX (IA32_EFER.NXE bit 11) with CPUID guards; all three are safe at enable-time because no user pages are mapped yet.
+**M3-001 Phase 1** wrote PML4[256] to mirror PML4[0] in `src/kernel/boot/boot_stub.S` after PDPT population and before CR3 load — a passive higher-half alias. Kernel execution remains in the low identity map; Phase 2 (kernel VMA relocation + far-jmp transition) is deferred to R14. **M3-002** landed `aspace_create_user_pgd` as a stub returning `ASPACE_CREATE_NOT_YET`; full USER_PGD instantiation waits on a dedicated trampoline PDPT and m5-002's CR3-swap machinery. **M3-003 / M3-004 / M3-005** enabled SMEP (CR4.20), SMAP (CR4.21), and NX (IA32_EFER.NXE bit 11) with CPUID guards; all three are safe at enable-time because no user pages are mapped yet.
 
 **Audit entries:** r13-m3-001-hh-alias.md, r13-m3-002-kpti-pgd-copy.md, r13-m3-003-smep.md, r13-m3-004-smap.md, r13-m3-005-nx.md
 
