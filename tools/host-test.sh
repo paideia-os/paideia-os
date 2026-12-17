@@ -62,6 +62,7 @@ tests=("$@")
 if [[ ${#tests[@]} -eq 0 ]]; then
     shopt -s nullglob; tests=("${lib}"/tests/*.pdx); shopt -u nullglob
 fi
+if [[ ${#tests[@]} -eq 0 ]]; then echo "[host-test] $(basename "${lib}"): no tests"; exit 0; fi
 out="${REPO_ROOT}/build/host-test/$(basename "${lib}")"
 mkdir -p "${out}/src" "${out}/tests"
 
@@ -74,10 +75,11 @@ for src in "${srcs[@]}"; do
 done
 # Rebuilt only when an object is newer or the source set changed.
 lib_objs() { for src in "${srcs[@]}"; do find "${out}/src/$(basename "${src}")" -name '*.o' "$@"; done; }
-if [[ ! -f "${out}/lib.a" ]] || [[ "$(<"${out}/lib.srcs" 2>/dev/null)" != "${srcs[*]}" ]] \
+prev_srcs="$(cat "${out}/lib.srcs" 2>/dev/null || true)"
+if [[ ! -f "${out}/lib.a" ]] || [[ "${prev_srcs}" != "${srcs[*]}" ]] \
    || [[ -n "$(lib_objs -newer "${out}/lib.a" -print -quit)" ]]; then
     rm -f "${out}/lib.a"; lib_objs -print0 | xargs -0 ar rcs "${out}/lib.a"
-    [[ "$(<"${out}/lib.srcs" 2>/dev/null)" == "${srcs[*]}" ]] || echo "${srcs[*]}" >"${out}/lib.srcs"
+    [[ "${prev_srcs}" == "${srcs[*]}" ]] || echo "${srcs[*]}" >"${out}/lib.srcs"
 fi
 
 # Witnesses log through klog: on the host each klog_* call is a weak no-op returning 0, and only
