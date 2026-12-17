@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Locate the paideia-as binary the PaideiaOS build uses.
 # Resolves to tools/paideia-as/target/{release,dev-opt}/paideia-as, whichever is newer.
-# Verifies version >= 0.4.0.
+# Verifies version >= 0.43.0 (strict symbol binding by default).
 
 set -euo pipefail
 
@@ -19,7 +19,7 @@ DEV_OPT_BIN="${REPO_ROOT}/tools/paideia-as/target/dev-opt/paideia-as"
 if [[ -f "${DEV_OPT_BIN}" && ( ! -f "${SUBMODULE_BIN}" || "${DEV_OPT_BIN}" -nt "${SUBMODULE_BIN}" ) ]]; then
     SUBMODULE_BIN="${DEV_OPT_BIN}"
 fi
-MIN_VERSION="0.4.0"
+MIN_VERSION="0.43.0"
 
 if [[ ! -d "${REPO_ROOT}/tools/paideia-as/.git" && ! -f "${REPO_ROOT}/tools/paideia-as/.git" ]]; then
     echo "paideia-as submodule not initialised" >&2

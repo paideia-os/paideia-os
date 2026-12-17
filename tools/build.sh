@@ -406,17 +406,16 @@ if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
         ) & SAT_APP_PID[${app}]=$!
     done
 
-    # Per-app link outcome. Individual failures are NON-FATAL: any tool
-    # that cannot link (typically because a satellite dep gap — e.g.
-    # paideia-os#2348 tracks the libpdx-volume symbols mkfs/mount need)
-    # gets a 512B zero-filled stub staged so tools/userbin_embed.S
-    # `.incbin` resolves and the kernel build completes. Tools that DO
-    # link get their real ELF copied in. This lets libpdx-argv's arrival
-    # deliver value (umount.pdxfs) without holding the kernel build
-    # hostage to unrelated satellite gaps.
+    # A tool that fails to link is fatal unless listed here; a listed tool gets a 512 B stub so
+    # tools/userbin_embed.S still resolves. mkfs.pdxfs exceeds the user page budget (#2741).
+    SAT_APPS_STUB_OK=" mkfs.pdxfs "
     for app in "${SAT_APPS[@]}"; do
         if ! wait "${SAT_APP_PID[${app}]}"; then
-            echo "[r64v2-tools] WARN: ${app} build failed (see paideia-os#2348 for volume-symbol gap)" >&2
+            if [[ "${SAT_APPS_STUB_OK}" != *" ${app} "* ]]; then
+                echo "[r64v2-tools] FAIL: ${app} did not link" >&2
+                exit 1
+            fi
+            echo "[r64v2-tools] ${app}: stub (#2741)"
         fi
     done
 
@@ -428,7 +427,7 @@ if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
             echo "[r64v2-tools]   ${app}.elf -> $(stat -c%s "${BUILD_DIR}/user/${app}.elf") bytes (real)"
         else
             dd if=/dev/zero of="${BUILD_DIR}/user/${app}.elf" bs=512 count=1 status=none
-            echo "[r64v2-tools]   ${app}.elf -> 512 bytes (stub — link failed, see paideia-os#2348)"
+            echo "[r64v2-tools]   ${app}.elf -> 512 bytes (stub)"
         fi
     done
     printf '%s\n' "${PAIDEIA_AS_ID}" >"${SAT_STAMP}"
