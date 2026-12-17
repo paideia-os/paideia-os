@@ -94,7 +94,9 @@ aggregates COUNT / SUM / MIN / MAX / AVG; four public entry points
 `_ag_init` / `_ag_new` / `_ag_update` / `_ag_finalize` over caller-
 supplied buffers; 32-byte state record magic `'AGGR'` 0x52474741 LE;
 zero `.bss`; error band 0x6B00..0x6B04; closes DLG-O1 on the R226
-umbrella) -- landed. R229.M2 (SessionEnv: session-scoped
+umbrella) -- landed. R226.M7 (TypedGraph: graph goals lifted to an FS walker seam) -- landed.
+R226.M8 (SessionEdb: session-local assert/retract store) -- landed. R226.M9 (QueryCheck: query type-check, E1020..E1023) -- landed.
+R229.M2 (SessionEnv: session-scoped
 bindings) -- landed. R229.M3 (TypeEnv: type-environment threading
 = scheme store + specialisation cache) -- landed. R229.M4
 (JobControl: per-shell-session 32-slot Job table backing
@@ -1904,6 +1906,32 @@ Blocked by: R220.M9.
       and `_ag_finalize` returns a new `AG_ERR_OVERFLOW`
       diagnostic (slot `0x6B05`).
 
+### M7 -- TypedGraph (paideia-os#2698, landed)
+
+- [x] **R226.M7-001** -- `src/typed_graph.pdx` (`TypedGraph`): goal parser, walker seam, `_tg_walk`; band 0x6C00..0x6C09.
+- [x] **R226.M7-002** -- design doc: `design/shell/typed-graph-traversal.md`.
+- [x] **R226.M7-003** -- host test `tests/test_typed_graph.pdx`.
+- [ ] **R226.M7-004** -- ground-check and inverse binding modes, `_tg_unregister_walker`: M7.1.
+- [ ] **R226.M7-005** -- kernel-side walker: M7.2.
+- [ ] **R226.M7-006** -- `_de_fire_rules_round` seeds deltas through `_tg_walk`: M7.3.
+- [ ] **R226.M7-007** -- multi-anchor queries: M7.4.
+
+### M8 -- SessionEdb (paideia-os#2699, landed)
+
+- [x] **R226.M8-001** -- `src/session_edb.pdx` (`SessionEdb`): assert, retract, query, init/drop session; band 0x6D00..0x6D06.
+- [x] **R226.M8-002** -- design doc: `design/shell/session-local-edb.md` (ten-turn trace).
+- [x] **R226.M8-003** -- host test `tests/test_session_edb.pdx` covers the trace, rejections, pool full and reclaim.
+- [ ] **R226.M8-004** -- retract-time compaction, `_sedb_assert_exact`, arg arena: M8.1.
+- [ ] **R226.M8-005** -- per-session predicate index: M8.2.
+
+### M9 -- QueryCheck (paideia-os#2700, landed)
+
+- [x] **R226.M9-001** -- `src/query_check.pdx` (`QueryCheck`): `_qc_check_goal`, `_qc_check_query`, `_qc_run_corpus`; band 0x6E00..0x6E13.
+- [x] **R226.M9-002** -- design doc: `design/shell/query-type-check.md`.
+- [x] **R226.M9-003** -- 15-case ill-typed corpus in `.rodata`; host test `tests/test_query_check.pdx`.
+- [ ] **R226.M9-004** -- widen `_pt_check_call` to return the index, drop `_qc_first_mismatch`: M9.1.
+- [ ] **R226.M9-005** -- scoped predicate pool for the corpus, suggestions, secondary spans, rule heads: M9.2..M9.5.
+
 ## R229 REPL evaluator checklist
 
 ### M1 -- REPL state machine (paideia-os#2719, kernel-side; no lib surface)
@@ -2935,6 +2963,12 @@ finalised; the line-editor primitive is the standing M6 commitment).
 | magic_set-M4.1+  | 0x6908..0x69FF   | R226.M4.1+ | reserved |
 | strata           | 0x6A00..0x6A06   | R226.M5   | landed |
 | strata-M5.1+     | 0x6A07..0x6AFF   | R226.M5.1+ | reserved |
+| typed_graph      | 0x6C00..0x6C09   | R226.M7   | landed |
+| typed_graph-M7.1+ | 0x6C0A..0x6CFF  | R226.M7.1+ | reserved |
+| session_edb      | 0x6D00..0x6D06   | R226.M8   | landed |
+| session_edb-M8.1+ | 0x6D07..0x6DFF  | R226.M8.1+ | reserved |
+| query_check      | 0x6E00..0x6E13   | R226.M9   | landed |
+| query_check-M9.1+ | 0x6E14..0x6EFF  | R226.M9.1+ | reserved |
 
 Codes live in the parser-tier packed-status range (0x2700..0x2EFF
 slice). Disjoint from every user-space `0xFFFFExxx` error band in
