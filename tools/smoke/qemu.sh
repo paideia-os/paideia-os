@@ -52,6 +52,8 @@ qemu_cmd() {
         QEMU_CMD+=(-machine q35 "${QEMU_FIRMWARE[@]}" -drive "if=none,file=${QEMU_ESP},format=raw,id=hd0" -device virtio-blk-pci,drive=hd0)
     else
         QEMU_CMD+=(-kernel "${QEMU_KERNEL}" -device isa-debug-exit,iobase=0xf4,iosize=0x04)
+        # q35 publishes an MCFG (PCI is ECAM-only); -nodefaults leaves only the devices a row names.
+        qemu_has "${profiles}" q35 && QEMU_CMD+=(-machine q35 -nodefaults)
     fi
 
     case "${serial}" in

@@ -18,7 +18,7 @@
    QEMU and Bochs (`"BOCHS "`) declare `\_S5` as a constant package, so their row is a fact about the
    firmware, not an interpretation of it. Other platforms get their values once the userspace ACPI
    supervisor evaluates `\_S5` and hands them to the kernel (a `BIND` op on this syscall; not yet built).
-   Under `qemu -kernel` SeaBIOS publishes an ACPI 1.0 RSDP (no XSDT): `phase1_acpi_gather` reads only the FADT, via the RSDT. MADT, HPET, MCFG and DMAR stay XSDT-only.
+   Under `qemu -kernel` the FADT comes through the RSDT (`phase1-parser.md` §6).
 4. **Power-off sequence.** Check authority; resolve S5 (FADT present, `PM1a_CNT` non-zero, a table
    row); write dirty blocks back (`block_cache_flush_all`); disable interrupts; log `POWER OFF S5 OK`
    and drain the log ring; write SLP_TYP, then SLP_TYP|SLP_EN, to `PM1a_CNT` and, when present,

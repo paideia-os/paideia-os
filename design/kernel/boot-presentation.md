@@ -211,7 +211,7 @@ Rules:
 - Every release-visible byte is written via `present_puts`, which
   calls `uart_putc` directly — bypassing the release mute on
   `uart_puts`.
-- Wording obeys R49.M2-002: no `R__` / `M__-___`, no raw hex TSC,
+- Wording obeys R49.M2-002: no `R__` / `M__-___`, no klog timestamp column,
   no truncated 4-char tag, no per-call trace repetition.
 
 Growth pattern (follow-up milestones):
@@ -237,7 +237,11 @@ under QEMU and asserts:
 2. **Line-count budget** — `wc -l < LOG ≤ RELEASE_LINE_BUDGET`
    (default 40, tunable per-run).
 3. **No round / milestone identifiers** — `grep -E '\b(R[0-9]+|M[0-9]+-[0-9]+)\b'` returns nothing.
-4. **No raw hex TSC** — `grep -E '[0-9a-f]{16}\|'` returns nothing.
+4. **No klog lines** — no line starts with the klog timestamp column `[    s.uuuuuu] `.
+
+The mute lives in two primitives: `uart_puts` and `klog_ring_drain_to_uart`, which in release
+consumes the ring without sending it, so a later flush (power-off) cannot replay boot history.
+Boot witnesses that write raw bytes to COM1 (the beacon, tty echo, the TUI canvas) skip in release.
 
 The mode passes `PAIDEIA_BUILD_MODE=release` to `tools/build.sh`,
 so the file `src/kernel/core/config/build_mode.pdx` is regenerated
@@ -265,6 +269,5 @@ matches `R8` and the mode fails with:
     3:PaideiaOS R8
 
 Revert the insertion and the mode passes again. Ditto for a klog
-line: temporarily remove the `klog_drain_muted` label branch in
-`src/kernel/core/klog/emit.pdx` and any klog fires immediately trip
-the hex-TSC gate.
+line: temporarily remove the release branch at the top of `klog_ring_drain_to_uart`
+(`src/kernel/core/klog/ring.pdx`) and the first klog line trips the klog-line gate.

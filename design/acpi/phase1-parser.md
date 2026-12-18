@@ -77,3 +77,16 @@ When phase 2 lands and the ACPICA bubble brings up the full parser, the phase-1 
 ---
 
 *End of document.*
+
+---
+
+## 6. ACPI 1.0 RSDP: the RSDT path
+
+Under `qemu -kernel`, SeaBIOS publishes an ACPI 1.0 RSDP whose only root is an RSDT of 32-bit
+pointers. `phase1_acpi_gather` reads two tables through it: the FADT (power-off, PM timer) and the
+MCFG (PCIe ECAM). MADT, HPET and DMAR stay XSDT-only, so the default `pc` boot keeps the SMP path it
+has always run, and `pc` has no ECAM, so it publishes no MCFG and its boot is unchanged. Smokes that
+need PCI devices (the NVMe disk modes) use the `q35` profile, whose RSDT carries an MCFG. A legacy
+port-0xCF8 enumeration fallback was rejected: it would switch on PCI enumeration and every driver
+probe in the default boot at once, it reaches only the first 256 bytes of each function's config
+space, and it would add a second config-access path for a chipset (i440fx) that no target machine has.

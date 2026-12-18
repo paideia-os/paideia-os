@@ -4,29 +4,35 @@
 #
 # Usage: tools/run-smoke.sh [--with-disk] [--wipe] MODE
 #        tools/run-smoke.sh --print-cmd MODE | --list | --lint [--self-test]
-#   --with-disk  add the pdxb profile (persistent PDXB image at DISK_IMAGE_PATH)
+#   --with-disk  add the pdxb and q35 profiles (persistent PDXB image at DISK_IMAGE_PATH)
 #   --wipe       re-mkfs the PDXB image before booting
 #   --print-cmd  print build, setup, timeout, checks and the QEMU command; run nothing
-#   --lint       validate modes.tsv; --self-test also proves each rule rejects a planted row
+#   --lint       validate modes.tsv and blocked.tsv; --self-test also proves each rule rejects a planted row
 #
+# A mode listed in tools/smoke/blocked.tsv waits on an open issue: it exits 77 without booting
+# unless SMOKE_RUN_BLOCKED=1.
 # Environment: SMOKE_SKIP_BUILD=1 (caller built), SMOKE_FULL_TIMEOUT=1 (no early stop),
 #   SMOKE_TIMEOUT_SCALE (1), SMOKE_MEM_MB (256), SMOKE_LOG_DIR (build/smoke), DISK_IMAGE_PATH,
 #   PDXB_IMAGE_SIZE_MIB (128), RELEASE_LINE_BUDGET (40); QEMU knobs are listed in tools/smoke/qemu.sh.
-# Exit: 0 pass, 1 fail, 2 usage, mode-table or build error, 77 skipped (QEMU, firmware or helper missing).
+# Exit: 0 pass, 1 fail, 2 usage, mode-table or build error, 77 skipped (blocked, or QEMU, firmware or helper missing).
 
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 MODES_TSV="${REPO_ROOT}/tools/smoke/modes.tsv"
+BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,uart,shell,release,uefi,seq,exits,"
+KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,uart,shell,release,uefi,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
 # Prints MODE's row from TABLE (default modes.tsv).
 mode_row() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m' "${2:-${MODES_TSV}}"; }
+
+# Prints "issue<TAB>reason" when blocked.tsv blocks MODE.
+blocked_row() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m {print $2 "\t" $3}' "${BLOCKED_TSV}"; }
 
 # lint_table FILE: one message per broken row on stderr; returns 1 if any.
 lint_table() {
@@ -53,6 +59,12 @@ lint_table() {
         f=0
         for p in nvme-blank pdxb pdxb-fresh; do qemu_has "${profile}" "${p}" && f=$((f + 1)); done
         (( f <= 1 )) || { echo "modes.tsv:${n}: nvme-blank, pdxb and pdxb-fresh all claim nvme0; pick one" >&2; bad=1; }
+        if (( f )) && ! qemu_has "${profile}" q35 && ! qemu_has "${profile}" uefi; then
+            echo "modes.tsv:${n}: an NVMe disk needs q35 or uefi; the default pc machine has no MCFG, so PCI stays dark" >&2; bad=1
+        fi
+        if qemu_has "${profile}" q35 && qemu_has "${profile}" uefi; then
+            echo "modes.tsv:${n}: uefi already boots q35; drop q35" >&2; bad=1
+        fi
         if qemu_has "${profile}" seq; then
             [[ "${profile}" == seq && "${timeout}${inject}${hold}" == "---" ]] \
                 || { echo "modes.tsv:${n}: a seq row takes only child modes" >&2; bad=1; }
@@ -80,9 +92,33 @@ lint_table() {
     return "${bad}"
 }
 
-# Each planted row breaks one lint rule; lint must reject every one and accept the real table.
+# lint_blocked FILE [MODES]: each row blocks one non-seq mode of MODES on its open issues.
+lint_blocked() {
+    local file="$1" modes="${2:-${MODES_TSV}}" bad=0 n=0 line mode issue reason row
+    local -A seen=()
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        n=$((n + 1))
+        [[ -z "${line}" || "${line}" == \#* ]] && continue
+        if [[ "$(awk -F'\t' '{print NF}' <<< "${line}")" -ne 3 || "${line}" == *$'\t\t'* || "${line}" == *$'\t' ]]; then
+            echo "blocked.tsv:${n}: want three non-empty tab-separated columns" >&2; bad=1; continue
+        fi
+        IFS=$'\t' read -r mode issue reason <<< "${line}"
+        row="$(mode_row "${mode}" "${modes}")"
+        if [[ -z "${row}" ]]; then
+            echo "blocked.tsv:${n}: ${mode} is not a mode" >&2; bad=1
+        elif [[ "$(cut -f2 <<< "${row}")" == seq ]]; then
+            echo "blocked.tsv:${n}: block the children of seq row ${mode}, not the row" >&2; bad=1
+        fi
+        [[ "${issue}" =~ ^#[0-9]+(,#[0-9]+)*$ ]] || { echo "blocked.tsv:${n}: issue '${issue}' is not #N[,#N...]" >&2; bad=1; }
+        [[ -z "${seen[${mode}]:-}" ]] || { echo "blocked.tsv:${n}: duplicate mode ${mode}" >&2; bad=1; }
+        seen[${mode}]=1
+    done < "${file}"
+    return "${bad}"
+}
+
+# Each planted row breaks one lint rule; lint must reject every one and accept the real tables.
 lint_self_test() {
-    local tmp row fails=0
+    local tmp row fails=0 seq_mode
     tmp="$(mktemp)"
     local -a planted=(
         $'boot_x\t-\t5\tr8/no-such-golden.txt\t-\t-'
@@ -103,9 +139,20 @@ lint_self_test() {
         $'boot_x\tnvme-blank,pdxb\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tseq\t-\tboot_min no_such_mode\t-\t-'
         $'boot_x\tseq,smp\t-\tboot_min\t-\t-'
+        $'boot_x\tpdxb\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tq35,uefi\t5\tr8/expected-boot-min.txt\t-\t-'
     )
-    if ! lint_table "${MODES_TSV}"; then
-        echo "lint self-test: FAIL (the real modes.tsv does not lint clean)" >&2; fails=1
+    seq_mode="$(awk -F'\t' '!/^#/ && $2 == "seq" {print $1; exit}' "${MODES_TSV}")"
+    local -a planted_blocked=(
+        $'no_such_mode\t#1\treason'
+        $'boot_min\t2738\treason'
+        $'boot_min\t#1'
+        $'boot_min\t#1\t'
+        "${seq_mode}"$'\t#1\treason'
+        $'boot_min\t#1\treason\nboot_min\t#2\treason'
+    )
+    if ! lint_table "${MODES_TSV}" || ! lint_blocked "${BLOCKED_TSV}"; then
+        echo "lint self-test: FAIL (the real modes.tsv or blocked.tsv does not lint clean)" >&2; fails=1
     fi
     for row in "${planted[@]}"; do
         { cat "${MODES_TSV}"; printf '%s\n' "${row}"; } > "${tmp}"
@@ -113,8 +160,14 @@ lint_self_test() {
             echo "lint self-test: FAIL (accepted planted row: ${row//$'\t'/ | })" >&2; fails=1
         fi
     done
+    for row in "${planted_blocked[@]}"; do
+        { cat "${BLOCKED_TSV}"; printf '%s\n' "${row}"; } > "${tmp}"
+        if lint_blocked "${tmp}" 2>/dev/null; then
+            echo "lint self-test: FAIL (accepted planted blocked.tsv row: ${row//$'\t'/ | })" >&2; fails=1
+        fi
+    done
     rm -f "${tmp}"
-    (( fails == 0 )) && echo "lint self-test: PASS (${#planted[@]} planted rows rejected; modes.tsv clean)"
+    (( fails == 0 )) && echo "lint self-test: PASS ($(( ${#planted[@]} + ${#planted_blocked[@]} )) planted rows rejected; modes.tsv and blocked.tsv clean)"
     return "${fails}"
 }
 
@@ -164,12 +217,12 @@ release_checks() {
         grep -Enm 3 '\b(R[0-9]+|M[0-9]+-[0-9]+)\b' "${LOG}" >&2
         return 1
     fi
-    if grep -Eq '[0-9a-f]{16}\|' "${LOG}"; then
-        echo "smoke: release log contains a raw hex TSC timestamp (klog drain unmuted?)" >&2
-        grep -Enm 3 '[0-9a-f]{16}\|' "${LOG}" >&2
+    if grep -Eq '^\[ *[0-9]+\.[0-9]{6}\] ' "${LOG}"; then
+        echo "smoke: release log contains klog lines (the ring drain is unmuted)" >&2
+        grep -Enm 3 '^\[ *[0-9]+\.[0-9]{6}\] ' "${LOG}" >&2
         return 1
     fi
-    echo "smoke: release-mode gates passed (lines=${lines}, budget=${budget}, no round/hex tags)"
+    echo "smoke: release-mode gates passed (lines=${lines}, budget=${budget}, no round tags or klog lines)"
 }
 
 # Writer half of the uart FIFO: wait for the readiness marker, then inject and hold the pipe open.
@@ -221,8 +274,13 @@ while [[ $# -gt 0 ]]; do
         --with-disk) WITH_DISK=1 ;;
         --wipe) WIPE=1 ;;
         --print-cmd) PRINT=1 ;;
-        --list) awk -F'\t' '!/^#/ && NF {printf "%-34s %-16s %s\n", $1, $2, $3}' "${MODES_TSV}"; exit 0 ;;
-        --lint) if [[ "${2:-}" == "--self-test" ]]; then lint_self_test; else lint_table "${MODES_TSV}"; fi
+        --list) awk -F'\t' 'FNR == NR { if (!/^#/ && NF) b[$1] = $2; next }
+                    !/^#/ && NF { s = ($1 in b) ? "blocked " b[$1] : ""
+                                  if ($2 == "seq") { n = split($4, c, " ")
+                                      for (i = 1; i <= n && s == ""; i++) if (c[i] in b) s = "blocked " b[c[i]] }
+                                  printf "%-34s %-20s %-4s %s\n", $1, $2, $3, s }' "${BLOCKED_TSV}" "${MODES_TSV}"
+                exit 0 ;;
+        --lint) if [[ "${2:-}" == "--self-test" ]]; then lint_self_test; else lint_table "${MODES_TSV}" && lint_blocked "${BLOCKED_TSV}"; fi
                 exit $? ;;
         -h|--help) usage; exit 0 ;;
         -*) echo "smoke: unknown flag $1" >&2; usage >&2; exit 2 ;;
@@ -244,6 +302,11 @@ if ! lint_table <(printf '%s\n' "${ROW}") 2>/dev/null && ! has seq; then
     echo "smoke: the ${MODE} row does not lint; run tools/run-smoke.sh --lint" >&2
     exit 2
 fi
+BLOCKED="$(blocked_row "${MODE}")"
+if [[ -n "${BLOCKED}" ]] && (( ! PRINT )) && [[ "${SMOKE_RUN_BLOCKED:-0}" != "1" ]]; then
+    echo "smoke: ${MODE} blocked by ${BLOCKED%%$'\t'*}: ${BLOCKED#*$'\t'} (SMOKE_RUN_BLOCKED=1 boots it anyway)"
+    exit 77
+fi
 
 if has seq; then
     for child in ${CHECK}; do
@@ -251,7 +314,10 @@ if has seq; then
         echo "[${MODE}] running ${child}"
         bash "$0" "${child}"
         rc=$?
-        if (( rc != 0 )); then
+        if (( rc == 77 )); then
+            echo "smoke: ${MODE} skipped at ${child}" >&2
+            exit 77
+        elif (( rc != 0 )); then
             echo "smoke: ${MODE} FAILED at ${child} (rc=${rc})" >&2
             exit "${rc}"
         fi
@@ -262,6 +328,7 @@ fi
 
 # --- resolve the mode (no side effects) ---------------------------------------------------
 if (( WITH_DISK )) && ! has pdxb && ! has pdxb-fresh; then PROFILE+="${PROFILE:+,}pdxb"; fi
+if (( WITH_DISK )) && ! has q35 && ! has uefi; then PROFILE+=",q35"; fi
 TIMEOUT=$((TIMEOUT * ${SMOKE_TIMEOUT_SCALE:-1}))
 SMOKE_LOG_DIR="${SMOKE_LOG_DIR:-${REPO_ROOT}/build/smoke}"
 LOG="${SMOKE_LOG_DIR}/${MODE}.log"
@@ -282,7 +349,7 @@ SERIAL="file:${LOG}"
 if has uart || has shell; then
     FIFO="/tmp/paideia-os-uart-rx-$$"
     SERIAL="pipe:${FIFO}"
-    WAIT_FOR="" DELAY=1.0
+    WAIT_FOR="PREEMPT OK" DELAY=0  # after the empty-ring RX and tick-counting witnesses, before the wire poll
     has shell && WAIT_FOR="SHELL START" DELAY=0.3
     if [[ "${INJECT}" == @* ]]; then INJECT="$(cat "${REPO_ROOT}/tests/${INJECT#@}")"; fi
 fi
@@ -316,6 +383,7 @@ fi
 if (( PRINT )); then
     qemu_cmd "${PROFILE}" "${SERIAL}" || exit 2
     echo "mode:    ${MODE}"
+    [[ -n "${BLOCKED}" ]] && echo "blocked: ${BLOCKED%%$'\t'*} (${BLOCKED#*$'\t'})"
     echo "build:   ${BUILD_MODE}"
     echo "timeout: ${TIMEOUT}"
     echo "early:   $( (( EARLY_STOP )) && echo on || echo off)"
