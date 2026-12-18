@@ -11,7 +11,7 @@ real-hardware regression corpus for the R20.M1..M3 kernel parsers
 
 ## Capture recipe
 
-See `tools/hw/capture-t14-g4-acpi.md` for the operator-side procedure
+See `tools/hw/README.md` for the operator-side procedure
 (boot Linux on the T14 G4, `dd` from `/sys/firmware/acpi/tables/*`).
 
 ## Expected files (post-capture)

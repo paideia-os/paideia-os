@@ -124,8 +124,8 @@ dependency (this ELF is self-contained, inlining `sys_write`/`sys_exit`
 directly, matching `true.pdx`/`child_hello.pdx`/`selftest.pdx`
 discipline).
 
-The summary line deliberately carries no `OK` token. `tools/
-verify-fingerprint-coverage.sh` only requires assertable-golden
+The summary line deliberately carries no `OK` token. `tools/gates/
+verify-fingerprint-coverage.py` only requires assertable-golden
 coverage for markers containing the whole word `OK` (`design/testing/
 fingerprint-coverage.md` §2); this line's counts are runtime-computed,
 so no golden could pin it as an ordered substring regardless. Its

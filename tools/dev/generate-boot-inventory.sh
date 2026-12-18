@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# R49.M1-001 (#1571) — mechanical boot-message inventory generator.
-#
-# Writes build/boot-message-inventory.tsv with one row per emit site
-# under src/kernel/**, src/user/** and tools/boot_stub.S. Columns:
-#
-#   file<TAB>line<TAB>primitive<TAB>message_symbol<TAB>class
-#
-# Deterministic: the same commit produces the same TSV. Classification
-# rules follow design/kernel/boot-message-inventory.md §4. Not run by
-# tools/build.sh (a stale TSV does not break anything).
-#
-# Usage:
-#   $ bash tools/dev/generate-boot-inventory.sh
-#   $ column -t -s$'\t' build/boot-message-inventory.tsv | less
+# Writes build/boot-message-inventory.tsv: one row per boot-message emit site, classified per
+# design/kernel/boot-message-inventory.md §4. Developer aid, run by hand; build.sh does not need it.
+#   bash tools/dev/generate-boot-inventory.sh && column -t -s$'\t' build/boot-message-inventory.tsv | less
 
 set -uo pipefail
 
@@ -45,11 +34,7 @@ echo "[inventory] scanning src/kernel + src/user + src/kernel/boot/boot_stub.S"
             print file "\t" line "\tuart_puts\t-\tDEBUG";
         }'
 
-    # Source (4): boot_stub.S message fixtures. Symbol name + first
-    # line of its .ascii block. banner_art and banner_msg tag as
-    # RELEASE (banner_msg is muted at the emit-site call level but
-    # is the fixture the release banner spirit reuses); everything
-    # else tags as DEBUG per §4.
+    # Source (4): boot_stub.S message fixtures. The two banner fixtures are RELEASE, the rest DEBUG.
     awk '
         /^\.global / { sym=$2; next }
         /^[a-zA-Z_][a-zA-Z0-9_]*:/ {

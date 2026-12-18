@@ -47,12 +47,12 @@ MVP demo operator script + pre-push HW opt-in + this retrospective):
 - **M3:** Panic-FB recovery + quirks + regression matrix —
   `design/testing/panic-fb-photograph-recovery.md` (#1005, photograph-
   transcribability recipe for the R23.M3 fb-mirror panic path),
-  `tools/hw/panic-fb-recovery-smoke.md` (operator quick-reference),
+  `tools/hw/README.md` (operator quick-reference),
   `design/hardware/quirks.md` (#1006, T14 G4 quirk row updates — four
   rows anchored/re-anchored), `design/testing/hw-regression-matrix.md`
   (#1007, seed rows for T14 G4 primary + Framework 13 secondary +
   QEMU-OVMF primary CI).
-- **M4:** Final MVP closure — `tools/hw/hw-smoke-fingerprints.md` (#1008,
+- **M4:** Final MVP closure — `tools/hw/README.md` (#1008,
   per-subsystem fingerprint catalogue + composite `boot_r28_hw_smoke`
   mode in `tools/smoke/run-smoke-hw.sh`), `design/testing/mvp-demo-script.md`
   (#1009, 7-step operator recipe: cold-boot -> shell -> cat /etc/hello
@@ -119,7 +119,7 @@ output, R24 first-NVMe-touch, R26 first-keystroke, R27 first-ping).
 ### R28.M3 — Panic-FB + quirks + regression matrix (3 issues: #1005, #1006, #1007)
 
 - **#1005 design/testing/panic-fb-photograph-recovery.md +
-  tools/hw/panic-fb-recovery-smoke.md** — verification recipe for the
+  tools/hw/README.md** — verification recipe for the
   R23.M3 (#884) `klog_panic` fb-mirror path. Codifies photograph-
   transcribability acceptance criteria (banner legible; ring dump BEGIN
   / END markers legible; individual ring bytes transcribable within
@@ -140,7 +140,7 @@ output, R24 first-NVMe-touch, R26 first-keystroke, R27 first-ping).
 
 ### R28.M4 — Final MVP closure (4 issues: #1008, #1009, #1010, #1011)
 
-- **#1008 tools/hw/hw-smoke-fingerprints.md +
+- **#1008 tools/hw/README.md +
   boot_r28_hw_smoke mode extension** — per-subsystem fingerprint
   catalogue: §1 boot (`PaideiaOS R8`..`$`), §2 pdxfs (NVMe probe/reset
   + PDXFS MOUNT OK + `cat /etc/hello` roundtrip), §3 net (E1000E probe

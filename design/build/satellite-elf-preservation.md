@@ -4,6 +4,10 @@
 **Files:** `tools/build/build-user.sh`, `tools/build.sh` (r64v2-tools block,
 ~line 209 onward), `tools/image/build-image.sh`, `tools/image/mkimage.sh`.
 
+**Status:** no image builder calls `build-user.sh` now (`build-image.sh` is deleted;
+`mkimage.sh` runs only `tools/build.sh` and `build-uefi-stub.sh`). The stash guards only
+a developer running `build-user.sh` by hand.
+
 ## 1. The bug
 
 `tools/build.sh` builds the userland set via `tools/build/build-user.sh`

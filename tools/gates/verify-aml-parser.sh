@@ -26,7 +26,7 @@
 # WHAT IT CHECKS
 # --------------
 #   1. PLACEMENT. No AML source under src/kernel/**. This is belt and
-#      braces alongside tools/gates/lint-no-kernel-aml.sh: that script polices
+#      braces alongside tools/gates/rules/forbid.tsv [no-aml]: that rule polices
 #      identifiers, this one polices files.
 #
 #   2. COMPILATION. All thirteen modules build with the pinned paideia-as.

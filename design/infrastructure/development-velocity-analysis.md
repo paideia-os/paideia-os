@@ -524,7 +524,7 @@ change does not move up until the level below is green.
 | **L3** | One kernel subsystem | Kernel-linked per-subsystem test-runner ELF booted in QEMU (generalise the compositor pattern) | ~5–10 s | per commit, affected subsystems only |
 | **L4** | Whole kernel | One boot, all fingerprint files (Q5); one SMP boot | ~10–20 s | per commit |
 | **L5** | Scenarios | Interactive shell, disk, network, release, UEFI — every current opt-in mode | minutes | pre-push for affected areas; all nightly |
-| **L6** | Hardware | T14 G4 smokes (`tools/hw-smoke-*.md`) | manual | per milestone |
+| **L6** | Hardware | T14 G4 smokes (`tools/hw/README.md`) | manual | per milestone |
 
 **L1 — host-native execution is feasible today.** paideia-as emits x86-64
 SysV ELF objects and the development host is x86-64 Linux, so any

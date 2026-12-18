@@ -44,7 +44,7 @@ diverge as the stack matures.
 ## Provenance / revisions from the original brief
 
 Two markers were revised from the wave's original brief text to
-satisfy `tools/gates/verify-fingerprint-coverage.sh`'s "every asserted
+satisfy `tools/gates/verify-fingerprint-coverage.py`'s "every asserted
 marker contains `OK` as a whole word" gate and `run-smoke.sh`'s
 literal-substring matcher (no wildcards, no inequality operators):
 
@@ -65,7 +65,7 @@ kernel-substrate fingerprints verified elsewhere in this Wave VVV pass
 safety of `FRAME CAPTURE EMIT OK` — `r113-m6-frame-capture-ring-
 verify.md`; `COMPOSITOR GPU OK` completion fence — `r113-m4-018-
 verify.md`), which are live, reachable-in-principle kernel emitters
-already on `tools/gates/verify-fingerprint-coverage.sh`'s allowlist. Those
+already on `tools/gates/rules/fingerprint-allowlist.tsv`. Those
 are asserted today via the kernel boot-witness chain; the corpus in
 this doc is asserted only once the Wave SSS prerequisite gaps close
 and the fixtures are un-skipped.

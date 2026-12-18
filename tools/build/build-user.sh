@@ -188,21 +188,8 @@ mkdir -p "${REPO_ROOT}/build/user-obj"
 USER_START="${REPO_ROOT}/build/user-obj/.run-start"
 stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}" >"${USER_START}"
 
-# Satellite-tool ELF preservation (design/build/satellite-elf-preservation.md).
-#
-# tools/build.sh's r64v2-tools block stages mkfs.pdxfs.elf /
-# mount.pdxfs.elf / umount.pdxfs.elf into this same directory
-# (build/user/) AFTER this script's own build has already run once
-# from inside tools/build.sh. But tools/image/build-image.sh (and
-# tools/image/mkimage.sh) also invoke this script standalone, later in
-# their own pipeline, purely to (re)build the shell/init/true/
-# child_hello/etc. userland set — and a bare `rm -rf "${BUILD_DIR}"`
-# at that point silently deletes the satellite *.elf files a prior
-# tools/build.sh run already staged, with no re-build step of its own
-# to replace them. Stash any `*.pdxfs.elf` present before wiping the
-# directory, then restore them after recreating it, so this script's
-# own job (userland-only) never has a destructive side effect on a
-# sibling pipeline's already-completed work.
+# build.sh stages the satellite *.pdxfs.elf tools into this directory; keep them across the wipe
+# below so a standalone run of this script does not delete them.
 SAT_ELF_STASH="$(mktemp -d)"
 trap 'rm -rf "${SAT_ELF_STASH}"' EXIT
 if [[ -d "${BUILD_DIR}" ]]; then
@@ -463,7 +450,7 @@ while IFS= read -r -d '' pdx; do
         # has no use for into every boot image.
         #
         # AML lives here and nowhere else: Pillar 3 forbids it in ring 0,
-        # and tools/gates/lint-no-kernel-aml.sh fails the push if it drifts into
+        # and tools/gates/rules/forbid.tsv [no-aml] fails the push if it drifts into
         # src/kernel/**. See design/acpi/no-aml-in-kernel.md.
         AML_OBJECTS+=("${obj}")
     elif [[ "${rel}" == "syscall_shim.pdx" ]] || [[ "${rel}" == "errno.pdx" ]] || [[ "${rel}" == "string.pdx" ]]; then
@@ -548,50 +535,11 @@ ld -nostdlib --warn-common --fatal-warnings \
 echo "[objcopy-user] shell.elf -> shell.bin"
 objcopy -O binary "${BUILD_DIR}/shell.elf" "${BUILD_DIR}/shell.bin"
 
-echo "[verify-user] byte-pattern canary on shell.elf"
-"${REPO_ROOT}/tools/gates/verify-syscall-shim.sh" "${BUILD_DIR}/shell.elf"
+echo "[verify-user] canaries on shell.elf (libc, shell)"
+python3 -I "${REPO_ROOT}/tools/gates/canary.py" libc shell
 
-echo "[verify-user] byte-shape canary on strlen/memcmp/memcpy/memset in shell.elf"
-"${REPO_ROOT}/tools/gates/verify-user-string.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-user] symbol + shape canary on _user_errno/errno_get/errno_set/syscall_check in shell.elf"
-"${REPO_ROOT}/tools/gates/verify-user-errno.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-user] symbol + call-site canary on puts_new/getline in shell.elf"
-"${REPO_ROOT}/tools/gates/verify-user-io.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-libc-test] integration chain — all R17.M1 canaries"
-"${REPO_ROOT}/tools/gates/verify-libc-test.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-shell] main loop skeleton for R17.M3-001 — prompt/getline/dispatch/loop"
-"${REPO_ROOT}/tools/gates/verify-user-shell.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-tokenizer] in-place tokenization for R17.M3-003 — argv_buf/argc/whitespace/ordering"
-"${REPO_ROOT}/tools/gates/verify-user-tokenizer.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-dispatch] builtin dispatch table for R17.M3-004 — echo/exit + runtime table + call rax"
-"${REPO_ROOT}/tools/gates/verify-user-dispatch.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-builtins-m4] shell builtins batch for R17.M4 — pwd/help/env + dec_parse + cd_builtin (R86.M1-006/007: cd/pwd now sys_chdir/sys_getcwd-backed)"
-"${REPO_ROOT}/tools/gates/verify-user-builtins-m4.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-exec-child] fork/execve/wait4 for R17.M3-005 — fork+execve+wait4 + NULL-terminator + exit(127)"
-"${REPO_ROOT}/tools/gates/verify-user-exec-child.sh" "${BUILD_DIR}/shell.elf"
-
-echo "[verify-path-resolve] /bin/ prefix path resolution for R17.M3-006 — resolve_path + exec_child wiring"
-"${REPO_ROOT}/tools/gates/verify-user-path-resolve.sh" "${BUILD_DIR}/shell.elf"
-
-# paideia-os #2344: strip .symtab + .strtab from shell.elf AFTER every
-# verify-user-*.sh has run against it (they use nm / objdump -d / -t and
-# need the symbol tables). userbin_embed.S uses `.incbin "build/user/
-# shell.elf"` -- the *whole file* -- so any bytes past the last PT_LOAD
-# segment are still fed to sys_execve_shim, which copies them into
-# _execve_image_scratch and caps at EXECVE_IMAGE_MAX (65,536). Debug /
-# symbol sections were adding ~190 KiB of dead weight on top of the
-# loadable payload, so init's second fork+exec cycle for /bin/sh hit
-# -E2BIG (or bin_sh_seed truncated at tmpfs's 64 KiB per-file cap) and
-# emitted "INIT FORK SH FAIL". Every other user ELF is already tiny, so
-# no equivalent strip is needed for them.
+# Strip after canary.py has read the symbol table: userbin_embed.S embeds the whole file and
+# execve copies it into a buffer capped at EXECVE_IMAGE_MAX, so symbol sections waste that budget.
 echo "[strip-user] objcopy --strip-all shell.elf"
 objcopy --strip-all "${BUILD_DIR}/shell.elf"
 
@@ -618,10 +566,7 @@ if [[ ${#CHILD_HELLO_OBJECTS[@]} -gt 0 ]]; then
     echo "[objcopy-user] child_hello.elf -> child_hello.bin"
     objcopy -O binary "${BUILD_DIR}/child_hello.elf" "${BUILD_DIR}/child_hello.bin"
 
-    if [[ -x "${REPO_ROOT}/tools/gates/verify-user-child-hello.sh" ]]; then
-        echo "[verify-user] byte-pattern canary on sys_write/sys_exit in child_hello.elf"
-        "${REPO_ROOT}/tools/gates/verify-user-child-hello.sh" "${BUILD_DIR}/child_hello.elf"
-    fi
+    python3 -I "${REPO_ROOT}/tools/gates/canary.py" child-hello
 
     echo "[ok] ${BUILD_DIR}/child_hello.elf"
     echo "[ok] ${BUILD_DIR}/child_hello.bin"
@@ -946,8 +891,7 @@ if [[ ${#INIT_OBJECTS[@]} -gt 0 ]]; then
     echo "[objcopy-user] init.elf -> init.bin"
     objcopy -O binary "${BUILD_DIR}/init.elf" "${BUILD_DIR}/init.bin"
 
-    echo "[verify-user] byte-pattern canary on sys_open/sys_dup2/sys_close in init.elf"
-    "${REPO_ROOT}/tools/gates/verify-user-init.sh" "${BUILD_DIR}/init.elf"
+    python3 -I "${REPO_ROOT}/tools/gates/canary.py" init
 
     echo "[ok] ${BUILD_DIR}/init.elf"
     echo "[ok] ${BUILD_DIR}/init.bin"

@@ -81,7 +81,7 @@ FLAG_SIG_UNSIGNED  = 1 << 3
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
-MKFS_WRAPPER = REPO_ROOT / "tools" / "mkfs-pdxb.sh"
+MKFS_WRAPPER = REPO_ROOT / "tools" / "image" / "mkfs-pdxb.sh"
 DEV_SIG_KEY = REPO_ROOT / "tests" / "qemu" / "keys" / "pdxb-dev.mldsa65.priv"
 
 # ---------------------------------------------------------------------------

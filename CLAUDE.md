@@ -31,8 +31,12 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - `cargo test --offline --release --manifest-path tools/l2/Cargo.toml`: L2, proptest/differential tests of
   `.pdx` libraries against Rust references (`tools/l2/tests/`). Seconds.
 - `bash tools/run-smoke.sh <mode>`: one QEMU smoke. It stops as soon as the expected output appears.
-  Set `SMOKE_FULL_TIMEOUT=1` to run it to the limit.
-- `bash .githooks/pre-push </dev/null`: push gate, under a minute (it reads refs on stdin; without the redirect it waits). Enable it once with `bash tools/setup-dev.sh`.
+  Set `SMOKE_FULL_TIMEOUT=1` to run it to the limit. Modes are rows in `tools/smoke/modes.tsv`;
+  `--list` lists them, `--print-cmd <mode>` shows the QEMU command without booting.
+- `bash .githooks/pre-push </dev/null`: push gate, a few minutes (it reads refs on stdin; without the redirect it waits).
+  It runs the build, then the checks that need the pushed range, cargo or QEMU. Enable it once with `bash tools/setup-dev.sh`.
+- Gate data lives in `tools/gates/rules/`: source and object rules (`verify-rules.py`), artifact canaries (`canary.py`),
+  fingerprint exemptions. Add a row, not a script; `design/infrastructure/tools-layout.md` says where things go.
 - Capture exit codes with `cmd >log 2>&1; echo $?` or `set -o pipefail`.
   A pipe to `tail` hides the status.
 - A green kernel build covers `src/` only. `tools/user` satellites are compiled by `tools/gates/verify-user-satellites.sh`.

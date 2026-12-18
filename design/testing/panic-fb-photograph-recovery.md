@@ -98,7 +98,7 @@ code path (UEFI GOP handoff → `_boot_env` populated → `fb_console_init`
 ```
 bash tools/build.sh                     # 15 gates
 bash tools/build/build-uefi-stub.sh           # uefi_stub.efi
-bash tools/image/build-image.sh               # build/mvp/paideia-mvp.img
+bash tools/image/mkimage.sh build --fw-dir=<dir>
 ```
 
 ### 3.2 Boot under QEMU-OVMF with an fb display
@@ -149,8 +149,8 @@ The definitive acceptance. Cross-references
 ### 4.1 Preflight
 
 - T14 G4 physical unit (Raptor Lake, MVP target).
-- USB stick with `build/mvp/paideia-mvp.img` (`bash
-  tools/image/build-image.sh`).
+- USB stick with `build/mvp/T14G4.img` (`bash
+  tools/image/mkimage.sh build`).
 - Any modern phone camera (2020+ mid-range suffices; the acceptance
   is 100+ chars/line legibility, well within a 12 MP camera's
   resolving power at 20 cm).
@@ -255,7 +255,7 @@ On successful transcription:
 - `src/kernel/core/drivers/fb_glyph.pdx` — glyph rasterizer (8x16
   font).
 - `src/kernel/core/drivers/fb_console.pdx` — ANSI SGR parser.
-- `tools/hw/panic-fb-recovery-smoke.md` — operator quick-reference.
+- `tools/hw/README.md` — operator quick-reference.
 - `design/testing/hw-regression-matrix.md` — where the
   `panic-fb readable` column lives per target.
 

@@ -7,7 +7,7 @@
 This document walks a paideia developer through booting the R19.M5
 UEFI image on a real Lenovo Thinkpad T14 Gen 4 (Raptor Lake, TPM 2.0,
 Secure Boot capable). It complements the QEMU + OVMF fixtures at
-`tools/smoke/run-uefi-ovmf.sh` (#802) and `tools/hw/run-uefi-swtpm.sh` (#803)
+`tools/smoke/run-uefi-ovmf.sh` (#802)
 by capturing the hardware-specific setup + expected behaviour + known
 failure modes for the actual T14 G4 that R19 targets.
 
@@ -31,7 +31,7 @@ cd paideia-os
 (cd tools/paideia-as && cargo build --release -p paideia-as)
 bash tools/build.sh              # → build/kernel.elf
 bash tools/build/build-uefi-stub.sh    # → build/uefi/uefi_stub.efi (LMA-substituted)
-bash tools/image/build-uefi-image.sh   # → build/uefi/paideia-esp.img (64 MiB)
+bash tools/image/mkimage.sh esp   # → build/uefi/paideia-esp.img (64 MiB)
 ```
 
 The final image should be `~67108864` bytes and `file(1)` will
@@ -169,7 +169,7 @@ higher-half paging, then jump — end-to-end boot to the R19.M4
     finalize_ebs_loop's `r15` in the panic dump).
 ```
 
-## 6. Known SwTPM Environmental Issues (mirrors run-uefi-swtpm.sh SKIP)
+## 6. Known SwTPM Environmental Issues
 
 On Ubuntu 24.04 + QEMU 8.2.2 + `OVMF_CODE_4M.fd` + swtpm 0.9, OVMF's
 TCG2 driver hangs during the TPM 2.0 startup handshake and never
@@ -189,8 +189,8 @@ Not diagnosed at R19.M5. Suspected causes:
 3. `tpm-tis` vs `tpm-crb` mismatch with the OVMF driver's expected
    interface.
 
-Reproducer: `bash tools/hw/run-uefi-swtpm.sh` — exits 77 (SKIP) with the
-diagnostic pointing back to this doc.
+The swtpm fixture that reproduced this was removed: it produced no serial output on this host and
+its marker is never printed while the stub stops with #UD after ExitBootServices.
 
 Debug matrix to try when unblocking:
 

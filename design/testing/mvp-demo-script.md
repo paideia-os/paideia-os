@@ -4,12 +4,12 @@
 **Round:** R28 (MVP demo consolidation) — the final MVP milestone.
 **Target hardware:** ThinkPad T14 Gen 4 (primary MVP target per
 `design/roadmap/r18-plus-bare-metal.md §7`).
-**Boot media:** `build/mvp/paideia-mvp.img` produced by
-`tools/image/build-image.sh` (R28.M1 #998).
+**Boot media:** `build/mvp/T14G4.img` produced by
+`tools/image/mkimage.sh build` (R28.M1 #998).
 **Status:** Landable pre-first-light — operator recipe. Live end-to-end
 execution deferred to physical T14 G4 in the lab (`gated:hardware`).
 **Complements:** `design/hardware/t14-g4-first-boot.md` (cold-boot
-walkthrough), `tools/hw/hw-smoke-fingerprints.md` (fingerprint catalogue),
+walkthrough), `tools/hw/README.md` (fingerprint catalogue),
 `design/round-retrospectives/r28-closure.md` (round retrospective).
 
 ---
@@ -18,7 +18,7 @@ walkthrough), `tools/hw/hw-smoke-fingerprints.md` (fingerprint catalogue),
 
 The MVP demo is the acceptance surface for R28 close and, transitively,
 for the R18–R28 MVP arc as a whole. It answers: *given a physical T14 G4
-and a USB stick containing `paideia-mvp.img`, can an operator take the
+and a USB stick containing `T14G4.img`, can an operator take the
 laptop from cold-power to a shell that reads a file, receives a network
 packet, and survives a reboot with its filesystem intact?*
 
@@ -38,13 +38,13 @@ hardening (R29–R40) or deferred (R41+).
 
 Before running the demo:
 
-1. **Image built.** `bash tools/image/build-image.sh` completes clean and
-   produces `build/mvp/paideia-mvp.img` (~64 MiB). Verify:
+1. **Image built.** `bash tools/image/mkimage.sh build --fw-dir=<dir>` completes clean and
+   produces `build/mvp/T14G4.img` (96 MiB). Verify:
    ```
-   ls -la build/mvp/paideia-mvp.img
+   ls -la build/mvp/T14G4.img
    ```
 2. **USB stick flashed.** Write the image to a USB stick with
-   `dd if=build/mvp/paideia-mvp.img of=/dev/sdX bs=4M status=progress
+   `dd if=build/mvp/T14G4.img of=/dev/sdX bs=4M status=progress
    conv=fsync` (where `/dev/sdX` is the USB device — verify with `lsblk`
    BEFORE the `dd` call; wrong target destroys the wrong disk).
 3. **T14 G4 BIOS configured per `design/hardware/t14-g4-first-boot.md §3`:**
@@ -74,15 +74,14 @@ Before running the demo:
 Follow each step in order. The operator's dev-box terminal (serial
 capture) is where every observable klog line lands.
 
-### Step 1 — Cold boot from paideia-mvp.img
+### Step 1 — Cold boot from T14G4.img
 
 **Action.** Insert the USB stick into a USB-A port on the T14 G4 (or via
 a USB-C -> USB-A adapter). Power on the laptop. If BIOS boot-order is
 correct, firmware selects `/EFI/PAIDEIA/PAIDEIA.EFI` from the USB ESP
 and hands off to the kernel.
 
-**Expected serial output within 45 s** (per `tools/hw-smoke-
-fingerprints.md §1`):
+**Expected serial output within 45 s** (per `tools/hw/README.md` §4):
 
 ```
 PaideiaOS R8
@@ -111,7 +110,7 @@ $
 
 **Action.** Type `cat /etc/hello` at the shell prompt, press Enter.
 
-**Expected serial output** (per `tools/hw/hw-smoke-fingerprints.md §2`):
+**Expected serial output** (per `tools/hw/README.md`):
 
 ```
 $ cat /etc/hello
@@ -142,8 +141,7 @@ prints "cat: /etc/hello: no such file"). Deferred per §5.
 ping -c 3 10.0.0.2
 ```
 
-**Expected serial output on the T14 G4 side** (per `tools/hw-smoke-
-fingerprints.md §3`):
+**Expected serial output on the T14 G4 side** (per `tools/hw/README.md` §4):
 
 ```
 [NET_] L2 RX ARP
@@ -269,8 +267,7 @@ PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh boot_r28_hw_smoke
 ```
 
 Reads the fingerprint file `tests/hw/expected-hw-r28-composite.txt`
-which walks per-subsystem boot lines (see `tools/hw-smoke-
-fingerprints.md §5`). Passes when every subsystem's boot-time klog
+which walks per-subsystem boot lines (see `tools/hw/README.md` §4). Passes when every subsystem's boot-time klog
 lines land within the 240-second capture window.
 
 The composite mode does NOT cover steps 2 (cat /etc/hello),
@@ -297,7 +294,7 @@ windows.
 The MVP demo is **complete** when:
 
 - [x] `bash tools/build.sh` produces `build/kernel.elf` clean.
-- [x] `bash tools/image/build-image.sh` produces `build/mvp/paideia-mvp.img`.
+- [x] `bash tools/image/mkimage.sh build --fw-dir=<dir>` produces `build/mvp/T14G4.img`.
 - [x] `bash tools/run-smoke.sh <all default modes>` — 15 QEMU-green.
 - [ ] Step 1 (cold boot to `$ ` prompt) executes on T14 G4.
 - [ ] Step 2 (`cat /etc/hello` -> `hello from paideia`) executes.
@@ -341,13 +338,13 @@ they gate steps 2, 3, 4, 7 from ticking green on real HW.
 
 ## 6. Cross-reference
 
-- `tools/image/build-image.sh` — the image producer.
-- `tools/image/mkfs-pdxfs-lite-seed.sh` — the rootfs blob producer with
+- `tools/image/mkimage.sh build` — the image producer.
+- `tools/image/mkfs-pdxfs-lite.sh` — the rootfs blob producer with
   `/etc/hello` seed.
-- `tools/image/build-uefi-image.sh` — ESP layout with `/EFI/PAIDEIA/
+- `tools/image/mkimage.sh esp` — ESP layout with `/EFI/PAIDEIA/
   PAIDEIA.EFI`.
 - `tools/smoke/run-smoke-hw.sh` — the fingerprint verifier.
-- `tools/hw/hw-smoke-fingerprints.md` — the fingerprint catalogue.
+- `tools/hw/README.md` — the fingerprint catalogue.
 - `design/hardware/t14-g4-first-boot.md` — cold-boot walkthrough +
   BIOS setup.
 - `design/kernel/serial-console-fallback.md` — screen/tio/picocom

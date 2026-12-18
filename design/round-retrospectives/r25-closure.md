@@ -198,7 +198,7 @@ gate as #820 (acpi_supervisor) / #860 (pci_enumerator) / #906
 
 ### R25.M7 — Round closure (4 issues: #937–#940)
 
-- **#937 End-to-end fixture** — `tools/hw/pdxfs-lite-e2e-smoke.md`
+- **#937 End-to-end fixture** — `tools/hw/README.md`
   (operator recipe: mkfs → boot → mount → shell R/W → reboot →
   persistence verify) + `tests/kernel/fs/pdxfs_lite_e2e_witness.pdx`
   (placeholder witness — checks mount context populated, SKIP under
@@ -206,7 +206,7 @@ gate as #820 (acpi_supervisor) / #860 (pci_enumerator) / #906
   `boot_r25_pdxfs_e2e` SKIP-echo smoke +
   `PAIDEIA_R25_PDXFS_E2E=1` pre-push gate.
 - **#938 Migration path stub** —
-  `tools/hw/migrate-pdxfs-lite-to-v1.md`. Design doc for the R40-side
+  `tools/hw/README.md`. Design doc for the R40-side
   migration tool; documents source format (v0), target format (v1
   CoW-PQ), migration approach (superblock swap, inode remap, extent
   copy), safety (checksum every block).
@@ -484,7 +484,7 @@ normative rather than provisional.
    pattern: `.bss`-backed scratch + guard-on-substrate-availability
    + SKIP emit under `-kernel` + OK emit on live HW via GDB. The
    pre-push opt-in gate + SKIP-echo run-smoke mode is the boilerplate.
-   Codified in `tools/hw/pdxfs-lite-e2e-smoke.md §5` "Wire-up posture."
+   Codified in `tools/hw/README.md` "Wire-up posture."
 
 6. **Migration stub landed at close, not at open.** #938 landed at
    R25.M7 close (not queued for R40 open). This fixes the v0 format
@@ -581,7 +581,7 @@ debt as an M1 prelude:
    - `create.pdx` / `unlink.pdx` / `rename.pdx` returning success
      instead of EROFS.
    - The `pdxfs_lite_e2e_witness` OK-path under GDB.
-   - The `tools/hw/pdxfs-lite-e2e-smoke.md §2.2` write phase.
+   - The `tools/hw/README.md` write phase.
 2. **R26.M0.5 (optional prelude):** land `commit_dirty_metadata`
    pass. ~1 file, ~50 lines. Walks dirty inode / dentry / bitmap
    blocks and writes each via `nvme_write_blocking`.
@@ -628,7 +628,7 @@ Decision to defer to R26.M1 kickoff — see kickoff doc for the call.
 - **Real T14 G4 hardware for the first-keyboard-input acceptance
   moment.** R26 opens under QEMU (`-device qemu-xhci -device
   usb-kbd`); T14 promotion queued alongside R23/R24/R25 first-light
-  moments in `tools/hw/pdxfs-lite-e2e-smoke.md §3`.
+  moments in `tools/hw/README.md`.
 
 ---
 
@@ -689,8 +689,8 @@ mount attempt). No rows in `design/hardware/quirks.md` promoted
 Quirks-db discipline recap at M7:
 - No new rows added — R25 discovered nothing new about the T14 G4
   substrate that wasn't already anchor-documented at R22.M6 (VMD row)
-  and R24.M6 (VMD row cross-ref to `tools/hw/nvme-hw-smoke.md`).
-- `tools/hw/pdxfs-lite-e2e-smoke.md §4` documents the promotion pass an
+  and R24.M6 (VMD row cross-ref to `tools/hw/README.md`).
+- `tools/hw/README.md` documents the promotion pass an
   R26+ operator will run when the first live-mount fires on real HW.
 
 ---
@@ -716,7 +716,7 @@ R21 close.
 
 ## Real-Hardware Verification Procedure (T14 G4, R25 gated:hardware)
 
-Full recipe at `tools/hw/pdxfs-lite-e2e-smoke.md`. Summary:
+Full recipe at `tools/hw/README.md`. Summary:
 
 1. **Prepare boot media + PdxFS-lite image.** Build kernel per
    `BUILDING.md`. Materialise a PdxFS-lite image on a scratch NVMe
@@ -731,7 +731,7 @@ Full recipe at `tools/hw/pdxfs-lite-e2e-smoke.md`. Summary:
    mounted=1 → END (versus SKIP not mounted under `-kernel`).
 5. **Shell R/W probe.** Once the M0 prelude lands
    (`nvme_write_blocking` + `commit_dirty_metadata` + driver-attach
-   wire-up), run the `tools/hw/pdxfs-lite-e2e-smoke.md §2.2` write
+   wire-up), run the `tools/hw/README.md` write
    phase, reboot, run §3.2 read phase, verify bytes persist.
 6. **Promote quirks-db.** Any new drive-specific quirks discovered
    during §5 get fresh rows per §2.4 template.

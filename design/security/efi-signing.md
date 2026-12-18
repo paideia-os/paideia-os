@@ -100,7 +100,7 @@ crypto primitive.
    +-------------------+
 ```
 
-The signed .efi is copied verbatim by `tools/image/build-uefi-image.sh` to
+The signed .efi is copied verbatim by `tools/image/mkimage.sh esp` to
 BOTH ESP paths (`/EFI/BOOT/BOOTX64.EFI` and `/EFI/PAIDEIA/PAIDEIA.EFI`).
 
 ---
@@ -202,7 +202,7 @@ in shape to `kernel_main_uefi`'s own banner print (16550D §3.4 THRE-poll
 - `tools/image/sign-efi.sh` — signing tool.
 - `src/kernel/boot/verify_self.pdx` — kernel-side verifier.
 - `src/kernel/kernel_main_uefi.pdx` — call site (Phase 4c).
-- `tools/image/build-uefi-image.sh` — invokes sign-efi.sh before ESP staging.
+- `tools/image/mkimage.sh esp` — invokes sign-efi.sh before ESP staging.
 - `assets/keys/paideia-root-dev.pub` — 1952-byte dev PK fixture.
 - `src/kernel/core/fs/pdxfs_lite/verify.pdx` — the R25.M5 dev-bypass
   precedent this design mirrors.

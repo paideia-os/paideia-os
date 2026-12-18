@@ -58,7 +58,7 @@ Downside accepted: T14 G4 AMD operators cannot boot R111's image. They wait for 
 
 ### 2.2 Firmware / device-ID inventory (T14 G4 Intel Raptor Lake)
 
-Every ID below is **provisional** until confirmed via `tools/hw/capture-t14-g4-pci.md` and `tools/hw/capture-t14-g4-acpi.md` on a physical unit — R111.M2-006 runs those captures against the target SKU and seeds `design/hardware/t14-g4-device-ids.md` (new file). The kernel probe tables consume that file so any SKU-specific drift lands in one place.
+Every ID below is **provisional** until confirmed via `tools/hw/README.md` on a physical unit — R111.M2-006 runs those captures against the target SKU and seeds `design/hardware/t14-g4-device-ids.md` (new file). The kernel probe tables consume that file so any SKU-specific drift lands in one place.
 
 | Function              | Vendor:Device (typical)    | Class code       | Driver / substrate today                | Real-HW exercise gap                                          |
 |-----------------------|----------------------------|------------------|-----------------------------------------|---------------------------------------------------------------|
@@ -79,7 +79,7 @@ Every ID below is **provisional** until confirmed via `tools/hw/capture-t14-g4-p
 | Trackpad (Synaptics)  | I²C-HID                     | 0c/05/00        | Same as above                           | **Out of scope** (§8)                                                |
 | Fingerprint reader    | Goodix / Synaptics USB      | 0c/03/00 (HID)  | `drivers/hid/`                          | **Out of scope** (§8)                                                |
 
-**ACPI capture surface** (via `tools/hw/capture-t14-g4-acpi.md`, R111.M2-006): RSDP → XSDT → { MADT (LAPICs, IOAPICs, ISO overrides), MCFG (ECAM base per segment), FADT (PM1 / reset register), HPET, DMAR (VT-d), MADT x2APIC entries }. AML tables (DSDT / SSDT) are captured but not consumed by R111 — ACPICA slots R29 / R78 (§8).
+**ACPI capture surface** (via `tools/hw/README.md`, R111.M2-006): RSDP → XSDT → { MADT (LAPICs, IOAPICs, ISO overrides), MCFG (ECAM base per segment), FADT (PM1 / reset register), HPET, DMAR (VT-d), MADT x2APIC entries }. AML tables (DSDT / SSDT) are captured but not consumed by R111 — ACPICA slots R29 / R78 (§8).
 
 ### 2.3 Firmware blobs required at boot
 
@@ -114,7 +114,7 @@ Every row cites the specific paideia-os module handling the QEMU case today and 
 | NVMe controller attach       | `drivers/nvme/probe.pdx` against QEMU's ideal NVMe                                    | Real-HW probe against Samsung PM9A1 / WD SN740 / SK Hynix PC901; vendor Identify quirks; MDTS clamp verification | R111.M3-011   |
 | NVMe first-boot ID           | `boot_env_t` currently silent on NVMe topology                                        | Enumerate first NVMe controller from PCIe walk; publish `KIND_BLKDEV` cap; log "NVMe CTL 0 OK vid=<v> did=<d> nn=<n>" | R111.M3-012   |
 | PdxFS-lite mount             | R107 file-bdev mount landed against tmpfs-backed blob                                 | Mount PdxFS-lite from ESP-embedded blob (§0) as `/`; deferred mount of internal-NVMe `/home` per §6 stretch | R111.M3-013   |
-| NVMe HW smoke fingerprint    | `tools/hw/hw-smoke-r51-nvme-t14g4.md` — UNSEEDED, `gated:hardware`                       | Seed `tests/hw/expected-hw-nvme-t14g4.txt` from first successful physical run | R111.M3-014   |
+| NVMe HW smoke fingerprint    | `tools/hw/README.md` — UNSEEDED, `gated:hardware`                       | Seed `tests/hw/expected-hw-nvme-t14g4.txt` from first successful physical run | R111.M3-014   |
 | GOP framebuffer console      | `drivers/fb_console.pdx` + `fb_font.pdx` + `fb_glyph.pdx` + `fb_map.pdx` exist; consumers are QEMU-only (`drivers/gfx/bochs_stdvga`, `drivers/gfx/virtio_gpu`) | Consume `boot_env_t.gop_fb` (base, pitch, bpp, w, h); map WC via PAT; wire fb_console as dual-sink alongside serial | R111.M4-015   |
 | Panic path FB dump           | `src/kernel/core/klog/` — serial only                                                  | Emit last-N klog ring to GOP LFB in panic handler (photograph-recoverable) | R111.M4-016   |
 | xHCI attach                  | `drivers/xhci/probe.pdx` against qemu-xhci                                             | Real-HW probe on Raptor Point-U xHCI (8086:51ED); BIOS→OS handoff via USBLEGSUP under Insyde | R111.M5-017   |
@@ -143,7 +143,7 @@ Fixes the "$prompt is aspirational" gap. Without this sub-wave, nothing else mat
 Parallel-safe within the sub-wave; all four gate on M1. This is where the wave earns its keep — every substrate-round assumption gets crossed with real Insyde/Raptor-Lake behavior.
 
 - **R111.M2-005** — PCIe ECAM real-HW walk. Extend `src/kernel/core/pci/enum.pdx` to handle Raptor Lake PCH bridge topology; verify BAR-sizing algorithm against Insyde's pre-programmed BARs (BIOS may leave some BARs in an "already sized" state that trips the standard write-1s-read-back sizing); walk extended capabilities (offset ≥ 0x100) for the DMAR / SR-IOV / ACS chains.
-- **R111.M2-006** — Device-ID capture and probe-table refactor. Run `tools/hw/capture-t14-g4-pci.md` + `tools/hw/capture-t14-g4-acpi.md` against a physical T14 G4; commit outputs under `tests/hw/fixtures/t14-g4-pci.txt` + `tests/hw/fixtures/t14-g4-acpi.txt`; extract IDs into `design/hardware/t14-g4-device-ids.md`; refactor `drivers/{nvme,xhci,e1000e,gpu,dpy}/probe.pdx` to load probe tables from a common `drivers/probe_table.pdx` (new file, per-driver arrays already exist but scattered).
+- **R111.M2-006** — Device-ID capture and probe-table refactor. Run `tools/hw/README.md` against a physical T14 G4; commit outputs under `tests/hw/fixtures/t14-g4-pci.txt` + `tests/hw/fixtures/t14-g4-acpi.txt`; extract IDs into `design/hardware/t14-g4-device-ids.md`; refactor `drivers/{nvme,xhci,e1000e,gpu,dpy}/probe.pdx` to load probe tables from a common `drivers/probe_table.pdx` (new file, per-driver arrays already exist but scattered).
 - **R111.M2-007** — MSI-X + interrupt-remapping. Verify `src/kernel/iommu/` sets up the VT-d IR table BEFORE the first MSI-X vector is programmed. Raptor Lake client silicon requires IR-mode MSI-X for reliability under x2APIC — bare MSI-X without IR is where the "phantom IRQ" class of Linux bugs originally lived. Fingerprint `IR TABLE OK entries=<n>` before the first `MSI-X VEC OK dev=<bdf> vec=<n>`.
 - **R111.M2-008** — Full IOAPIC GSI routing from MADT ISO overrides. Retire the R16.M4 hard-coded IRQ-4-for-UART shortcut; walk MADT for LAPIC + IOAPIC + ISO override entries; publish GSI-to-vector map to the interrupt subsystem so PCIe device MSI programming can allocate vectors coherently.
 - **R111.M2-009** — VMD boot-refuse. If PCI walk finds VMD (class `01/04/00`, vendor 8086, device 0x467F or 0xA77F depending on Raptor Point revision) enabled, halt with a fixed-format serial + FB message: `VMD ENABLED — reboot, BIOS setup, Config→Storage→Intel VMD Controller=Disabled. See design/hardware/quirks.md §2.4`. Better than silent failure.
@@ -156,7 +156,7 @@ Gates on M2 (needs PCIe walk to find the NVMe controller). Parallel-safe with M4
 - **R111.M3-011** — NVMe real-HW controller attach. Extend `drivers/nvme/probe.pdx` for Samsung PM9A1 (14E4:A80A), WD SN740 (15B7:5017), SK Hynix PC901 (1C5C:1A59). Confirm Identify Controller returns coherent NN, MDTS, VS ≥ 0x00010400 (NVMe 1.4). Handle vendor-specific Identify quirks (Samsung MDTS reporting has historically undercounted by one on some FW revs; clamp to reported MDTS-1 already lives in `drivers/nvme/mdts.pdx` — verify it triggers).
 - **R111.M3-012** — First-NVMe enumeration + KIND_BLKDEV publication. On successful controller attach, mint the first controller's Namespace 1 as `KIND_BLKDEV`; log "NVMe CTL 0 OK vid=<v> did=<d> ns=1 lba_size=<b> cap=<c> GiB". Downstream consumers (R107 mount, R111.M3-013) discover the cap by iteration.
 - **R111.M3-013** — Optional internal-NVMe rootfs (stretch). Boot path today mounts the ESP-embedded PdxFS-lite blob as `/`. If a KIND_BLKDEV cap exists AND a PDXB superblock is present at LBA 0 of Namespace 1, additionally mount it at `/home`. Absent the superblock, skip cleanly. Not required for the "$ prompt" acceptance witness; makes the demo useful. Verify against `design/user/persistent-home.md` (R107 wave landed the mount plumbing).
-- **R111.M3-014** — Seed `tests/hw/expected-hw-nvme-t14g4.txt` from a live capture of `tools/hw/hw-smoke-r51-nvme-t14g4.md` on the target unit. The fingerprint fields (superblock digest, itable digest, WAL-head LBA, `mount_gen`, `blkdev_row_family`) are documented there; this issue is the one that lifts the `gated:hardware` label to `confirmed`.
+- **R111.M3-014** — Seed `tests/hw/expected-hw-nvme-t14g4.txt` from a live capture of `tools/hw/README.md` on the target unit. The fingerprint fields (superblock digest, itable digest, WAL-head LBA, `mount_gen`, `blkdev_row_family`) are documented there; this issue is the one that lifts the `gated:hardware` label to `confirmed`.
 
 ### 4.D — Display sub-wave (R111.M4)
 
@@ -353,8 +353,8 @@ Every row here has a rationale plus a target R-round from `design/roadmap/next-w
 - **Kernel entry points:** `src/kernel/kernel_main_uefi.pdx` (R19.M4 stub, halts at line 219 — the load-bearing gap R111.M1-002 fills), `src/kernel/boot/kernel_main.pdx` (R11+ orchestrator, PVH-path today).
 - **Bootstrap:** `src/kernel/boot/entry.pdx`, `src/kernel/boot/gdt.pdx`, `src/kernel/boot/handoff.pdx`, `src/kernel/boot/t14_g4_detect.pdx`.
 - **UEFI stub:** `src/boot/uefi_stub.pdx` (referenced from prior recipes; the LMA-substitution finalizer that produces `paideia boot: entry ok`).
-- **Image builder:** `tools/build.sh`, `tools/build/build-uefi-stub.sh`, `tools/image/build-uefi-image.sh`, `tools/image/build-image.sh` (existing composer), `tools/image/mkfs-pdxfs-lite-seed.sh`.
-- **HW smoke:** `tools/smoke/run-smoke-hw.sh`, `tools/hw/hw-smoke-r51-nvme-t14g4.md` (currently UNSEEDED — R111.M3-014 seeds it), `tools/hw/capture-t14-g4-acpi.md`, `tools/hw/capture-t14-g4-pci.md`.
+- **Image builder:** `tools/build.sh`, `tools/build/build-uefi-stub.sh`, `tools/image/mkimage.sh` (`esp`, `build`, `verify`), `tools/image/mkfs-pdxfs-lite.sh`.
+- **HW smoke:** `tools/smoke/run-smoke-hw.sh`, `tools/hw/README.md` (currently UNSEEDED — R111.M3-014 seeds it), `tools/hw/README.md`.
 - **ACPI subsystem:** `src/kernel/acpi/{rsdp,xsdt,madt,mcfg,fadt,hpet,gas,checksum,phase1_info,sdt_hdr,supervisor_dispatch}.pdx`; `src/kernel/core/acpi/{ec_route,ec_event,gpe_*}.pdx`.
 - **PCIe:** `src/kernel/core/pci/{enum,enumerator_dispatch,header,config,bar,cap,ext_cap,msi,msix,publish}.pdx`.
 - **Drivers touched:** `src/kernel/core/drivers/{nvme,xhci,i2c_hid,gpu,dpy,gfx,fb_console.pdx,fb_font.pdx,fb_glyph.pdx,fb_map.pdx,e1000e,tb}/`.

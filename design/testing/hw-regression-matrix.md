@@ -130,7 +130,7 @@ mode / witness that certifies the cell.
 |---------------------|---------|---------|---------|---------------|---------|---------------------|-------------|-------------|-----------------|--------------|
 | **QEMU-TCG (`-kernel`)** | N/A     | GREEN   | GREEN (no MCFG surface — enumerator drains empty; see quirks §2.4 VMD notes) | N/A (no GOP) | SKIP (no MCFG on PVH; nvme_probe returns 0) | GREEN (in-memory mount via seed image mkfs bytes) | N/A | N/A (network devices not attached by default) | GREEN (`boot_r17_shell_*` modes in `tools/run-smoke.sh`) | GATED (fb subsystem dormant on PVH — banner emit path is a load+compare no-op) |
 | **QEMU-OVMF**       | GREEN   | GREEN   | GREEN   | GREEN (window via `--display gtk`) | GATED (add `-device nvme,drive=nv0`) | GREEN | GATED (add `-device qemu-xhci`) | GATED (add `-device e1000e,netdev=n0`) | GREEN | GREEN (screenshot proxy per `design/testing/panic-fb-photograph-recovery.md §3`) |
-| **T14 G4 (primary)**    | TODO    | TODO    | TODO (VMD-off gate; see quirks §2.4) | TODO (first-panel-output moment) | TODO (VMD off; run `tools/hw/nvme-hw-smoke.md`) | TODO (via `PAIDEIA_HW_SMOKE=1 run-smoke-hw.sh pdxfs`) | TODO (`tools/hw/xhci-keyboard-smoke.md`) | TODO (`PAIDEIA_HW_SMOKE=1 run-smoke-hw.sh net`) | TODO (`design/hardware/t14-g4-first-boot.md §7`) | TODO (physical photograph per `design/testing/panic-fb-photograph-recovery.md §4`) |
+| **T14 G4 (primary)**    | TODO    | TODO    | TODO (VMD-off gate; see quirks §2.4) | TODO (first-panel-output moment) | TODO (VMD off; run `tools/hw/README.md`) | TODO (via `PAIDEIA_HW_SMOKE=1 run-smoke-hw.sh pdxfs`) | TODO (`tools/hw/README.md`) | TODO (`PAIDEIA_HW_SMOKE=1 run-smoke-hw.sh net`) | TODO (`design/hardware/t14-g4-first-boot.md §7`) | TODO (physical photograph per `design/testing/panic-fb-photograph-recovery.md §4`) |
 | **Framework 13 (post-MVP)** | TODO    | TODO    | TODO    | TODO          | TODO    | TODO                | TODO        | TODO        | TODO            | TODO         |
 
 **Note on TODO cells for the T14 G4 row.** The substrate is landed
@@ -220,11 +220,11 @@ capability cell(s) it advanced.
 - `tools/smoke/run-smoke-hw.sh` — real-HW serial-fingerprint verifier
   (R28.M2 #1002).
 - `tools/smoke/run-uefi-ovmf.sh` — QEMU-OVMF launcher.
-- `tools/hw/nvme-hw-smoke.md` — GDB-driven NVMe HW witness (R24.M6
+- `tools/hw/README.md` — GDB-driven NVMe HW witness (R24.M6
   #908).
-- `tools/hw/xhci-keyboard-smoke.md` — xHCI + HID keyboard HW witness
+- `tools/hw/README.md` — xHCI + HID keyboard HW witness
   (R26.M6 #969).
-- `tools/hw/panic-fb-recovery-smoke.md` — panic-FB photograph quick-
+- `tools/hw/README.md` — panic-FB photograph quick-
   reference (R28.M3 #1005).
 - `feedback_paideia_os_no_cicd.md` — the constitutional decision
   that this matrix + local pre-push is the entire regression

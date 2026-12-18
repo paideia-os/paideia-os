@@ -162,7 +162,7 @@ strengths is not one.
   time, and this rig cannot tell them apart. That is the price of the unit,
   and it is the right trade while §1 holds.
 - **No hardware measurement.** Deferred to the operator recipe in
-  `tools/hw/hw-smoke-r30.md`, which is unseeded until first light on a real
+  `tools/hw/README.md`, which is unseeded until first light on a real
   T14 G4.
 
 ---

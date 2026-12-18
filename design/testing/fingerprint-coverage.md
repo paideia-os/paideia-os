@@ -1,7 +1,7 @@
 # Emitted-vs-asserted fingerprint coverage
 
-**Issue:** #1578. **Gate:** `tools/gates/verify-fingerprint-coverage.sh`, wired
-into `tools/build.sh` beside the no-AML lint.
+**Issue:** #1578. **Gate:** `tools/gates/verify-fingerprint-coverage.py`, run by
+`tools/build.sh` and the push hook. **Exemptions:** `tools/gates/rules/fingerprint-allowlist.tsv`.
 
 ---
 
@@ -36,8 +36,9 @@ than a third fix.
 ## 2. Matching semantics
 
 `tools/run-smoke.sh` does ordered **substring** matching of golden lines
-against the serial log, so the gate mirrors that. An emitted marker `M`
-is asserted if some golden line `A` satisfies
+against the serial log. The gate pairs by prefix instead, because a
+substring pairing would let a golden `INIT OK` cover every `* INIT OK`
+marker. An emitted marker `M` is asserted if some golden line `A` satisfies
 
 * `M.startswith(A)` — the golden asserts a prefix of the marker
   (`PAT INIT OK` vs emitted `PAT INIT OK slot4=WC`), **or**
@@ -51,6 +52,11 @@ clause is not decoration: without it the one-character golden line `B`
 it. It also means a perturbed golden line — `R30 GPIO PAD OKZZ` — stops
 being an assertion at all, so tampering with a golden trips the gate
 directly.
+
+The same pairing runs the other way: every golden line carrying `OK`
+must pair with some emitted marker. A golden line nothing emits is an
+assertion that can only fail, or one in a golden nothing runs. Golden
+lines starting with `#` are comments.
 
 ---
 
@@ -66,7 +72,10 @@ The byte-array form matters: `src/kernel/boot/verify_self.pdx` declares
 `R28 EFI SIGNATURE OK` that way, and the first pass of the #1578 sweep
 missed it for exactly that reason.
 
-Scope is `src/`, `tools/` and `tests/`. The 156 markers under `src/` and
+Scope is `src/`, `tools/` (minus the compiler and the `tools/user`
+satellites, pruned at `tools/` only) and `tests/`. `target/` is pruned everywhere;
+`build/` is not, because `tools/build/` is source. Escapes are decoded in one pass,
+so `\\n` is a backslash and an `n`. The 156 markers under `src/` and
 `tools/` are the production set; the 22 under `tests/` are synth-witness
 markers and are handled by the allowlist below.
 
@@ -74,8 +83,12 @@ markers and are handled by the allowlist below.
 
 ## 4. The vacuity guard
 
+The gate runs a self-test first (`--self-test` runs only that): a fixture tree plus one planted
+violation per failure mode, each expected to raise its own error class, so a checker that
+stops catching one fails the build.
+
 The gate fails if it finds fewer than `MIN_EMITTED` markers or fewer than
-`MIN_ASSERTED` golden lines. A future refactor of the tag declaration
+`MIN_ASSERTED` golden lines, or if any one extraction form finds nothing. A future refactor of the tag declaration
 style would otherwise make the regexes stop matching, and the gate would
 "pass" by scanning nothing — which is the failure mode it exists to
 prevent, arriving silently. Same shape as the ISR-allowlist vacuity
@@ -85,32 +98,16 @@ guards in `tools/build.sh`.
 
 ## 5. The allowlist, and why it is not a silent exemption
 
-Some markers genuinely cannot be asserted by any mode. Each gets an
-entry **with a reason**, and the reason must say *why* nothing reaches it
-and what would change that. Two hygiene checks keep the list honest and
-both fail the build:
+Some markers genuinely cannot be asserted by any mode, and some golden
+lines have no emitter yet. Each gets a row in
+`tools/gates/rules/fingerprint-allowlist.tsv` — kind (`unasserted` or
+`unemitted`), exact text, and a one-line reason saying *why*. Rows are
+listed individually, never by directory, so a **new** marker still trips
+the gate. Two hygiene checks keep the list honest and both fail the build:
 
-* **stale** — an allowlisted marker that is no longer emitted anywhere;
-* **redundant** — an allowlisted marker that *has since become* asserted.
-  The exemption is deleted so the assertion is what holds it.
-
-### 5.1 Production markers (triaged for #1578)
-
-| Marker | Why no mode reaches it |
-|---|---|
-| `VTD FAULT HANDLER OK` | `vtd_fault_dispatch` has no caller anywhere in the tree; its own header says "NOT WIRED AT M4 BOOT". Reachable from R23 IDT wiring. |
-| `BLOB SIG OK` | emitted only for verdict 0 (a dual signature that verifies); no boot fixture is validly signed under the R25.M5 dev-bypass keyring. Needs R32's real ML-DSA-65 verify. |
-| `PF COW SPLIT OK` | the COW split arm needs a write fault on a refcount ≥ 2 frame; no witness writes to a shared frame, which is why `PF COW FLIP OK` prints and this does not. |
-| `R28 EFI SIGNATURE OK` | UEFI-only path. All 14 modes boot via `-kernel`; the opt-in OVMF fixture is a single-marker grep with no golden and stops at the pre-EBS banner. |
-
-### 5.2 Test-side synth witnesses
-
-Eighteen markers under `tests/**` that no default-matrix mode reaches —
-verified as zero occurrences in a full default-matrix boot log. They
-belong to opt-in modes (`PAIDEIA_R22_MSIX_IR`, `PAIDEIA_R25_PDXFS_E2E`,
-…) or to real-hardware smokes (`PAIDEIA_HW_SMOKE`). They are listed
-individually rather than exempted by directory, so a **new** test-side
-marker still trips the gate.
+* **stale** — a row whose text is no longer in the tree;
+* **redundant** — a row whose text *has since become* paired.
+  The row is deleted so the pairing is what holds it.
 
 ---
 

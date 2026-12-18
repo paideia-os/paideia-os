@@ -1,0 +1,112 @@
+# QEMU command builder shared by tools/run-qemu.sh and tools/run-smoke.sh. Sourced, not run.
+#
+# qemu_cmd PROFILES SERIAL sets the array QEMU_CMD. PROFILES is a comma list whose names
+# tools/smoke/modes.tsv documents; SERIAL is stdio, file:PATH or pipe:BASE. Inputs:
+# QEMU_KERNEL and QEMU_MEM_MB, plus QEMU_NVME_IMG (nvme-blank), QEMU_DISK_IMG (pdxb),
+# QEMU_ESP and QEMU_FIRMWARE from qemu_ovmf_args (uefi), QEMU_HOSTFWD (extra hostfwd specs).
+#
+# Environment:
+#   PAIDEIA_NIC=virtio|e1000e|rtl8139|none  NIC of the dev and net profiles (default virtio)
+#   PAIDEIA_HOSTFWD=SPEC[,SPEC]             SLIRP hostfwd rules, e.g. tcp::5555-:5555
+#   PAIDEIA_VGA=none|std|virtio             display adapter when the profile names none
+#   PAIDEIA_KVM=0|1                         dev profile: 1 swaps -cpu max for -enable-kvm -cpu host
+#                                           (smoke goldens assume TCG timing)
+#   PAIDEIA_OVMF, PAIDEIA_OVMF_VARS         OVMF firmware (default: distro paths)
+
+qemu_has() { [[ ",$1," == *",$2,"* ]]; }
+
+# qemu_ovmf_args VARS_COPY: finds OVMF (PAIDEIA_OVMF and PAIDEIA_OVMF_VARS, else the distro
+# paths) and sets QEMU_FIRMWARE. OVMF writes boot variables, so VARS is copied to VARS_COPY
+# unless QEMU_DRY_RUN=1; a CODE image with no VARS beside it is a merged image.
+# Returns 77 when no firmware is installed, 2 when PAIDEIA_OVMF names a missing file.
+qemu_ovmf_args() {
+    local c
+    OVMF_CODE="${PAIDEIA_OVMF:-}" OVMF_VARS="${PAIDEIA_OVMF_VARS:-}"
+    if [[ -n "${OVMF_CODE}" ]]; then
+        [[ -f "${OVMF_CODE}" ]] || { echo "qemu: PAIDEIA_OVMF=${OVMF_CODE} does not exist" >&2; return 2; }
+    else
+        for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd \
+                 /usr/share/edk2-ovmf/x64/OVMF_CODE.fd /run/current-system/sw/share/OVMF/OVMF_CODE.fd \
+                 /usr/share/qemu/OVMF.fd /usr/share/ovmf/OVMF.fd; do
+            [[ -f "${c}" ]] && { OVMF_CODE="${c}"; break; }
+        done
+        [[ -n "${OVMF_CODE}" ]] || return 77
+    fi
+    if [[ -z "${OVMF_VARS}" && "${OVMF_CODE}" == *OVMF_CODE* ]]; then
+        OVMF_VARS="$(sed -E 's/OVMF_CODE(_4M)?\.fd$/OVMF_VARS\1.fd/' <<< "${OVMF_CODE}")"
+    fi
+    if [[ -z "${OVMF_VARS}" || ! -f "${OVMF_VARS}" ]]; then
+        QEMU_FIRMWARE=(-bios "${OVMF_CODE}")
+        return 0
+    fi
+    [[ "${QEMU_DRY_RUN:-0}" == "1" ]] || cp "${OVMF_VARS}" "$1" || return 2
+    QEMU_FIRMWARE=(-drive "if=pflash,format=raw,unit=0,file=${OVMF_CODE},readonly=on"
+                   -drive "if=pflash,format=raw,unit=1,file=$1")
+}
+
+qemu_cmd() {
+    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" fwd="" spec specs
+    QEMU_CMD=(qemu-system-x86_64)
+
+    if qemu_has "${profiles}" uefi; then
+        QEMU_CMD+=(-machine q35 "${QEMU_FIRMWARE[@]}" -drive "if=none,file=${QEMU_ESP},format=raw,id=hd0" -device virtio-blk-pci,drive=hd0)
+    else
+        QEMU_CMD+=(-kernel "${QEMU_KERNEL}" -device isa-debug-exit,iobase=0xf4,iosize=0x04)
+    fi
+
+    case "${serial}" in
+        pipe:*) QEMU_CMD+=(-chardev "pipe,id=char0,path=${serial#pipe:}" -serial chardev:char0) ;;
+        *) QEMU_CMD+=(-serial "${serial}") ;;
+    esac
+    QEMU_CMD+=(-display none -no-reboot)
+    # OVMF and its memory map want more RAM than the -kernel boots.
+    if qemu_has "${profiles}" uefi; then
+        QEMU_CMD+=(-m 512M)
+    else
+        QEMU_CMD+=(-no-shutdown -m "${QEMU_MEM_MB}M")
+    fi
+
+    if qemu_has "${profiles}" dev; then
+        case "${PAIDEIA_KVM:-0}" in
+            0) QEMU_CMD+=(-cpu max) ;;
+            1) [[ -r /dev/kvm ]] || { echo "qemu: PAIDEIA_KVM=1 but /dev/kvm is not readable" >&2; return 2; }
+               QEMU_CMD+=(-enable-kvm -cpu host) ;;
+            *) echo "qemu: PAIDEIA_KVM='${PAIDEIA_KVM}' invalid; expected 0 or 1" >&2; return 2 ;;
+        esac
+    elif qemu_has "${profiles}" cpu-max; then
+        QEMU_CMD+=(-cpu max)
+    fi
+    qemu_has "${profiles}" smp && QEMU_CMD+=(-smp 4)
+    qemu_has "${profiles}" nvme-blank && QEMU_CMD+=(
+        -drive "file=${QEMU_NVME_IMG},if=none,id=nvme0,format=raw"
+        -device "nvme,drive=nvme0,serial=deadbeef")
+    # PDXB v1 refuses any LBA size but 4096; the fixed serial keeps the device grep-stable.
+    if qemu_has "${profiles}" pdxb || qemu_has "${profiles}" pdxb-fresh; then
+        QEMU_CMD+=(-drive "file=${QEMU_DISK_IMG},if=none,id=nvme0,format=raw"
+                   -device "nvme,drive=nvme0,serial=PDXB0001,logical_block_size=4096,physical_block_size=4096")
+    fi
+
+    if qemu_has "${profiles}" dev || qemu_has "${profiles}" net; then
+        IFS=',' read -ra specs <<< "${PAIDEIA_HOSTFWD:-},${QEMU_HOSTFWD:-}"
+        for spec in "${specs[@]}"; do [[ -n "${spec}" ]] && fwd+=",hostfwd=${spec}"; done
+        case "${PAIDEIA_NIC:-virtio}" in
+            none)    [[ -z "${fwd}" ]] || echo "qemu: hostfwd rules ignored because PAIDEIA_NIC=none" >&2 ;;
+            e1000e)  QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device e1000e,netdev=net0) ;;
+            virtio)  QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device virtio-net-pci,netdev=net0) ;;
+            rtl8139) QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device rtl8139,netdev=net0) ;;
+            *) echo "qemu: PAIDEIA_NIC='${PAIDEIA_NIC}' invalid; expected virtio, e1000e, rtl8139 or none" >&2
+               return 2 ;;
+        esac
+    fi
+
+    qemu_has "${profiles}" vga-std && vga=std
+    qemu_has "${profiles}" vga-virtio && vga=virtio
+    case "${vga}" in
+        none) ;;
+        std) QEMU_CMD+=(-vga std) ;;
+        virtio) QEMU_CMD+=(-vga none -device virtio-gpu-pci) ;;
+        *) echo "qemu: PAIDEIA_VGA='${vga}' invalid; expected none, std or virtio" >&2; return 2 ;;
+    esac
+    qemu_has "${profiles}" usb-kbd && QEMU_CMD+=(-device qemu-xhci -device usb-kbd)
+    return 0
+}

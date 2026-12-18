@@ -15,9 +15,9 @@ retired. This layout makes the role of every file follow from where it lives.
 | `tools/lib/` | Helpers the entry points share (compiler lookup, per-file compile, staleness, L1 selection) | No entry point of its own. |
 | `tools/build/` | Build stages `build.sh` runs (user images, UEFI stub, embed glue) | Called only by `build.sh`. |
 | `tools/image/` | Boot media and disk images | One builder per artifact. |
-| `tools/gates/` | Every check, plus `gates.tsv`, the registry `build.sh` and the push hook run from | A check not in the registry does not exist. |
-| `tools/gates/rules/` | Data the gates read (baselines, xfail lists, confinement rules) | Baselines may only shrink. |
-| `tools/smoke/` | QEMU smoke suites and helpers behind `run-smoke.sh` | Modes are data, not code. |
+| `tools/gates/` | Every check: `verify-rules.py` (source and object rules), `canary.py` (artifact byte patterns), `verify-fingerprint-coverage.py`, and the few checks with their own shape | `build.sh` runs every check that needs only the tree and the build; the push hook adds the ones that need the pushed range, cargo or QEMU. |
+| `tools/gates/rules/` | Data the gates read: one rule per row, each with its reason | Baselines may only shrink. |
+| `tools/smoke/` | `modes.tsv` and the QEMU command builder behind `run-smoke.sh` and `run-qemu.sh` | A mode is a row, not code. |
 | `tools/hw/` | Manual procedures for real hardware | One document. |
 | `tools/dev/` | Manual developer aids (reproducibility check, boot-message inventory) | First comment line says what it is for. |
 | `tools/l2/`, `tools/paideia-as/`, `tools/user/` | L2 tests, compiler, user-space satellites | Unchanged. |
@@ -27,8 +27,9 @@ Kernel boot assembly (`boot_stub.S`, `ap_trampoline.*`) is kernel source and liv
 
 ## Rules
 
-- A script that no entry point, registry row or manual procedure reaches is deleted, not kept in case.
+- A script that no entry point, build step, push step or manual procedure reaches is deleted, not kept in case.
 - Scripts find the repository with `git rev-parse --show-toplevel`, never by counting `..`,
   so a move cannot silently retarget them.
-- Gates fail closed, and each has a seeded-violation test, because a gate nothing exercises
-  rots the same way an unwired one does.
+- Gates fail closed and test themselves: every rule kind and canary row must reject a seeded
+  violation (`--self-test`, or on every run), because a gate nothing exercises rots the same
+  way an unwired one does.

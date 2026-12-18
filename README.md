@@ -146,7 +146,7 @@ EOTF/OETF PQ + HLG + DV, scRGB-linear fp16).
 
 Thirteen hardware-smoke tasks are D7-per-convention (design-complete,
 awaiting real Thinkpad T14 G4 execution); their placeholders and fingerprint
-files live under `tests/kernel/**/hw_smoke_*` and `tools/hw-smoke-*.md`.
+files live under `tests/kernel/**/hw_smoke_*` and `tools/hw/README.md`.
 
 `design/STATUS.md` tracks per-milestone completion; per-round retrospectives
 live under `design/round-retrospectives/`.
@@ -197,7 +197,7 @@ tests/kernel/         Per-subsystem witnesses and synth harnesses;
 tools/                Build orchestration (build.sh with ~40+
                       confinement gates + audit passes,
                       run-qemu.sh, run-smoke.sh with 24-mode boot
-                      matrix, hw-smoke-*.md fingerprint capture
+                      matrix, tools/hw operator
                       recipes) and the paideia-as submodule.
 design/               The canonical argument: ~550 documents across
                       31 subsystem directories (kernel, ipc,

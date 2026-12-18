@@ -41,7 +41,7 @@ Once the ACPICA DSDT walker (D5) is wired in on real hardware we can
 replace this synthesised fixture with the actual firmware payload. The
 capture recipe lives alongside the sibling table captures:
 
-- `tools/hw/capture-t14-g4-acpi.md` describes the Linux-side extraction.
+- `tools/hw/README.md` describes the Linux-side extraction.
 - Dump the PNP0A08 root-bridge device's `_CRS` buffer bytes (strip the
   AML Buffer wrapper so only the raw descriptor stream remains).
 - Overwrite `crs-sample-t14g4.bin` and regenerate the golden file.

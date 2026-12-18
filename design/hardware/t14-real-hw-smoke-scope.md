@@ -43,7 +43,7 @@ substitutes for another:
   direct-scanout path) is proven to hit a real Intel Iris Xe
   (Raptor Lake-U) display plane directly — no GPU-composite blend, no
   software fallback. Proves the DRM_FOURCC/tile-modifier negotiation
-  (M1-004) and the GuC-loaded GPU backend (`tools/hw/hw-smoke-r37-guc.md`)
+  (M1-004) and the GuC-loaded GPU backend (`tools/hw/README.md`)
   actually agree with the real display controller's plane
   capabilities, which QEMU's virtual GPU cannot exercise.
 - **#2420 (M8-040) — multi-surface composite witness on Iris Xe.**
@@ -60,7 +60,7 @@ substitutes for another:
   t14-g4-first-boot.md` and `design/boot/t14-hw-in-loop.md` already
   assume.
 - USB stick ≥ 128 MiB flashed via `tools/image/mkimage.sh` /
-  `tools/image/build-image.sh`.
+  `tools/image/mkimage.sh build`.
 - USB-TTL serial adapter + DB-9 null-modem + Lenovo Universal USB-C
   Dock Gen 2 (or equivalent DB-9 exposure) for boot-log capture —
   per `design/boot/t14-hw-in-loop.md` §3.1 (the T14 G4 chassis has no
@@ -124,9 +124,9 @@ step's pass):
    run any time after step 2 and does not depend on 3/4.
 
 Each step's pass/fail should land as its own line in
-`tools/hw/hw-smoke-fingerprints.md` (the existing per-feature HW-smoke
-index — see `tools/hw/hw-smoke-r44-gui-terminal.md` and
-`tools/hw/hw-smoke-r37-guc.md` for the established doc shape this matrix
+`tools/hw/README.md` (the existing per-feature HW-smoke
+index — see `tools/hw/README.md` and
+`tools/hw/README.md` for the established doc shape this matrix
 should follow when the wave actually runs) rather than one combined
 pass/fail, so a partial hardware session (e.g., keyboard unavailable
 that day) can still record real progress on the other three.
@@ -135,7 +135,7 @@ that day) can still record real progress on the other three.
 
 - No CI/CD wiring — per the standing `paideia-os: no CI/CD` posture,
   this stays a local, operator-driven, hardware-in-loop procedure
-  forever, same as every other `tools/hw-smoke-*.md` in the tree.
+  forever, same as every other procedure in `tools/hw/README.md`.
 - No QEMU substitute is claimed for #2418/#2419/#2420 — §3 above is
   explicit that these three have no meaningful QEMU pre-check; do not
   accept a QEMU-only "pass" as closing them.
@@ -152,7 +152,7 @@ that day) can still record real progress on the other three.
   harness this matrix's step 1 extends.
 - `design/hardware/t14-g4-first-boot.md` — the R28.M2 BIOS/serial
   bring-up recipe this wave's operator still needs.
-- `tools/hw/hw-smoke-r37-guc.md`, `tools/hw/hw-smoke-r44-gui-terminal.md` —
+- `tools/hw/README.md` —
   precedent HW-smoke doc shapes for the GPU/GUI surface.
-- `tools/hw/hw-smoke-fingerprints.md` — the per-feature HW-smoke index
+- `tools/hw/README.md` — the per-feature HW-smoke index
   this wave's results should append to.

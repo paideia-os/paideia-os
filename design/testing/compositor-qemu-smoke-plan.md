@@ -79,7 +79,7 @@ do not exist.
 
 ## 2. Fingerprint-contract note (applies to every fixture below)
 
-`tools/gates/verify-fingerprint-coverage.sh` requires every asserted marker
+`tools/gates/verify-fingerprint-coverage.py` requires every asserted marker
 to contain `OK` as a whole word (`design/testing/fingerprint-coverage.md`
 §2), and `run-smoke.sh --fingerprint` does **literal ordered-substring**
 matching — no wildcards. Two of the brief's proposed fingerprints need

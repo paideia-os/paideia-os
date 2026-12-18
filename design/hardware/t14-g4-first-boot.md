@@ -7,7 +7,7 @@ real-HW smoke).
 + USB-serial adapter + DB-9 null-modem cable + Lenovo Universal USB-C
 Dock Gen 2 (or equivalent DB-9 exposure).
 **Status:** Landable pre-first-light — the artifact
-(`tools/image/build-image.sh` output) and every dependency in this recipe is
+(`tools/image/mkimage.sh build` output) and every dependency in this recipe is
 present as of R28.M1 close. Live-boot confirmation is a separate
 operator step whose outcome seeds the R28.M2 fingerprints in
 `tests/hw/`.
@@ -18,17 +18,17 @@ operator step whose outcome seeds the R28.M2 fingerprints in
 
 Step-by-step recipe from cold-powered T14 G4 to a `$` shell prompt on
 attached serial console, running the R28 MVP image
-(`build/mvp/paideia-mvp.img`). Complements:
+(`build/mvp/T14G4.img`). Complements:
 
 - `design/roadmap/r19-t14-g4-boot-guide.md` — R19 UEFI-stub first-light
   (predecessor artifact, no kernel loaded).
-- `tools/hw/nvme-hw-smoke.md` — NVMe HW witness (R24.M6 #908; GDB-driven).
-- `tools/hw/xhci-keyboard-smoke.md` — xHCI + HID keyboard witness.
+- `tools/hw/README.md` — NVMe HW witness (R24.M6 #908; GDB-driven).
+- `tools/hw/README.md` — xHCI + HID keyboard witness.
 - `design/kernel/serial-console-fallback.md` — the serial capture
   recipes this doc's §5 pulls from (#1003).
 - `tools/smoke/run-smoke-hw.sh` — the fingerprint verifier this doc's §6
   hands off to (#1002).
-- `tools/hw/hw-smoke-r51-nvme-t14g4.md` — R51.M8-006 (#1680) unified BDEV
+- `tools/hw/README.md` — R51.M8-006 (#1680) unified BDEV
   HW witness; extends this doc's §6.1 with the mount+write+flush+
   unmount+remount+read sequence against the internal NVMe device.
 
@@ -43,81 +43,10 @@ rendering (R23 substrate; separate real-HW cross-check via
 
 ## 1. Build the image
 
-```
-git clone --recursive git@github.com:paideia-os/paideia-os.git
-cd paideia-os
-(cd tools/paideia-as && cargo build --release -p paideia-as)
-bash tools/build.sh                     # kernel.elf     (~15 gates)
-bash tools/build/build-uefi-stub.sh           # uefi_stub.efi
-bash tools/build/build-user.sh                # shell/init/true/child_hello
-bash tools/image/build-image.sh               # ONE command, all four phases
-```
-
-Or in one shot:
-
-```
-bash tools/image/build-image.sh               # runs all four component builds
-```
-
-Output: `build/mvp/paideia-mvp.img` — partitionless FAT32 ESP,
-`~67108864` bytes at R28.M1, contains:
-
-- `/EFI/BOOT/BOOTX64.EFI` — firmware-default fallback path.
-- `/EFI/PAIDEIA/PAIDEIA.EFI` — branded canonical path (identical bytes
-  as `BOOTX64.EFI`; the ESP has both so paranoid firmwares find one
-  path if not the other).
-- `/paideia/kernel.elf` — kernel image the stub loads.
-- `/paideia/rootfs.pdxfs` — PdxFS-lite root filesystem blob with
-  `/etc/hello`, `/bin/sh`, and the seeded init tree.
-
-Sanity check:
-
-```
-file build/mvp/paideia-mvp.img          # DOS/MBR boot sector, FAT (32 bit), ...
-ls -la build/mvp/paideia-mvp.img        # ~64 MiB
-```
-
----
-
 ## 2. Write to USB
 
-**Warning.** `dd` to the wrong device destroys data irreversibly.
-Verify twice.
-
-```
-lsblk -o NAME,SIZE,TYPE,MODEL,TRAN | grep -i usb
-```
-
-Assume the USB stick enumerates as `/dev/sdX` (X = a, b, c, …). It
-must not be currently mounted; unmount any auto-mounted partitions:
-
-```
-mount | grep /dev/sdX                   # if anything appears, umount it
-```
-
-Write the image raw:
-
-```
-sudo dd if=build/mvp/paideia-mvp.img of=/dev/sdX bs=4M conv=fsync status=progress
-sync
-```
-
-Post-write verification (optional but recommended):
-
-```
-sudo mount /dev/sdX /mnt/paideia
-ls -R /mnt/paideia/EFI /mnt/paideia/paideia
-sudo umount /mnt/paideia
-```
-
-Expected paths present:
-
-```
-/mnt/paideia/EFI/BOOT/BOOTX64.EFI
-/mnt/paideia/EFI/PAIDEIA/PAIDEIA.EFI
-/mnt/paideia/paideia/kernel.elf
-/mnt/paideia/paideia/rootfs.pdxfs
-```
+Both steps, and the image layout check (`mkimage.sh verify`), are in
+[`tools/hw/README.md`](../../tools/hw/README.md) §1.
 
 ---
 
@@ -221,7 +150,7 @@ This is the R51.M8-003 (#1677) sequence — mount, snapshot digest,
 write 32 journaled records with the six-step FLUSH barrier order,
 clean unmount, remount, WAL replay, snapshot digest compare — run
 interactively by the operator at the shell prompt rather than emitted
-automatically by the boot log. See `tools/hw/hw-smoke-r51-nvme-t14g4.md`
+automatically by the boot log. See `tools/hw/README.md`
 for the full procedure, the fingerprint fields (superblock digest,
 itable digest, WAL-head LBA, `mount_gen`, `blkdev_row_family`), and the
 promotion checklist. No expected values are recorded here or there
@@ -245,7 +174,7 @@ $
 ```
 
 Proves PdxFS-lite mount succeeded, `/etc/hello` file exists in the
-rootfs blob (seeded by `tools/image/mkfs-pdxfs-lite-seed.sh`), and userspace
+rootfs blob (seeded by `tools/image/mkfs-pdxfs-lite.sh`), and userspace
 `cat` (or shell builtin equivalent) can read the file through the
 `sys_open` / `sys_read` path.
 
@@ -370,7 +299,7 @@ Per `design/kernel/serial-console-fallback.md §6`:
 ### 9.6 Shell prompt appears but keyboard input does not echo
 
 - xHCI + HID Boot Keyboard driver did not attach — see
-  `tools/hw/xhci-keyboard-smoke.md` for the diagnostic recipe.
+  `tools/hw/README.md` for the diagnostic recipe.
 - On T14 G4 the internal keyboard is an I²C-HID device that requires
   ACPICA (R34) — until then, USB keyboards attached via the dock work
   but the built-in laptop keyboard is dark. Serial-console-only
@@ -409,10 +338,10 @@ After a clean run per §5–7:
 
 ## 11. Cross-references
 
-- `tools/image/build-image.sh` — R28.M1 #998, MVP image assembly.
-- `tools/image/mkfs-pdxfs-lite-seed.sh` — R28.M1 #1000, rootfs blob with
+- `tools/image/mkimage.sh build` — R28.M1 #998, MVP image assembly.
+- `tools/image/mkfs-pdxfs-lite.sh` — R28.M1 #1000, rootfs blob with
   `/etc/hello`.
-- `tools/image/build-uefi-image.sh` — R28.M1 #999, ESP layout (branded
+- `tools/image/mkimage.sh esp` — R28.M1 #999, ESP layout (branded
   `/EFI/PAIDEIA/` + fallback `/EFI/BOOT/`).
 - `tools/build/build-uefi-stub.sh` — R19 UEFI PE32+ stub.
 - `tools/smoke/run-smoke-hw.sh` — R28.M2 #1002, fingerprint verifier.
@@ -423,7 +352,7 @@ After a clean run per §5–7:
 - `design/hardware/quirks.md §2` — T14 G4 quirks rows.
 - `design/security/pe-secure-boot-signing.md` — why R28.M1 ships
   unsigned + deferred #1001 signing.
-- `tools/hw/hw-smoke-r51-nvme-t14g4.md` — R51.M8-006 #1680, §6.1's
+- `tools/hw/README.md` — R51.M8-006 #1680, §6.1's
   unified BDEV HW witness (closes R51.M8).
 
 ---

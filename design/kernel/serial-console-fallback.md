@@ -252,7 +252,7 @@ The expected values are `speed 115200`, `-parenb -cstopb cs8 -crtscts
 ### QEMU-side capture works but HW does not
 
 - Kernel is not the same build. Rebuild `bash tools/build.sh` and
-  re-flash the USB stick (`sudo dd if=build/mvp/paideia-mvp.img
+  re-flash the USB stick (`sudo dd if=build/mvp/T14G4.img
   of=/dev/sdX bs=4M conv=fsync`).
 - `-serial stdio` in QEMU forgives a lot of misconfiguration that a
   physical UART does not. Re-verify §1 against the physical adapter.

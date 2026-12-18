@@ -144,7 +144,7 @@ the R34 userspace ACPICA bubble.
     present/missing counts. `--help` prints inline usage. Exit codes
     document the pre-capture (WARN, exit 0) vs post-capture (FAIL,
     exit 3 on SIG mismatch) states.
-  - `tools/hw/capture-t14-g4-acpi.md` — operator-side capture recipe.
+  - `tools/hw/README.md` — operator-side capture recipe.
     Boot Linux on the T14 G4, `dd if=/sys/firmware/acpi/tables/<TBL>
     of=/tmp/t14g4-acpi/<tbl>.bin`, transfer, `git add`. Includes
     BIOS-setup crossref to R19 §3 and firmware-provenance capture
@@ -416,7 +416,7 @@ needs from R20:
 - The T14 G4 fixture. R21 can (and should) do its first-boot on the
   T14 G4 alongside R21.M5 or R21.M6, at which point the operator
   captures the ACPI tables + populates the fixture directory (per
-  `tools/hw/capture-t14-g4-acpi.md`), and the T14 G4 fixture witness gets
+  `tools/hw/README.md`), and the T14 G4 fixture witness gets
   enabled per its file header.
 
 **R21 blockers (external):**

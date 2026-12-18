@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Reproducibility canary for kernel builds (#669).
-# Runs three clean builds; asserts byte-identical build/kernel.elf across all.
-# Root cause is paideia-as #1253 (SparseSideTable HashMap iteration order).
-# Until that lands + submodule bumps, this test will FAIL — which is the point.
+# Checks that the kernel build is reproducible: three clean builds must give a byte-identical
+# build/kernel.elf. Developer aid, run by hand; it deletes build/ three times.
+# The object store is off so each build really compiles instead of reusing cached objects.
 set -uo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
+export PAIDEIA_CAS=off
 
 HASHES=()
 for i in 1 2 3; do
@@ -42,7 +42,5 @@ else
     printf '  build 1: %s\n' "${HASHES[0]}"
     printf '  build 2: %s\n' "${HASHES[1]}"
     printf '  build 3: %s\n' "${HASHES[2]}"
-    echo "Root cause: paideia-as #1253 (SparseSideTable HashMap iteration)."
-    echo "Fix path: upstream paideia-as fix + submodule bump."
     exit 1
 fi

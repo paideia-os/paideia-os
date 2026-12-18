@@ -506,14 +506,11 @@ Full narrative + real-hardware (Thinkpad T14 G4) bring-up steps live in
 `design/roadmap/r19-t14-g4-boot-guide.md`; this section covers only the
 QEMU+OVMF loop.
 
-Build the ESP image (each step re-runs the previous one if its output is
-missing, so `bash tools/image/build-uefi-image.sh` alone is usually enough
-once `build/kernel.elf` exists):
+Build the ESP image. It runs `tools/build.sh` and `tools/build/build-uefi-stub.sh`
+first; add `--skip-builds` to use `build/` as it is:
 
 ```sh
-bash tools/build.sh              # → build/kernel.elf
-bash tools/build/build-uefi-stub.sh    # → build/uefi/uefi_stub.efi
-bash tools/image/build-uefi-image.sh   # → build/uefi/paideia-esp.img (64 MiB FAT32)
+bash tools/image/mkimage.sh esp   # → build/uefi/paideia-esp.img (64 MiB FAT32)
 ```
 
 Boot it under QEMU + OVMF:
@@ -551,19 +548,10 @@ ELF loader lands, re-run with the deeper marker:
 PAIDEIA_UEFI_OVMF_MARKER="UEFI kernel_main entered" bash tools/smoke/run-uefi-ovmf.sh
 ```
 
-To additionally exercise the R19.M3 TCG2 measured-boot path against a
-software TPM:
-
-```sh
-bash tools/hw/run-uefi-swtpm.sh
-```
-
 This is opt-in in the pre-push hook (`.githooks/pre-push`) behind
 `PAIDEIA_UEFI_OVMF=1` — set it before pushing to gate on the OVMF
 fixture; unset (the default), OVMF is skipped so a host without the
-firmware package installed is never blocked. `run-uefi-swtpm.sh` is not
-hooked into pre-push at all: a known OVMF+swtpm handshake hang on some
-hosts (§6 of the T14 guide) makes it exploratory rather than a gate.
+firmware package installed is never blocked.
 
 ---
 
@@ -580,7 +568,7 @@ hosts (§6 of the T14 guide) makes it exploratory rather than a gate.
   operators should read before scripting against `mkfs-pdxb.sh`.
 - `design/filesystem/volume-fs-substrate.md` — the on-block PdxFS
   substrate contract, including the superblock layout summarised in §5.
-- `tools/hw-smoke-*.md` — recipes for the hardware-smoke tasks. Real
+- `tools/hw/README.md` — recipes for the hardware-smoke tasks. Real
   T14 G4 execution is a separate, physical-device-only track; twelve
   hw-smoke issues are open in the paideia-os repo and cannot be
   discharged under QEMU.
