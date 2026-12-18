@@ -50,9 +50,11 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
    an image can hold an arena that it does not map eagerly.
 2. paideia-as: an Argon2id thunk that writes into a caller-provided arena (`hash_password_into_with_memory`).
    The runtime's static bump pool cannot hold the arena.
-3. The `keyd` image, its seed caps, and its IPC protocol: derive+unwrap→seal, generate+wrap.
+3. The `keyd` image, its seed caps, and its IPC protocol: derive+unwrap→K_blk→seal, generate+wrap.
+   It seals K_blk (`pdxb_block_key_derive`), not the DEK (`block-crypto-contract.md` §2.3).
 4. mount.pdxfs swaps `KDF_UNAVAILABLE` for the `keyd` call, and mkfs.pdxfs swaps its `--encrypt` refusal.
-5. PFS-11: the kernel encrypt/decrypt path, and probe acceptance of version 2.
+5. PFS-11: the kernel encrypt/decrypt path (with `sys_dek_apply` v2 and gen in the block pointer), and probe
+   acceptance of version 2.
 
 The passphrase read/wipe code and the KDF/unwrap code must live in separate modules, because
 gc-sections drops whole modules only.

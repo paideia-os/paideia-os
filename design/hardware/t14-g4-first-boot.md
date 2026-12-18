@@ -170,7 +170,7 @@ $
 ```
 
 Proves PdxFS-lite mount succeeded, `/etc/hello` file exists in the
-rootfs blob (seeded by `tools/image/mkfs-pdxfs-lite.sh`), and userspace
+rootfs blob (an empty PDXB volume from `tools/image/mkfs-pdxb.sh`; nothing seeds `/etc/hello` yet), and userspace
 `cat` (or shell builtin equivalent) can read the file through the
 `sys_open` / `sys_read` path.
 
@@ -254,10 +254,8 @@ by hand against `tools/hw/README.md` §4.
 ### 9.3 Boot reaches kernel banner but no `SHELL START`
 
 - Rootfs blob missing or malformed. Verify §2 post-write mount check
-  shows `/paideia/rootfs.pdxfs` present.
-- PdxFS-lite mount failing at boot — check for `PDXFS MOUNT FAIL` in
-  serial log; correlate with `design/filesystem/pdxfs-lite-perf.md`
-  fault paths.
+  shows `/EFI/PAIDEIA/rootfs.pdxb` present.
+- The kernel does not mount the rootfs blob yet, so it cannot stop the shell.
 - Init's fork/execve of `/bin/sh` failed — check for `INIT FORK SH
   FAIL` in serial log; correlate with `src/user/init.pdx` around the
   fork call site.
@@ -327,8 +325,7 @@ After a clean run per §5–7:
 ## 11. Cross-references
 
 - `tools/image/mkimage.sh build` — R28.M1 #998, MVP image assembly.
-- `tools/image/mkfs-pdxfs-lite.sh` — R28.M1 #1000, rootfs blob with
-  `/etc/hello`.
+- `tools/image/mkfs-pdxb.sh` — the rootfs blob, an empty PDXB volume.
 - `tools/image/mkimage.sh esp` — R28.M1 #999, ESP layout (branded
   `/EFI/PAIDEIA/` + fallback `/EFI/BOOT/`).
 - `tools/build/build-uefi-stub.sh` — R19 UEFI PE32+ stub.

@@ -353,7 +353,7 @@ Every row here has a rationale plus a target R-round from `design/roadmap/next-w
 - **Kernel entry points:** `src/kernel/kernel_main_uefi.pdx` (R19.M4 stub, halts at line 219 — the load-bearing gap R111.M1-002 fills), `src/kernel/boot/kernel_main.pdx` (R11+ orchestrator, PVH-path today).
 - **Bootstrap:** `src/kernel/boot/entry.pdx`, `src/kernel/boot/gdt.pdx`, `src/kernel/boot/handoff.pdx`, `src/kernel/boot/t14_g4_detect.pdx`.
 - **UEFI stub:** `src/boot/uefi_stub.pdx` (referenced from prior recipes; the LMA-substitution finalizer that produces `paideia boot: entry ok`).
-- **Image builder:** `tools/build.sh`, `tools/build/build-uefi-stub.sh`, `tools/image/mkimage.sh` (`esp`, `build`, `verify`), `tools/image/mkfs-pdxfs-lite.sh`.
+- **Image builder:** `tools/build.sh`, `tools/build/build-uefi-stub.sh`, `tools/image/mkimage.sh` (`esp`, `build`, `verify`), `tools/image/mkfs-pdxb.sh`.
 - **HW smoke:** `tools/hw/README.md`, `tools/hw/capture-t14-boot.sh`.
 - **ACPI subsystem:** `src/kernel/acpi/{rsdp,xsdt,madt,mcfg,fadt,hpet,gas,checksum,phase1_info,sdt_hdr,supervisor_dispatch}.pdx`; `src/kernel/core/acpi/{ec_route,ec_event,gpe_*}.pdx`.
 - **PCIe:** `src/kernel/core/pci/{enum,enumerator_dispatch,header,config,bar,cap,ext_cap,msi,msix,publish}.pdx`.

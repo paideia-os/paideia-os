@@ -466,16 +466,29 @@ The return channel is itself an SPSC channel (consumer → producer); the same p
   scrubbing. Credit transitions are compare-and-swap, so a failed send's rollback cannot overwrite a
   credit re-minted in the meantime.
 
-Authority: a ring is reached only through a pipe-edge cap slot holding the right the call names
-(`pipe_edge_row_with_right`). The cap table is global and `cap_owner` is not consulted by any
-syscall, so any task that holds or guesses a slot may drive it; 141–147 inherit that posture from
-130–134. Binding per-caller ownership is a cap-table change, not a ring change.
+Authority: a ring is reached only through a pipe-edge cap slot that the caller owns and that holds
+the right the call names (`pipe_edge_row_with_right`). Mint (133) stamps the minting task in
+`cap_owner`. Kernel context has no owner key, so a slot it mints answers only to the kernel. A slot
+owned by another task reads as absent (`-EBADF`), so a guessed slot number is worth nothing. The
+memory cap of a raw or credit send must be owned the same way. The descriptor names its row
+together with the row's `edge_id`, so it goes stale when the row is freed and never reaches a row
+re-minted at the same index.
 
-Open: the blocking acquire relies on IF being clear from the check to `sched_wait`, which holds on
-one CPU only. `sched_block` flips the state after the wait key is stored and `sched_wake_kind` takes
-no lock, so on SMP a wake in that window is lost. Today the APs run no tasks.
-Rings are never freed outside witnesses, so a boundary ring leaks its queued frame pages
-(at most 16 per ring) when both endpoints die.
+Handoff: syscall 149 moves an endpoint to a child; IPC copies bytes only, so this is the one way an
+endpoint changes holder. The holder offers the edge with a subset of its rights (`R_PE_BIND`
+required) before it forks. The child then takes an offered endpoint by schema and role, and only from its live parent.
+The take re-stamps the owner and spends the offer, so each SPSC end keeps one holder. A shell typed
+pipe offers both ends before it forks the two stages, then drops (op 3) whatever end no stage took.
+
+Reclaim: every death runs the owner sweep (`cap_owner_sweep_revoke`), and `cap_revoke_slot` sends a
+pipe-edge slot to `pipe_edge_slot_release`. That frees the endpoint row. Once no live row names the
+ring, it frees the ring as well: queued frame pages, the economy (including a dead producer's parked
+count) and the binding.
+
+ChannelDead: a released endpoint flags its ring (`_pet_ring_dead`); `sys_exit_body` and the 149 drop then
+run `sys_pipe_dead_wake`, which wakes the `SCHED_WAIT_SLOT_CAP` waiters of each flagged ring. Their re-check
+(`pet_ring_bound_rows` < 2) makes 142 return `-EPIPE`. A plain revoke of an edge slot flags the ring but wakes
+only at the next exit or drop. A consumer sees `-EAGAIN` once the ring drains; it never gets `-EPIPE`.
 
 ### 8.8 Boundary rings (R121.M3)
 
@@ -484,7 +497,9 @@ checks each frame with the rules of `libpdx-pipeline-rt` `boundary_codec.pdx` (s
 pointers, LAM tag and its attestations) before it reaches the ring, so a consumer never decodes a
 frame its own decoder would refuse. Syscalls 145–147 bind, send and receive; the raw path and the
 economy both refuse a boundary ring. The boot witness `r121_pipe_boundary.pdx` pumps 10,000 frames
-and checks every refusal class.
+and checks every refusal class. `/bin/pdx-produce` drives the same calls from ring 3, run alone (it forks
+`/bin/pdx-consume` and hands it the consumer end) or as the left stage of a shell typed pipe.
+`boot_r129_kitty_probe` runs it.
 
 ---
 

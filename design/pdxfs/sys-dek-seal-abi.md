@@ -55,7 +55,7 @@ rax = (row_id << 2) | status
 
 | `status` | name                 | meaning                                                                 |
 | -------- | -------------------- | ----------------------------------------------------------------------- |
-| 0        | `SDS_STATUS_OK`      | `row_id` ∈ `[0, DEK_MAX=16)`; a KIND_DEK row holds the sealed DEK.      |
+| 0        | `SDS_STATUS_OK`      | `row_id` ∈ `[0, DEK_MAX=16)`; a KIND_DEK row holds the sealed key (§7).|
 | 1        | `SDS_STATUS_INVALID_SLOT`  | `volume_cap_slot` ≥ 256; not a live KIND_VOLUME; missing R_VOL_READ. |
 | 2        | `SDS_STATUS_INVALID_PAGE`  | `pinned_page_addr` not 4KiB-aligned, kernel-half, or walk failed.    |
 | 3        | `SDS_STATUS_MINT_FAILED`   | `kind_dek_mint_body` returned a sentinel (`DEK_TAIL_ENOSPC` etc.).   |
@@ -71,7 +71,7 @@ R125+ that would surface a distinct `SDS_STATUS_DENIED`).
 | arg                 | type | semantics                                                                                       |
 | ------------------- | ---- | ----------------------------------------------------------------------------------------------- |
 | `volume_cap_slot`   | u64  | Caller's cap-table slot holding a live KIND_VOLUME cap with `R_VOL_READ` in its rights mask.    |
-| `pinned_page_addr`  | u64  | User VA, 4KiB-aligned, pointing at a page whose first 32 bytes carry the plaintext DEK.         |
+| `pinned_page_addr`  | u64  | User VA, 4KiB-aligned, pointing at a page whose first 32 bytes carry the plaintext key (K_blk, §7).   |
 | `flags`             | u64  | Passed through to `kind_dek_mint_body` as its `flags` arg. Only `DEK_FLAG_REVOKED` (bit 0) is defined; mount.pdxfs passes 0. |
 
 ## 3. Pinned-page gate semantics
@@ -185,30 +185,16 @@ have documented owners; a repo-wide grep for `138` as a
   that calls `DEK_OP_SEAL` by mistake is told _"use the supervisor
   mint hop instead"_ via the sentinel code.
 
-## 7. Interaction with the future PFS-14 block-crypto path
+## 7. Interaction with the block-crypto path
 
-Once `sys_dek_seal` returns a `row_id`, mount.pdxfs stores it in
-its own `passphrase_wire_dek_row_id` `.bss` slot. The KIND_DEK row
-indexed by `volume_id = row_id + 1` holds the plaintext DEK.
+The row holds K_blk (`block-crypto-contract.md` §1), not the DEK: `keyd` derives K_blk with
+`pdxb_block_key_derive` before it seals, so no kernel row holds a volume's root key.
+mount.pdxfs keeps the returned `row_id` in `passphrase_wire_dek_row_id`.
 
-PFS-14 will land the real `libpdx-volume` `pdxb_block_encrypt` /
-`pdxb_block_decrypt` bodies. Each per-block crypto call reaches the
-kernel via a `DEK_OP_LOOKUP_BY_VOLUME` cap-invoke on the user's
-**KIND_VOLUME** cap (not on a KIND_DEK cap — the user never holds
-one). The cap-handler at `cap_handler_dek` composes:
-
-1. `row_id = volume_row_of_slot(user_cap_slot)` — resolve the
-   KIND_VOLUME cap to its row.
-2. `volume_id = row_id + 1` — the convention this document pins.
-3. `dek_row = dek_lookup_body(volume_id)` — scan the KIND_DEK pool.
-4. Four `dek_row_read_qword(dek_row, 0..3)` calls reconstruct the
-   32-byte DEK inside the per-block crypto scope; the per-block
-   buffer is scrubbed on return. The user never sees the bytes.
-
-The `sys_dek_seal` syscall is therefore the seam between (a) a user
-process that briefly holds the plaintext DEK after an AEAD unwrap,
-and (b) kernel-only per-block crypto that never surfaces the DEK
-again.
+Per-block crypto runs in `sys_dek_apply` (sysno 137) against that row: mode 2 seals and mode 3 opens one
+4 KiB frame, with the nonce built from (lba, gen) (contract §2.3). The key never leaves the kernel, so
+`sys_dek_seal` is the seam between `keyd`, which holds DEK and K_blk briefly after the unwrap, and
+kernel-only block crypto.
 
 ## 8. Dispatch wiring
 

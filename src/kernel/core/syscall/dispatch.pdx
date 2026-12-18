@@ -47,8 +47,7 @@
 //   59 (execve): load _current_tcb, call sys_execve_shim (path→image copy-in; #671)
 //   60 (exit): sys_exit_body → runq_dequeue → pick_next → switch_r15 (never returns) [#724 D2]
 //   61 (wait4): load _current_tcb, call sys_wait_body; on rax==0 (would-block signal)
-//               call sched_block, then read wait_result_{pid,status} from parent slab
-//               (@1704, @1708); writeback wstatus. [#724 D5a]
+//               park and rescan (design/kernel/sched-wait.md); writeback wstatus. [#724 D5a]
 // All others return ENOSYS (-38 as u64 = 0xFFFFFFFFFFFFFFDA).
 // [unsafe] — dispatches to sysreg/mem-effecting handlers.
 // Audit: design/kernel/r17-m0-668-syscall-dispatch-align.md
@@ -403,9 +402,9 @@ module Dispatch = structure {
 
   // syscall_dispatch(rdi=sysno, rsi=a0, rdx=a1, rcx=a2, r8=a3) -> u64 in rax.
   // Rows cover every reachable handler: cap/sched/uart paths, and port I/O for sys_power.
-  pub let syscall_dispatch : (u64, u64, u64, u64, u64) -> u64 !{mem, sysreg, PortIo} @{cap, sched, paideia.port_io} =
+  pub let syscall_dispatch : (u64, u64, u64, u64, u64) -> u64 !{crypto, mem, PortIo, sysreg} @{cap, paideia.crypto, paideia.port_io, sched} =
     fn (sysno: u64) (a0: u64) (a1: u64) (a2: u64) (a3: u64) -> unsafe {
-      effects: {mem, sysreg, PortIo}, capabilities: {cap, sched, paideia.port_io},
+      effects: {crypto, mem, PortIo, sysreg}, capabilities: {cap, paideia.crypto, paideia.port_io, sched},
       justification: "R17-M0-668 (#668) + R17-M0-671 (#671) + R17-M0-724-D2/D5a (#724): SC+ freeze alignment — wire kernel dispatch to real bodies. Linear cmp/je over IDs per R13 preflight §C. IDs {0,2,3,32,39,56,60,61} wired to sys_*_body handlers or inline dispatch. ID 1 (write) uses fast-path for fd∈{1,2}→UART, else sys_write_body. ID 59 (execve) now dispatches to sys_execve_shim (path→image copy-in per #671) which does user_ptr_ok/copy path/vfs_open/page-loop vfs_read/ELF magic/vfs_close, then calls sys_execve_body. ID 60 (exit) now performs real termination (#724 D2): sys_exit_body (marks ZOMBIE, wakes parent, runq_enqueue's woken parent per D5b) → runq_dequeue(current) → sched_pick_next_r15 → sched_switch_r15(next); never returns to the exiting task. ID 61 (wait4) now performs real blocking (#724 D5a): sys_wait_body returns rax=0 when children exist but none are zombies; dispatcher branches to a sched_block invocation, and on resume reads wait_result_{pid,status} from _current_tcb slab (@1704, @1708). ID 4 (cap_invoke) and ID 12 (debug_puts) unchanged. Effects widened to (mem, sysreg) and capabilities to (cap, sched) to cover the union of reachable handlers (sched_block requires @{sched}).",
       block: {
         // Bounds check — widened from 61 to 69 in #1582 for the four new
@@ -671,8 +670,9 @@ module Dispatch = structure {
         // encrypt/decrypt against a KIND_DEK row; closes the kernel-side
         // half of libpdx-volume pdxb_block_encrypt/_decrypt).
         // 139 = sys_power (core/power/power.pdx); 138 stays -ENOSYS (run-grant-surface.md).
-        // 140..147: graph walk, slot-cap economy, pipe boundary; 148 tty_mode (design/user/syscall-table.md).
-        cmp rdi, 148;
+        // 140..147: graph walk, slot-cap economy, pipe boundary; 148 tty_mode; 149 pipe-edge handoff
+        // (design/user/syscall-table.md).
+        cmp rdi, 149;
         ja dispatch_enosys;
 
         cmp rdi, 0;
@@ -1105,6 +1105,8 @@ module Dispatch = structure {
         je dispatch_pipe_boundary_recv;
         cmp rdi, 148;
         je dispatch_tty_mode;
+        cmp rdi, 149;
+        je dispatch_pipe_edge_handoff;
         jmp dispatch_enosys;
 
         // R16-M3-KPTI-sweep (#738 #739): route the sys_read path via a
@@ -2093,14 +2095,8 @@ module Dispatch = structure {
         call klog_panic;
         jmp dispatch_exit_halt;
 
-        // R17-M0-724-D5a (#724): would-block branch — on sys_wait_body's
-        // rax==0 signal, invoke sched_block (which performs the state=WAITING
-        // flip, runq_dequeue, sched_pick_next_r15, sched_switch_r15). On
-        // resume the parent lands back here; read wait_result_{pid,status}
-        // from its own slab (populated by sys_exit_body's wake path @1704,
-        // @1708) into rax/rdx, then continue with the writeback + ret.
-        // See design/kernel/r17-m0-724-d5-sys-wait-block.md §6 for the
-        // full round-trip trace.
+        // Would-block (sys_wait_body rax == 0) parks out of line at dispatch_wait4_park and rescans:
+        // a reap there pid_frees the child (design/kernel/sched-wait.md).
         dispatch_wait4:
         // #732 fix: syscall_dispatch's SysV C ABI puts arg0 (pid) in rsi
         // and arg1 (wstatus) in rdx (see entry.pdx §shuffle at L92-97:
@@ -2118,60 +2114,14 @@ module Dispatch = structure {
         // pid-filtering is out of scope at R17.M0.
         // See design/kernel/r15-m6-732-wait4-arg-marshalling.md.
         mov rsi, rdx;
-        mov rax, [rip + _current_tcb];
-        mov rdi, rax;                         // rdi = current
-        push rsi;                             // save wstatus user ptr across call
+        push rsi;                             // wstatus user ptr; rsp%16 == 0 below
+        dispatch_wait4_retry:
+        mov rdi, [rip + _current_tcb];
         call sys_wait_body;                   // {rax=pid, rdx=status} or {rax=0} or {rax=-ECHILD}
-        pop rsi;                              // restore wstatus ptr
         cmp rax, 0;
-        jne dispatch_wait4_writeback;         // reap (rax=pid) or -ECHILD → skip block
-
-        // rax == 0 (would-block): sched_block, then read wait_result on resume.
-        push rsi;                             // preserve wstatus ptr across sched_block
-        call sched_block;                     // blocks; returns when child exit fires runq_enqueue(parent)
-        pop rsi;                              // restore wstatus ptr
-
-        // Resume: read parent's wait_result_{pid,status} into rax/rdx.
-        // _current_tcb after sched_switch_r15 is us (the parent) again;
-        // sys_exit_body's wake path wrote wait_result_pid @ +1704 and
-        // wait_result_status @ +1708 before setting our state=RUNNABLE.
-        mov rax, [rip + _current_tcb];
-        mov ecx, [rax + 1704];                // wait_result_pid (u32 zero-ext)
-        mov edx, [rax + 1708];                // wait_result_status (u32 zero-ext)
-        mov rax, rcx;                         // rax = zombie pid
-
-        // R17-M5-753 (paideia-os #753): pid_free(zombie_pid) on the
-        // sched-block wake path. The reap path (rax != 0 from
-        // sys_wait_body) already frees the ZOMBIE slab via
-        // sys_wait.pdx L60's pid_free call. The sched-block+wake path
-        // previously did NOT — sys_exit_body sets the ZOMBIE state and
-        // wakes the parent, but pid_free is the parent's wait-reap
-        // responsibility.
-        //
-        // Symptom pre-fix: every wake-based wait4 leaked the reaped
-        // child's slab in _pid_table. A subsequent wait4 found the
-        // stale ZOMBIE and reaped it "for real" — producing a duplicate
-        // WAIT/REAPED wire artifact plus incorrect pid arithmetic
-        // (parent sees the OLD child's pid/status instead of blocking
-        // for the NEW child). Surfaced by paideia-os #749's second
-        // fork+wait cycle for /bin/sh.
-        //
-        // Alignment: entry to dispatch_wait4 is rsp%16==8 (SysV). After
-        // sched_block returned and pop rsi, we're at %16==8. Three
-        // pushes (rax, rdx, rsi) → %16==0 (correct for pid_free's SysV
-        // call). pid_free is a leaf-2-instruction primitive (task_pool.pdx
-        // §pid_free) that clobbers no callee-save regs; still we save
-        // rax/rdx (the live return values) and rsi (the wstatus user
-        // pointer that dispatch_wait4_writeback still needs) across the
-        // call. Three pops restore %16==8 for the writeback path.
-        push rax;                             // save zombie pid (return value)
-        push rdx;                             // save exit status
-        push rsi;                             // save wstatus user ptr
-        mov rdi, rax;                         // arg0 = zombie pid
-        call pid_free;                        // _pid_table[pid] = 0
-        pop rsi;                              // restore wstatus user ptr
-        pop rdx;                              // restore exit status
-        pop rax;                              // restore zombie pid
+        je  dispatch_wait4_park;
+        dispatch_wait4_have:
+        pop rsi;
 
         dispatch_wait4_writeback:
         cmp rsi, 0;
@@ -2244,6 +2194,25 @@ module Dispatch = structure {
         dispatch_wait4_efault:
         mov rax, 0xFFFFFFFFFFFFFFF2;          // -EFAULT = -14
         ret;
+
+        // Prepare, scan again, then park; a child that exits after the scan finds us PREPARED.
+        dispatch_wait4_park:
+        xor rdi, rdi;
+        xor rsi, rsi;
+        call sched_wait_prepare;
+        mov rdi, [rip + _current_tcb];
+        call sys_wait_body;
+        cmp rax, 0;
+        jne dispatch_wait4_cancel;
+        call sched_wait_commit;
+        jmp dispatch_wait4_retry;
+        dispatch_wait4_cancel:
+        push rax;
+        push rdx;
+        call sched_wait_cancel;
+        pop rdx;
+        pop rax;
+        jmp dispatch_wait4_have;
 
         // R17-M0-671 (#671): sys_execve dispatch shim — bridges SC+ ABI
         // (path, argv, envp) to sys_execve_body(current, image_ptr, image_len).
@@ -4218,6 +4187,15 @@ module Dispatch = structure {
         mov rcx, r8;                              // len
         sub rsp, 8;
         call sys_tty_mode_body;
+        add rsp, 8;
+        ret;
+
+        dispatch_pipe_edge_handoff:
+        mov rdi, rsi;                             // op
+        mov rsi, rdx;                             // a
+        mov rdx, rcx;                             // b
+        sub rsp, 8;
+        call sys_pipe_edge_handoff_body;
         add rsp, 8;
         ret;
 

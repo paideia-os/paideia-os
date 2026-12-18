@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Effect/capability closure across asm calls. paideia-as checks rows within a function, not across
 `call`, so in src/ a `call f` inside an unsafe body must sit in a function whose signature rows
-include f's (custom-assembler.md Q-A8). Existing gaps are tools/gates/rules/effect-rows-baseline.tsv,
-which may only shrink.
+include f's (custom-assembler.md Q-A8). Thunks defined outside src/ take their rows from
+tools/gates/rules/extern-rows.tsv. Existing gaps are tools/gates/rules/effect-rows-baseline.tsv, which may only shrink.
 
 Usage: verify-effect-rows.py <repo-root> [--update] [--cache FILE]
 """
@@ -75,8 +75,20 @@ def scan(root, cache_file):
     return defs, calls
 
 
+def extern_rows(root):
+    """rules/extern-rows.tsv: {symbol: {(effects, caps)}} for thunks defined outside src/."""
+    rows = {}
+    for line in (root / "tools/gates/rules/extern-rows.tsv").read_text().splitlines():
+        if line and not line.startswith("#"):
+            sym, eff, cap = line.split("\t")
+            rows[sym] = {(items(eff, True), items(cap, False))}
+    return rows
+
+
 def collect(root, cache_file=None):
     defs, calls = scan(root, cache_file)
+    for sym, rows in extern_rows(root).items():
+        defs.setdefault(sym, rows)
     hits = set()
     for rel, (caller, eff, cap), callee in calls:
         rows = defs.get(callee)

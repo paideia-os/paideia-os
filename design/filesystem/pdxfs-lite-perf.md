@@ -1,6 +1,6 @@
 # PdxFS-lite — Mount signature-verify performance
 
-**Status:** Design target
+**Status:** Retired with the PdxFS-lite kernel reader (`pdxfs-lite-format.md`).
 **Date:** 2026-08-11
 **Round:** R25 (PdxFS-lite persistent FS MVP)
 **Milestone:** R25.M5 — sig-verify substrate close

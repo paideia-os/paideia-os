@@ -274,11 +274,11 @@ round trip `#2734` asks for **cannot be exercised through mkfs until a
 ## §7 References
 
 - `design/pdxfs/block-crypto-contract.md` §4.2, §4.3, §5.1–§5.4 — the
-  frozen contract this implements.
+  contract this implements (construction PDXB-BLK-v1, §1).
 - `tools/user/libpdx-volume/design/architecture.md` §7, §8.2
   (zero cap-invoke), §11.4 (paired-block vs inline-trailer).
 - `tools/user/libpdx-volume/src/lpv_errors.pdx` — the per-module
   error-band reservation this landing extends.
 - `tools/user/libpdx-volume/src/pdxb_crypto.pdx` — the landed PFS-14
   bodies and the actual `LPV_CRYPTO_*` numbering.
-- RFC 8439 §4 — the 2^48 birthday bound §4.2 honours.
+- RFC 8439 — the AEAD whose nonce and tag the record stores.

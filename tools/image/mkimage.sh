@@ -2,7 +2,7 @@
 # Builds the UEFI boot images. Run by hand, by tools/run-smoke.sh (uefi profile) and per tools/hw/README.md.
 #   esp     build/uefi/paideia-esp.img: signed stub + kernel, for the OVMF boot smoke.
 #   build   build/mvp/T14G4.img (+ .gz, .sha256): the image flashed for real hardware
-#           (tools/hw/README.md). Adds the PdxFS-lite rootfs and the firmware manifest.
+#           (tools/hw/README.md). Adds a PDXB rootfs volume (mkfs-pdxb.sh) and the firmware manifest.
 #   verify  re-checks a built T14G4.img: ESP paths present, manifest header and blob fingerprints.
 # Layout: design/boot/esp-layout.md. Manifest format: src/kernel/core/fw/loader.pdx.
 set -euo pipefail
@@ -15,7 +15,7 @@ Usage: tools/image/mkimage.sh <esp|build|verify> [options]
                        build requires it or --no-firmware.
   --no-firmware        Zero-entry manifest, no blobs (QEMU only, not for hardware).
   --skip-builds        Use build/ as is; do not run build.sh and build-uefi-stub.sh.
-  --rootfs-size=<mb>   PdxFS-lite rootfs size (default 32).
+  --rootfs-size=<mb>   PDXB rootfs size (default 32).
   --img-size=<mb>      Image size (default: esp 64, build 96).
   --out=<path>         Image path (default build/uefi/paideia-esp.img or build/mvp/T14G4.img).
   --out-dir=<dir>      Write the image and every intermediate (signed stub, rootfs, manifest) here
@@ -31,7 +31,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 BUILD_DIR="${REPO_ROOT}/build"
 KERNEL_ELF="${BUILD_DIR}/kernel.elf"
 STUB_EFI="${BUILD_DIR}/uefi/uefi_stub.efi"
-SHELL_ELF="${BUILD_DIR}/user/shell.elf"
+MKFS_PDXB="${BUILD_DIR}/tools/mkfs-pdxb"
 
 [[ $# -gt 0 ]] || { usage >&2; exit 1; }
 CMD="$1"; shift
@@ -65,7 +65,7 @@ done
 UEFI_DIR="${OUT_DIR:-${BUILD_DIR}/uefi}"
 MVP_DIR="${OUT_DIR:-${BUILD_DIR}/mvp}"
 SIGNED_EFI="${UEFI_DIR}/uefi_stub.signed.efi"
-ROOTFS_IMG="${MVP_DIR}/rootfs.pdxfs"
+ROOTFS_IMG="${MVP_DIR}/rootfs.pdxb"
 MANIFEST="${MVP_DIR}/manifest.pdxsig"
 
 log() { echo "[mkimage] $*"; }
@@ -198,10 +198,9 @@ cmd_build() {
   IMG="${IMG:-${MVP_DIR}/T14G4.img}"
   discover_firmware
   build_components
-  require_files "${KERNEL_ELF}" "${STUB_EFI}" "${SHELL_ELF}"
+  require_files "${KERNEL_ELF}" "${STUB_EFI}" "${MKFS_PDXB}"
   mkdir -p "${MVP_DIR}"
-  bash "${REPO_ROOT}/tools/image/mkfs-pdxfs-lite.sh" --output "${ROOTFS_IMG}" --shell-elf "${SHELL_ELF}" \
-    --size "${ROOTFS_SIZE_MB}" --uuid "$(derive_hex pdxl "$(basename "${ROOTFS_IMG}")" 32)"
+  PDXB_IMAGE_SIZE_MIB="${ROOTFS_SIZE_MB}" bash "${REPO_ROOT}/tools/image/mkfs-pdxb.sh" "${ROOTFS_IMG}" --force
   sign_stub
   emit_manifest
   rm -f "${IMG}.gz" "${IMG}.sha256"
@@ -212,7 +211,7 @@ cmd_build() {
     "${STUB}" /EFI/BOOT/BOOTX64.EFI \
     "${STUB}" /EFI/PAIDEIA/PAIDEIA.EFI \
     "${KERNEL_ELF}" /EFI/PAIDEIA/kernel.elf \
-    "${ROOTFS_IMG}" /EFI/PAIDEIA/rootfs.pdxfs \
+    "${ROOTFS_IMG}" /EFI/PAIDEIA/rootfs.pdxb \
     "${copies[@]}" \
     "${MANIFEST}" /paideia/firmware/manifest.pdxsig
   ( cd "$(dirname "${IMG}")" && sha256sum "$(basename "${IMG}")" > "$(basename "${IMG}").sha256" )
@@ -226,7 +225,7 @@ cmd_verify() {
   [[ -f "${IMG}" ]] || die 5 "no image at ${IMG}"
   local p
   for p in /EFI/BOOT/BOOTX64.EFI /EFI/PAIDEIA/PAIDEIA.EFI /EFI/PAIDEIA/kernel.elf \
-           /EFI/PAIDEIA/rootfs.pdxfs /paideia/firmware/manifest.pdxsig; do
+           /EFI/PAIDEIA/rootfs.pdxb /paideia/firmware/manifest.pdxsig; do
     mattrib -i "${IMG}" "::${p}" >/dev/null 2>&1 || die 5 "ESP path missing: ${p}"
   done
   TMP_MANIFEST="$(mktemp -t mkimage-manifest.XXXXXX)"

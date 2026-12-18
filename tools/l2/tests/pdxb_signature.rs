@@ -11,7 +11,6 @@ const SIG_LEN: usize = 3309;
 const PK_LEN: usize = 1952;
 const LPV_OK: u64 = 0;
 const KERNEL_OK: u64 = 0;
-const PDXB_SB_UNSIGNED: u64 = 0xFFFF_ED49;
 const VOL_MOUNT_KEY_MISMATCH: u64 = 0xFFFF_ED24;
 
 extern "sysv64" {
@@ -21,6 +20,8 @@ extern "sysv64" {
     fn pdxb_sb_is_unsigned(sb: *const u8) -> u64;
     fn sb_sig_check(sb: *const u8, pk: *const u8) -> u64;
     fn sb_signed_msg(sb: *const u8, out: *mut u8) -> u64;
+    // superblock_sig.pdx's own constant, so the code is written once.
+    static PDXB_SB_UNSIGNED: u64;
 }
 
 #[no_mangle]
@@ -175,7 +176,7 @@ fn other_key_signature_slack_and_unsigned() {
     unsigned.0[SIG_OFF..].fill(0);
     assert_eq!(unsafe { pdxb_sb_is_unsigned(unsigned.0.as_ptr()) }, 1);
     assert_eq!(unsafe { pdxb_sb_is_unsigned(sb.0.as_ptr()) }, 0);
-    assert_eq!(verdicts(&unsigned, &pk).1, PDXB_SB_UNSIGNED);
+    assert_eq!(verdicts(&unsigned, &pk).1, unsafe { PDXB_SB_UNSIGNED });
 }
 
 // One stray byte anywhere in [696, 4096) of an otherwise unsigned image is a bad signature, never
@@ -188,7 +189,7 @@ fn single_byte_in_signature_area_is_not_unsigned() {
     let mut base = Sb([0u8; 4096]);
     base.0[..SIG_OFF].copy_from_slice(&body);
     base.0[128..160].fill(0xA5); // sig_key_hash set, signature zero
-    assert_eq!(verdicts(&base, &pk).1, PDXB_SB_UNSIGNED);
+    assert_eq!(verdicts(&base, &pk).1, unsafe { PDXB_SB_UNSIGNED });
     for at in (SIG_OFF..4096).filter(|&i| i < SIG_OFF + 20 || i + 20 > 4096 || i % 97 == 0
         || (SIG_OFF + SIG_LEN - 9..SIG_OFF + SIG_LEN + 9).contains(&i)) {
         let mut sb = base.clone();

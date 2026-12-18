@@ -69,7 +69,7 @@ module SysExit = structure {
     fn (current: u64) (status: u64) -> unsafe {
       effects: {mem, sysreg},
       capabilities: {cap, sched},
-      justification: "R15-M6-006 (#557) + R15-M6-007 (#558) + R17-M0-724-D5b (#724) + R31.M0-1583 (#1583) + R127.M6 (#2602) + R135.M2 (#2627): sys_exit body with orphan-adoption, (D5b) wake-side runq_enqueue, (#1583) driver-authority revocation, (#2602) shell-session teardown and (#2627) jail child-exit hook. Six steps + step 2.5 + step 2.6 + step 2.65 + step 2.7 + step 6.5 (D5b). #1583 step 2.6 calls driver_death_notify(current->pid), which resolves the dying task to the driver row it owned — via the (pid, generation) key, so a recycled pid cannot match a stale row — unbinds it, and runs the R29 cascade: force-stop, ChannelDead on every bound endpoint, DMA-domain teardown, re-arm at a fresh incarnation. The return value is DISCARDED because sys_exit has no way to refuse: the task is already ZOMBIE two stores above, and even DRV_RESTART_ESCALATED cannot make it un-die; the audit ring is where that outcome is recorded and driver_death_notify writes it there before returning. #2602 step 2.65 calls _shell_session_teardown_notify(current->pid), which is idempotent on non-shell pids (SS_TEARDOWN_NOT_SHELL_PID, a no-op success) and otherwise cascades the session's owned job rows, flushes its history-ring counters, scrubs its raw_mode flags and active_job_pid, and finally releases the session row. Placed AFTER driver_death_notify (a dying driver still emits its R29 cascade first) and BEFORE _jail_supervisor_child_exit (a shell inside a jail reaps its session rows first; the jail row sweeps last). #2627 step 2.7 calls _jail_supervisor_child_exit(current->pid), which is idempotent on non-jailed tasks (lookup returns JS_ID_NONE) and otherwise frees the exiting task's jail row + decrements its parent jail's child_count. All three (2.6, 2.65, 2.7) land BEFORE the parent wake, so every wake this syscall causes (the cascade's woken clients, and the parent) lands on one side of the parent's state publish. Register discipline for 2.6 / 2.65 / 2.7: rdi (current) and rsi (status) are both live through step 6 and the called helpers preserve neither, so both are pushed; the extra `sub rsp, 8` restores rsp %16 == 0 at the call. Effects widened !{mem} -> !{mem, sysreg} (drv_audit_emit's TSC read, transitively) and capabilities @{sched} -> @{cap, sched} (driver_lifecycle_teardown's revocation, transitively; _shell_session_teardown_notify and _jail_supervisor_child_exit also @{cap}); the sole caller, dispatch_exit in syscall/dispatch.pdx, already declares both. See design/kernel/r15-m6-006-sys-exit.md §3.3 for the six-step body semantics, design/kernel/r15-m6-007-orphan-adoption.md §3.3 for the step-2.5 insertion, design/shell/session-teardown-discipline.md §4 for the step 2.65 insertion, and design/kernel/r17-m0-724-d5-sys-wait-block.md §5 for the step 6.5 D5b addition. D5b rationale: D5a's sched_block in dispatch_wait4 runq_dequeue's the WAITING parent; without a matching runq_enqueue here on wake, the woken parent lives in scheduler limbo (state RUNNABLE but off the runqueue) and is never picked. Register discipline: sys_exit_body is no longer a leaf function — THREE+ nested calls now (orphan_adopt at step 2.5, driver_death_notify at 2.6, _shell_session_teardown_notify at 2.65, _jail_supervisor_child_exit at 2.7, runq_enqueue at step 6.5). Alignment: entry rsp %16 == 8 (SysV). Step 2.5 pushes rdi (aligns to 0) around orphan_adopt then pops (back to 8). Steps 2.6 / 2.65 / 2.7 each use push rdi; push rsi; sub rsp,8 ; call ; add rsp,8 ; pop rsi ; pop rdi, each restoring %16==8 for the next. Step 6.5 uses 'sub rsp, 8 ; call runq_enqueue ; add rsp, 8' (aligns to 0 for the call, restores 8 for the terminal ret). r8 (parent slab) is caller-save from runq_enqueue's view but is dead after the call (step 6 is terminal), so no bracket needed — we move it into rdi (runq_enqueue's argument) inside the aligned block. rsi (status) is preserved by orphan_adopt's design (same as pre-D5b) and is not touched by runq_enqueue (leaf, callee-save clean per runqueue.pdx §runq_enqueue). Capabilities widened from @{} to @{sched} because runq_enqueue requires @{sched}. Effects stay !{mem} — runq_enqueue is pure memory. Total D5b addition: 4 instructions between the state=RUNNABLE store and sys_exit_done.",
+      justification: "Mark ZOMBIE, then adopt orphans and run the driver, shell-session and jail exit hooks before waking the parent, so every wake this exit causes follows the ZOMBIE publish. Cannot fail: the task is already dead.",
       block: {
         // ===== step 1: current->state = STATE_ZOMBIE =====
         mov rax, 3;                             // STATE_ZOMBIE
@@ -123,6 +123,7 @@ module SysExit = structure {
         mov eax, [rdi + 0];                     // current->pid (u32)
         mov rdi, rax;
         call driver_death_notify;               // rc discarded — see above
+        call sys_pipe_dead_wake;                // a producer parked on a ring this death orphaned
         add rsp, 8;
         pop rsi;
         pop rdi;
@@ -229,28 +230,29 @@ module SysExit = structure {
         cmp r8, 0;
         je sys_exit_done;                       // parent gone, done
 
-        // ===== step 5: guard on parent->state == STATE_WAITING =====
+        // ===== step 5: is the parent in a wait (PREPARED or WAITING)? =====
+        mfence;                                 // our ZOMBIE store before the parent's state load
         mov eax, [r8 + 8];                      // parent->state (u32)
-        cmp rax, 2;                             // STATE_WAITING
-        jne sys_exit_done;                      // not waiting, done
+        cmp rax, 6;                             // TASK_STATE_PREPARED
+        je  sys_exit_wake_parent;
+        cmp rax, 2;                             // TASK_STATE_WAITING
+        jne sys_exit_done;
+      sys_exit_wake_parent:
 
-        // ===== step 6: wakeup — three stores, state LAST =====
+        // ===== step 6: wait_result, then end the parent's wait by CAS =====
         mov eax, [rdi + 0];                     // current->pid (u32)
         mov [r8 + 1704], eax;                   // parent->wait_result_pid
-
         mov [r8 + 1708], esi;                   // parent->wait_result_status = status
+        push r8;                                // rsp %16 == 0 for the calls
+        mov rdi, r8;
+        call sched_wake_cas;
+        pop r8;
+        cmp rax, 2;                             // parked: we enqueue it
+        jne sys_exit_done;
 
-        mov rax, 1;                             // STATE_RUNNABLE
-        mov [r8 + 8], eax;                      // parent->state (publish last)
-
-        // ===== step 6.5 (R17-M0-724-D5b / #724): runq_enqueue(parent) =====
-        // D5a dequeue'd the WAITING parent inside sched_block; wake without
-        // a matching enqueue would leave the parent in scheduler limbo.
-        // sub rsp,8 aligns rsp %16 == 0 for the SysV call (entry-into-body
-        // was %16 == 8, pop rdi after orphan_adopt restored %16 == 8). r8
-        // (parent slab) is dead after this call — step 6 is terminal.
+        // ===== step 6.5 (#724 D5b): runq_enqueue(parent) =====
         sub rsp, 8;
-        mov rdi, r8;                            // rdi = parent (arg)
+        mov rdi, r8;
         call runq_enqueue;
         add rsp, 8;
 

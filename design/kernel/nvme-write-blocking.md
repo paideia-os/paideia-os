@@ -140,9 +140,9 @@ directions).
 `PAIDEIA_R53_DISK=1`. When set, the hook runs
 `bash tools/run-smoke.sh boot_r54_bdev_round_trip` which drives
 the two-phase orchestrator: phase 1 wipes + mkfs the disk image,
-boots the kernel to write `0xDEADBEEFCAFEBABE` at LBA 16 via
-`nvme_write_blocking` and clean umount; phase 2 boots again
-(image preserved), `nvme_read_blocking`s the same LBA, and
+boots the kernel to write `0xDEADBEEFCAFEBABE` to its block of the
+volume's scratch extent (`NVME_BOOT_SCRATCH_R54`) through the bdev cap;
+phase 2 boots again (image preserved), reads the same block, and
 `cmp`s against the pattern. Distinct from the R53 gate — R53
 exercises the pdxfs write path, R54 exercises the raw block
 submit path.
@@ -157,8 +157,7 @@ lands.
 
 Fingerprints (contains-in-order, one per phase golden):
 
-- Phase 1: `pdxb bdev round-trip write ok — lba=16 payload=deadbeefcafebabe [legacy: PDXB BDEV WROTE OK]`
-- Phase 2: `pdxb bdev round-trip readback ok — lba=16 match=1 [legacy: PDXB BDEV READBACK OK]`
+`tests/r54/expected-r54-bdev-round-trip-phase{1,2}.txt`.
 
 The `match=1` line is control-flow-gated on the compare succeeding
 (mismatch jumps to a `pdxb bdev round-trip fail` klog tag before

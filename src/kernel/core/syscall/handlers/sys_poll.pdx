@@ -29,8 +29,8 @@
 //   (2) Compute readiness per entry, tally nready, stamp revents.
 //   (3) If nready > 0 OR timeout_ms == 0, walk-write the pollfd array
 //       back out (revents fields updated) and return nready.
-//   (4) Else register _poll_waiter_tcb = _current_tcb, sched_block();
-//       on resume, GOTO (2) to recompute readiness. Return.
+//   (4) Else register in _poll_waiter_tcb, prepare, re-scan, then park
+//       (design/kernel/sched-wait.md); on resume GOTO (2).
 //
 // The R95.M3-002 (#2081) wake side lands in net/udp_socket.pdx
 // (udp_socket_deliver_dgram bottom) which calls
@@ -64,11 +64,10 @@ module SysPoll = structure {
   // Per-syscall bounce scratch. 32 * 8 = 256 bytes.
   pub let mut _dispatch_poll_scratch : [u8; 256] = uninit @align(8)
 
-  // R95.M3-002 (#2081): single-slot waiter registry. A blocked
-  // sys_poll writes _current_tcb here before sched_block; RX
-  // completion paths (udp_socket_deliver_dgram et al) call
-  // poll_wake_check_and_clear which zeroes the slot and sched_wake's
-  // the parked task. Single slot is safe at MVP because sys_poll is
+  // R95.M3-002 (#2081): single-slot waiter registry. A blocking
+  // sys_poll registers here before it prepares; RX completion paths
+  // (udp_socket_deliver_dgram et al) call poll_wake_check_and_clear,
+  // which takes the slot and wakes the task. Single slot is safe at MVP because sys_poll is
   // reachable from at most one user task at boot today (init); a
   // future round with multi-caller poll grows this into a bitmap
   // over the task pool.
@@ -79,21 +78,19 @@ module SysPoll = structure {
   // ============================================================================
   //
   // Called from RX-completion paths (currently just udp_socket_deliver_
-  // dgram bottom). Idempotent no-op if no waiter is registered. If a
-  // waiter IS registered, atomically clear the slot BEFORE the sched_
-  // wake call so a re-entrancy from within sched_wake cannot re-visit
-  // the same waiter twice.
+  // dgram bottom). Idempotent no-op if no waiter is registered; the
+  // xchg take means two wakers cannot both wake one registration.
 
   pub let poll_wake_check_and_clear : () -> () !{mem, sysreg} @{sched, boot} =
     fn () -> unsafe {
       effects: {mem, sysreg}, capabilities: {sched, boot},
-      justification: "R95.M3-002 (paideia-os #2081): notify any sys_poll waiter that a monitored socket has become readable/writable. Reads _poll_waiter_tcb; if zero (common case, no one is polling) returns immediately without any state change. Non-zero -> clear the slot FIRST, then call sched_wake with the saved value in rdi. The clear-before-wake ordering is deliberate: sched_wake's IPI path or a nested reschedule could re-enter this file's callers (unlikely today but not architecturally forbidden) -- clearing first ensures at-most-once semantics per registration. Called from udp_socket_deliver_dgram at MVP; TCP RX wake wire is DEFERRED (see file header). Register plan: rax = waiter (also used as sched_wake arg via rdi), rcx = 0 for the clear store. Entry rsp%16==8, single sub rsp,8 aligns for sched_wake call. Leaf from the caller's perspective (one nested call). Reserved labels: pwck_.",
+      justification: "Takes the registered poll waiter, if any, and wakes it.",
       block: {
-        mov rax, [rip + _poll_waiter_tcb];
+        xor rax, rax;
+        lea rdx, [rip + _poll_waiter_tcb];
+        xchg [rdx], rax;                       // take; also orders the RX enqueue first
         cmp rax, 0;
         je pwck_done;
-        xor rcx, rcx;
-        mov [rip + _poll_waiter_tcb], rcx;     // clear before wake
         mov rdi, rax;
         sub rsp, 8;
         call sched_wake;
@@ -243,7 +240,7 @@ module SysPoll = structure {
   pub let sys_poll_body : (u64, u64, u64) -> u64 !{mem, sysreg} @{cap, sched, boot} =
     fn (pollfd_arr_va: u64, nfds: u64, timeout_ms: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {cap, sched, boot},
-      justification: "R95.M3-001 (paideia-os #2080): sys_poll, SC+ ID 102. Cap nfds at POLL_MAX_NFDS (32); reject nfds==0 or nfds > 32 with -EINVAL (nfds==0 with timeout==0 is a legal Linux pattern that returns 0, but no witness exercises it and rejecting it here prevents a zero-scan spin). Gate + walk-copy the pollfd array (nfds * 8 bytes) into _dispatch_poll_scratch; iterate calling poll_socket_readiness for each entry; stamp the low 16 bits of the returned revents mask into the scratch entry's @+6 slot; count non-zero revents into r14 (nready). If nready > 0 OR timeout_ms == 0 -> walk-write the scratch back to pollfd_arr_va (updated revents) and return nready. Else register _poll_waiter_tcb = _current_tcb, sched_block; on resume re-scan once and return. Timer-driven timeout wake is DEFERRED (see file header). 6-push callee-save via rbp frame (needed because the block-and-rescan path threads pollfd_arr_va + nfds + timeout across a sched_block call, and the ordinary 5-push budget is oversubscribed). Reserved labels: poll_.",
+      justification: "sys_poll: nfds in 1..POLL_MAX_NFDS; scan readiness into a kernel copy of the pollfd array; return nready if nonzero or timeout is 0, else park as the single poll waiter and rescan. Timer-driven timeout is not wired.",
       block: {
         push rbp;
         mov rbp, rsp;
@@ -253,6 +250,8 @@ module SysPoll = structure {
         push r14;
         push r15;
         sub rsp, 8;
+        xor rax, rax;
+        mov [rbp - 48], rax;                   // 1 while a wait is prepared
 
         mov rbx, rdi;                          // pollfd_arr_va
         mov r12, rsi;                          // nfds
@@ -335,28 +334,43 @@ module SysPoll = structure {
         jmp poll_scan_loop;
 
       poll_scan_done:
+        mov rax, [rbp - 48];
+        cmp rax, 0;
+        jne poll_prepared_rescan_done;
         // If any ready OR timeout==0, write back and return.
         cmp r14, 0;
         jne poll_writeback;
         cmp r13, 0;
         je poll_writeback;
 
-        // R95.M3-002 (#2081) block path.
-        //
-        // If a waiter is already registered (multi-caller poll not
-        // supported at MVP), fall through to writeback with nready=0
-        // to avoid clobbering the prior registration.
-        mov rax, [rip + _poll_waiter_tcb];
-        cmp rax, 0;
+        // Block: register as the single poll waiter (a second poller returns nready=0), prepare,
+        // and scan again; a readiness change after that scan finds us PREPARED.
+        mov rcx, [rip + _current_tcb];
+        lea rdx, [rip + _poll_waiter_tcb];
+        xor rax, rax;
+        lock_cmpxchg [rdx], rcx;
         jne poll_writeback;
+        xor rdi, rdi;
+        xor rsi, rsi;
+        call sched_wait_prepare;
+        mov rax, 1;
+        mov [rbp - 48], rax;
+        jmp poll_scan;
 
-        mov rax, [rip + _current_tcb];
-        mov [rip + _poll_waiter_tcb], rax;
-
-        call sched_block;
-        // On resume the wake side has already cleared _poll_waiter_tcb
-        // (see poll_wake_check_and_clear). Re-scan once and return the
-        // new count.
+      poll_prepared_rescan_done:
+        xor rax, rax;
+        mov [rbp - 48], rax;
+        cmp r14, 0;
+        jne poll_cancel;
+        call sched_wait_commit;
+        jmp poll_unregister;
+      poll_cancel:
+        call sched_wait_cancel;
+      poll_unregister:
+        lea rdi, [rip + _poll_waiter_tcb];
+        call sched_waiter_clear;
+        cmp r14, 0;
+        jne poll_writeback;
         jmp poll_scan;
 
       poll_writeback:

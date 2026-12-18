@@ -140,13 +140,13 @@ Row size **64 B** (eight u64 words), consistent with every other
 `kind_*.pdx` row layout in the tree.  Field map:
 
 ```
-    +0    header:   in_use[63:56] | state[15:8] | qid[7:0]
+    +0    header:   in_use[63:56] | qsize[31:16] | state[15:8] | qid[7:0]
     +8    sq_pa                 (u64)   physical addr of SQ page
     +16   cq_pa                 (u64)   physical addr of CQ page
     +24   doorbells             (u64)   sq_tdbl_off[31:0] | cq_hdbl_off[31:16] | dstrd[7:0]
     +32   cursors               (u64)   sq_tail[47:32] | cq_head[31:16] | cq_phase[7:0]
     +40   msix_row_id           (u64)   row_id in _hw_msix_vector_table (cascade parent = KIND_HW_INTERRUPT)
-    +48   owning_cpu            (u64)   cpu_idx (0..NVME_IO_MAX_CPUS-1); 0xFF if unbound (fallback slot)
+    +48   lock                  (u64)   0 free, 1 held (nvme_iop_lock)
     +56   reserved              (u64)
 ```
 
@@ -163,6 +163,11 @@ State byte values (in header bits [15:8]):
 `qid` (bits [7:0]) = `cpu_idx + 1` (admin queue is qid=0 by NVMe
 convention; §3.1.14 of the base spec).  Storing it explicitly saves a
 recompute at doorbell time and makes the row self-describing.
+
+`qsize` (bits [31:16]) is the entry count of both rings, `min(CAP.MQES + 1, 64)`:
+the controller's limit, and the 64 SQEs one 4 KiB backing page holds.
+`nvme_io_create_pair` stamps it and creates both queues with it;
+`nvme_iop_wrap_next` advances `sq_tail` and `cq_head` modulo it.
 
 **Capacity:** `NVMEC_MAX_ROWS (8) * NVME_IO_MAX_CPUS (8) * 64 B =
 4 KiB` — one page in `.bss`, zero-init preserving the
@@ -199,7 +204,7 @@ each drain:
 
 - Read CQE at `cq_pa + cq_head * 16`.
 - If phase-tag bit != expected → no new completion, done.
-- Else consume, advance `cq_head` (wrap at 64), flip `cq_phase` on wrap,
+- Else consume, advance `cq_head` (wrap at the row's `qsize`), flip `cq_phase` on wrap,
   write CQyHDBL doorbell.
 
 This is the same phase discipline `dispatch.pdx` (R24) uses for admin
@@ -276,14 +281,14 @@ NVMEIO_STATE_BAD).  Then:
    MSI-X *vector index* on the device (== `cpu_idx` per §3.1's
    table-offset convention).
 5. Pack `cdw11_cq = (vector << 16) | (1 << 1) | 1` (IEN=1, PC=1).
-   Call the R24 `nvme_create_io_cq(bar0, admin_ctx, qid, cq_pa, 64,
+   Call the R24 `nvme_create_io_cq(bar0, admin_ctx, qid, cq_pa, qsize,
    cdw11_cq)` — this is the existing R24 SQE builder + admin submit
    path.  On non-zero status → NVMEIO_CQ_FAILED (no state change).
 6. On success: stamp pair row `cq_pa`, doorbells, cursors initial;
    state → CQ_LIVE.
 7. Pack `cdw11_sq = (cqid << 16) | (0 << 1) | 1` (qprio=0=urgent
    irrelevant at R51.M3, PC=1).  Call `nvme_create_io_sq(bar0,
-   admin_ctx, qid, sq_pa, 64, cdw11_sq)`.  On failure →
+   admin_ctx, qid, sq_pa, qsize, cdw11_sq)`.  On failure →
    NVMEIO_SQ_FAILED, roll back: delete CQ via `nvme_delete_io_cq`
    (already in R24), state back to MSIX.
 8. On success: stamp pair row `sq_pa`; state → SQ_LIVE.
@@ -342,7 +347,7 @@ Sequence:
    - +44 CDW11 = `lba[63:32]`.
    - +48 CDW12 = `(nblocks - 1) & 0xFFFF` (NLB is 0-based).
    - +52..+63 = 0.
-6. Advance `sq_tail` (mod 64), write SQyTDBL doorbell.
+6. Advance `sq_tail` (mod `qsize`), write SQyTDBL doorbell.
 7. Poll `nvme_io_completion_drain(pair_row, timeout_spins)` until CID
    matches or spin budget exhausted → NVMEIO_SUBMIT_TIMEOUT.  Spin
    budget = `NVME_SYNC_SPIN_MAX = 50_000_000` (same as R24 sync.pdx).
@@ -540,8 +545,13 @@ Boot brings up exactly one pair, qid 1 on CPU 0 (`drivers/nvme/boot_disk.pdx`), 
 spec order after attach: Set Features (Number of Queues), Create I/O CQ, Create I/O
 SQ, active namespace list, Identify Namespace, then `nvme_ns_dual_kind_mint` of the
 first active namespace at `NVME_BOOT_NS_SLOT` / `NVME_BOOT_BLK_SLOT`. That KIND_BLKDEV
-is what the PDXB probe and mount consume. Per-CPU pairs wait for the ISR; I/O from
-another CPU gets `NVMEIO_PICK_NONE`.
+is what the PDXB probe and mount consume. I/O from another CPU falls back to that pair
+(`nvme_io_pick_pair` scans round-robin), so READ, WRITE, FLUSH and TRIM each hold the
+pair's lock (row +48) from SQE build to completion: SQ tail, CQ head and phase are
+shared, and a poll must not reap another CPU's CQE. The lock keeps interrupts off,
+because a holder preempted on its own CPU would leave a spinner there waiting forever.
+Per-CPU pairs, which would make the lock uncontended, need MSI-X programming and a
+completion ISR; they are out of scope until then.
 
 Boot witnesses reset the NVMe tables and re-initialize the admin queue, so the boot
 disk records `_nvme_admin_gen` and the rows it built; `nvme_boot_disk_ensure`
@@ -794,9 +804,11 @@ failing step is diagnosable from the pinned value.
            allocate 4-KiB DMA buffer via dma_domain_map
            submit BDEV_OP_READ_LBA(lba=0, nblocks=1) -> assert 4096 bytes
            overwrite buffer with 0xA5 pattern
-           submit BDEV_OP_WRITE_LBA(lba=1, nblocks=1) -> assert 4096
+           LBA 0 is the PDXB superblock: lba = its scratch block NVME_BOOT_SCRATCH_RW
+             (nvme_boot_disk_scratch_lba); no scratch extent -> skip to teardown
+           submit BDEV_OP_WRITE_LBA(lba, nblocks=1) -> assert 4096
            zero the buffer
-           submit BDEV_OP_READ_LBA(lba=1, nblocks=1) -> assert 4096
+           submit BDEV_OP_READ_LBA(lba, nblocks=1) -> assert 4096
            assert buffer[0..4095] all == 0xA5
            teardown: revoke ctrl cap (cascades through everything)
 ```

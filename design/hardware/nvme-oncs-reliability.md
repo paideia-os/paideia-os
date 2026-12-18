@@ -1114,8 +1114,9 @@ Same shape as M3's wire-mode extension:
 ```
     23  after M1/M2/M3 bring-up (pair reaches SQ_LIVE), issue
         BDEV_OP_FLUSH on a real namespace; assert 0 return
-    24  issue BDEV_OP_TRIM with a single 128-block range starting
-        at LBA 1024; assert 0 return
+    24  read LBA 0 (the PDXB superblock); issue BDEV_OP_TRIM with one
+        128-block range at its scratch blocks NVME_BOOT_SCRATCH_TRIM;
+        assert 0 return. No scratch extent -> no TRIM
     25  fetch SMART via nvme_log_smart_fetch; assert byte 0
         (critical_warning) == 0 on a fresh QEMU nvme drive
     26  fetch error-info via nvme_log_error_info_fetch; assert

@@ -1,6 +1,6 @@
 # PdxFS-lite v0 — On-disk Format
 
-**Status:** Draft v0.1
+**Status:** Retired. No tool writes this format and the kernel has no reader; the T14 image's rootfs is PDXB (`volume-fs-substrate.md`). Kept as PDXB's ancestor.
 **Date:** 2026-08-11
 **Round:** R25 (PdxFS-lite persistent FS MVP)
 **Milestone:** R25.M1 — On-disk format + superblock

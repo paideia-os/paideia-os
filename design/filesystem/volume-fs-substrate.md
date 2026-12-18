@@ -92,7 +92,9 @@ The layout is a block-backed realisation of `design/filesystem/pdxfs-lite-format
 | 120    | 8    | `snap_head`          | u64 LE    | Reserved for R53 snapshot-persistence; zero at R52 mkfs.                |
 | 128    | 32   | `sig_key_hash`       | u8[32]    | BLAKE3 fingerprint of the ML-DSA-65 public key that signed inodes.       |
 | 160    | 152  | `ext`                | see below | libpdx-volume extension anchors; zero when unused.                       |
-| 312    | 384  | `_reserved`          | u8[384]   | Zeroed at mkfs; reserved for future fields (must stay zero at mount).   |
+| 312    | 8    | `scratch_lba`        | u64 LE    | First block of the scratch extent; 0 when there is none.                |
+| 320    | 8    | `scratch_bcount`     | u64 LE    | Scratch extent span in blocks; 0 = no scratch extent.                    |
+| 328    | 368  | `_reserved`          | u8[368]   | Zeroed at mkfs; reserved for future fields (must stay zero at mount).   |
 | 696    | 3400 | `sig`                | u8[3400]  | ML-DSA-65 signature covering bytes `[0, 696)`. (3309 B sig + 91 B slack.)|
 | **Total** | **4096** |             |            | Fills one block exactly.                                                 |
 
@@ -100,6 +102,7 @@ The layout is a block-backed realisation of `design/filesystem/pdxfs-lite-format
 - `magic` distinguishes a block-backed v1 volume from either the R25 lite-format (`"PDXL"`) or arbitrary block content. A `"PDXL"` block is a mount-time refusal at R52 (a user's next step is `mkfs --upgrade` — see §4.5).
 - `sig_key_hash` binds the volume to a specific signing key at mkfs time. Every inode's tail signature verifies against this key; mount refuses if `sig_key_hash` does not match the key material the loader passed in `KIND_SIG_KEY` (see §6.4).
 - `_reserved` MUST be zero at mount. A non-zero reserved byte indicates a from-the-future superblock; refuse rather than silently ignore.
+- The scratch extent belongs to no filesystem structure: boot witnesses that must write the disk use it (`NVME_BOOT_SCRATCH_*`, `drivers/nvme/boot_disk.pdx`). mkfs places `PDXB_SB_SCRATCH_BCOUNT_DEFAULT` blocks between the journal and `data_lba`, so the allocator, which indexes from `data_lba`, never reaches them, and only when at least twice that many blocks follow the journal. Mount refuses an extent outside `[journal_lba + journal_bcount, data_lba)`. The fields were carved from `_reserved` without a version bump, like `ext`: an older volume reads as having none.
 - `sig` scope is bytes `[0, 696)` with flags bit0 and `mount_gen` read as zero: the kernel writes that session state at umount and holds no signing key. Adding a field means bumping `version` and re-writing `sig`.
 - **Signature policy.** Probe checks the signature before it registers a volume, so no mount path skips it (`sb_sig_check`, `superblock_sig.pdx`). An all-zero `sig` area means unsigned: it is accepted only while `driver_sig_scaffold_epoch()` is 1, the kernel-wide switch that also admits unsigned driver blobs, and it refuses with `PDXB_SB_UNSIGNED` once the epoch ends. A present signature must verify under the keyring's `KEYRING_ROLE_PAIDEIA_ROOT` key, and the slack after it must be zero; anything else, including a kernel built without an ML-DSA verifier, refuses with `VOL_MOUNT_KEY_MISMATCH` and audits `AUD_VOLUME_SIG_MISMATCH`. A bad signature is never downgraded to "unsigned". Selecting the key by `sig_key_hash` through `KIND_SIG_KEY` (§6.4) replaces the fixed role when the loader seeds that cap.
 - The clean-unmount bit is cleared, and flushed, before the first journal or data write of a mount lands (`sb_mark_dirty`); umount sets it again after persisting the journal checkpoint in the head block's header (§4.3).
@@ -234,7 +237,7 @@ The probe module is idempotent: probing a device twice at the same mount_gen fin
 
 The mount-table entry layout is unchanged; the 16-bit reserved field at bits `[48:64]` per `mount.pdx` §Layout constants is populated with the `KIND_VOLUME` row index for `PDXFS_BLOCK` mounts, giving the mount table a stable pointer back to the volume registry. `backend_registry.pdx`'s `backend_ops_table` dispatch gains a `cmp rdi, 5; je bot_pdxfs_block` arm returning the address of a new `_pdxfs_block_vops` table (mirrors `_tmpfs_vops` shape).
 
-Mount slot 0 (the ROOT slot) is reserved for the root volume (§3.3). Additional volumes take slots 1..7; the current 8-slot limit is preserved. R53 may widen the mount table if multi-namespace boots exceed 7 non-root volumes.
+Mount slot 0 is VFS `/` (tmpfs) for the whole boot; PDXB volumes, the root included (§3.3), take free slots. The 8-slot limit is preserved.
 
 ### 3.3 Root volume selection
 
@@ -244,7 +247,7 @@ At bring-up, the kernel must choose one probed volume as the root. Three inputs 
 2. **Superblock flag `bit1 root-volume`.** In dev/test flows where no bootloader hint is present, the probe picks the first volume whose superblock flag says "I am a root". A dev-mode mkfs script sets this flag; a signed-bootloader mkfs does not (the bootloader carries the identity).
 3. **Fallback: single-device disambiguation.** If exactly one volume was probed and neither of the above yielded a choice, that volume is root. If more than one volume was probed and neither yielded a choice, boot panics with a `PDXFS ROOT AMBIGUOUS` message and lists the UUIDs.
 
-Once root is chosen, its `KIND_VOLUME` row is installed at mount slot 0 with `MOUNT_FLAG_VALID | MOUNT_FLAG_ROOT`, and the root inode (index 1) is opened as the root directory vnode.
+Once root is chosen it is mounted once, in a free slot, and stays mounted for the boot. `root_volume.pdx` records which slot (`pdxb_root_slot`, `pdxb_root_row`, `pdxb_root_bdev`); the txn, flush and witness paths find the root there, never by slot number. The boot mounts it right after the last witness that resets the NVMe tables (`pdxb_boot_root_mount`), and `mount_bootstrap` keeps that mount. Unmounting the root slot ends the designation (`pdxb_root_forget`). A volume row is mounted at most once (`PDXB_VOLUME_BUSY`), and its `device_slot` is the bdev it was last mounted through.
 
 ### 3.4 Multi-volume support
 
@@ -366,7 +369,7 @@ osarch has claimed 0x198..0x19F for HW KINDs at R51 (see companion doc). Softarc
 
 The R48b `KIND_PDXFS_FILE` row is `{header, inode_no, byte_len, mode_bits, created_ns, mtime_ns, refcount}` = 48 B. R52 extends the row to 64 B by adding two fields at the end:
 
-- `[+48]  volume_slot: u64` — the `_pdxfs_volume_table` row index this file's inode lives in. `0xFF` for an in-memory-only file (tmpfs compatibility).
+- `[+48]  volume_slot: u64` — the KIND_VOLUME row id (`kind_volume.pdx`) of the volume this file's inode lives in, never a cap slot: `VOL_OP_QUERY_HANDLE_COUNT` and the umount EBUSY gate count by row. `0xFF` for an in-memory-only file (tmpfs compatibility). KIND_INODE_HANDLE's `vol_slot` is the same row id.
 - `[+56]  inode_lba: u64` — the on-disk LBA of the inode-table block containing this file's inode. `0` if `volume_slot == 0xFF`.
 
 Row-size widening is a controlled change: the R48b substrate-prep discipline in `design/user/pdxfs-kinds.md` §4 step 8 requires updating the file's `_pdxfs_file_table` bounds check + the confine-one list in `tools/build.sh`. R52.M4 makes this change; the existing 16-row cap is preserved (16 × 64 = 1024 B).

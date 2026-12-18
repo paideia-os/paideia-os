@@ -1,112 +1,202 @@
-// src/user/pdx_produce.pdx -- R121.M5 (paideia-os #2499) canary producer
-//
-// Exercises sys_pipe_edge_send (SC+ ID 131) three times against a
-// well-known edge_cap_slot=1 and mem_cap_slot=2 in the caller's own
-// cap_table.
-//
-// R121.M5 CAP-MINT GAP (documented, not fixed here):
-//
-//   pipeline_edge_alloc + pipe_edge_bind are kernel-side primitives with
-//   no user-facing syscall today (src/kernel/core/cap/pipeline_edge.pdx
-//   §12 header note: "pipeline_edge_alloc: Not reachable via cap_invoke
-//   (no MINT right at M1)"). Consequently no ring-3 caller can mint a
-//   KIND_PIPELINE_EDGE cap into its own cap_table, and the shell cannot
-//   feed valid edge caps to this canary. sys_pipe_edge_send therefore
-//   returns -EBADF (0xFFFFFFFFFFFFFFF7 -- edge_cap_slot resolves to a
-//   descriptor with kind != KIND_PIPELINE_EDGE).
-//
-//   That is the point of this canary at M5: it exercises the SYSCALL
-//   dispatch arm end-to-end (SysV shim -> IDT sysenter -> kernel
-//   dispatcher's cmp/je for ID 131 -> pipe_edge_send -> refuse arm
-//   PET_SEND_BAD_ROW -> -EBADF back through SYSRET), independent of
-//   the still-absent mint plumbing. Follow-up landings (R121.M5+ or
-//   R123) add sys_pipe_edge_mint / sys_pipe_edge_bind syscalls, at
-//   which point the shell's exec_child_pipeline_typed_entry can seed
-//   real caps before fork and this canary starts observing 0 returns
-//   instead of -EBADF -- without any change to the canary itself.
-//
-// Self-contained _start (no syscall_shim linkage). Same one-file-one-
-// ELF discipline as child_hello.pdx / true.pdx / echo_server.pdx --
-// tools/build/build-user.sh classifies pdx_produce.o into its own object set
-// so the shim's other wrappers are not dragged in.
-//
-// SC+ IDs (frozen per src/user/syscall_shim.pdx):
-//   12  = sys_debug_puts(buf, count)      -- fingerprint emit
-//   60  = sys_exit(status)                -- terminate
-//   131 = sys_pipe_edge_send(edge, mem)   -- the actual R121.M5 exercise
-//
-// Fingerprints (each terminated by '\n', wire length excludes NUL):
-//   pdx-produce start N=3
-//   pdx-produce send i=0     ... pdx-produce send i=1 ... pdx-produce send i=2
-//   pdx-produce done
-//
-// A grep for `pdx-produce start N=3` in the boot klog is byte-proof
-// that the LEFT child of an exec_child_pipeline_typed_entry actually
-// execve'd this ELF; a grep for `pdx-produce done` proves the child
-// ran to completion (all three send attempts returned and exit(0)
-// executed).
+// /bin/pdx-produce: ring-3 witness of the pipe-edge boundary (design/ipc/wait-free-dataflow.md §8.8).
+// As the left stage of a shell typed pipe it takes the producer end the shell offered (syscall 149).
+// Run alone, it builds that pipe itself: mints a boundary pair, offers the consumer end and forks
+// /bin/pdx-consume. Either way it sends PP_FRAMES frames through the kernel copy path (146), twice the
+// ring depth, so -EAGAIN backpressure is crossed. Prints one result line; a failure names its step and
+// is the exit status. Raw syscalls: 12, 24 yield, 56 fork, 59 execve, 60 exit, 61 wait4, 133, 145-147, 149.
 
 module PdxProduce = structure {
-  // Wire lengths are the byte counts sent (no NUL, no newline). Storage
-  // widths are the full literal, NUL included (T0576 rejects a shorter N).
-  pub let pp_msg_start     : [u8; 23] = "pdx-produce start N=3\n\0"
-  pub let pp_msg_start_len : u64      = 21
-  pub let pp_msg_send0     : [u8; 22] = "pdx-produce send i=0\n\0"
-  pub let pp_msg_send1     : [u8; 22] = "pdx-produce send i=1\n\0"
-  pub let pp_msg_send2     : [u8; 22] = "pdx-produce send i=2\n\0"
-  pub let pp_msg_send_len  : u64      = 20
-  pub let pp_msg_done      : [u8; 18] = "pdx-produce done\n\0"
-  pub let pp_msg_done_len  : u64      = 16
+  pub let PP_SCHEMA : u64 = 0x121F           // SH_TYPED_PIPE_SCHEMA in src/user/dispatch.pdx
+  pub let PP_FRAMES : u64 = 32
+  pub let PP_BUDGET : u64 = 0x40000          // -EAGAIN retries before the run is called stuck
+
+  // The boundary witness's plain 64-byte frame; word 7 is free and carries the ordinal.
+  pub let pp_fixture : [u64; 8] = [0x0000000700000000, 0x0003000200000000, 0x0000000000B0DA01, 0x0000000000000001, 0x0000004200000009, 0, 0, 0]
+
+  pub let pp_msg_ok      : [u8; 33] = "pdx-produce boundary ok sent=32\n\0"
+  pub let pp_msg_fail    : [u8; 32] = "pdx-produce boundary fail step=\0"
+  pub let pp_path        : [u8; 17] = "/bin/pdx-consume\0"
+  pub let pp_name        : [u8; 12] = "pdx-consume\0"
+
+  pub let mut pp_frame   : [u64; 8] = uninit @align(64)
+  pub let mut pp_argv    : [u64; 2] = uninit @align(8)
+  pub let mut pp_status  : u64 = 0
+  pub let mut pp_step    : [u8; 2] = uninit @align(8)
 
   pub let _start : () -> () !{mem, sysreg} @{fs, sched, cap} =
     fn () -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs, sched, cap},
-      justification: "Canary producer: three sys_pipe_edge_send calls on placeholder cap slots, each followed by a fingerprint, then pp_msg_done and sys_exit(0). Send results are ignored; the canary exercises the syscall dispatch path, and pp_msg_done shows all three sends returned.",
+      justification: "Producer half of the ring-3 boundary witness; every syscall result is checked and the first failure ends the run.",
       block: {
-        // --- pp_msg_start via sys_debug_puts ---
-        lea rdi, [rip + pp_msg_start];
-        mov rsi, 21;
+        lea rsi, [rip + pp_fixture];
+        lea rdi, [rip + pp_frame];
+        xor rcx, rcx;
+      pp_copy:
+        mov rax, [rsi + rcx * 8];
+        mov [rdi + rcx * 8], rax;
+        add rcx, 1;
+        cmp rcx, 8;
+        jb  pp_copy;
+
+        mov rdi, 2;                      // PE_HANDOFF_TAKE
+        mov rsi, 0x121F;                 // PP_SCHEMA
+        xor rdx, rdx;                    // PE_ROLE_PROD
+        mov rax, 149;
+        syscall;
+        cmp rax, 256;
+        jae pp_alone;
+        mov rbx, rax;                    // prod, from the shell
+        xor r13, r13;                    // no consumer of ours to reap
+        jmp pp_pump;
+
+      pp_alone:
+        mov rdi, 0x121F;
+        xor rsi, rsi;                    // PE_ROLE_PROD
+        mov rdx, 7;                      // R_PE_ALL
+        mov rax, 133;
+        syscall;
+        cmp rax, 256;
+        jae pp_f1;
+        mov rbx, rax;                    // prod
+        mov rdi, 0x121F;
+        mov rsi, 1;                      // PE_ROLE_CONS
+        mov rdx, 7;
+        mov rax, 133;
+        syscall;
+        cmp rax, 256;
+        jae pp_f1;
+        mov r12, rax;                    // cons
+
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rax, 145;
+        syscall;
+        cmp rax, 0;
+        jne pp_f2;
+        mov rdi, 1;                      // PE_HANDOFF_OFFER
+        mov rsi, r12;
+        mov rdx, 2;                      // R_PE_RECV only
+        mov rax, 149;
+        syscall;
+        cmp rax, 0;
+        jne pp_f3;
+
+        mov rax, 56;
+        syscall;
+        cmp rax, 0;
+        je  pp_child;
+        mov r10, rax;
+        shr r10, 32;
+        cmp r10, 0;
+        jne pp_f4;
+        mov r13, rax;                    // consumer pid
+
+      pp_pump:
+        xor r14, r14;                    // ordinal
+        xor r15, r15;                    // retries
+      pp_send:
+        cmp r14, 32;                     // PP_FRAMES
+        jae pp_sent;
+        lea rax, [rip + pp_frame];
+        mov [rax + 56], r14;
+        mov rdi, rbx;
+        lea rsi, [rip + pp_frame];
+        mov rdx, 64;
+        mov rax, 146;
+        syscall;
+        cmp rax, 0;
+        je  pp_sent_one;
+        mov r10, 0xFFFFFFFFFFFFFFF5;     // -EAGAIN
+        cmp rax, r10;
+        jne pp_f5;
+        add r15, 1;
+        cmp r15, 0x40000;                // PP_BUDGET
+        jae pp_f6;
+        mov rax, 24;
+        syscall;
+        jmp pp_send;
+      pp_sent_one:
+        add r14, 1;
+        jmp pp_send;
+
+        // Our consumer has taken its end by now (it drained), so that end no longer answers to us.
+        // A shell stage's sibling consumer is the shell's to reap.
+      pp_sent:
+        cmp r13, 0;
+        je  pp_ok;
+        mov rdi, r12;
+        lea rsi, [rip + pp_frame];
+        mov rdx, 64;
+        mov rax, 147;
+        syscall;
+        mov r10, 0xFFFFFFFFFFFFFFF7;     // -EBADF
+        cmp rax, r10;
+        jne pp_f7;
+
+        mov rdi, r13;
+        lea rsi, [rip + pp_status];
+        xor rdx, rdx;
+        xor r10, r10;
+        mov rax, 61;
+        syscall;
+        cmp rax, r13;
+        jne pp_f8;
+        mov rax, [rip + pp_status];
+        cmp rax, 0;
+        jne pp_f9;
+
+      pp_ok:
+        lea rdi, [rip + pp_msg_ok];
+        mov rsi, 32;
         mov rax, 12;
         syscall;
-
-        // --- send i=0 ---
-        mov rdi, 1;                      // edge_cap_slot placeholder
-        mov rsi, 2;                      // mem_cap_slot placeholder
-        mov rax, 131;                    // SC+ ID sys_pipe_edge_send
+        xor rdi, rdi;
+        mov rax, 60;
         syscall;
-        lea rdi, [rip + pp_msg_send0];
-        mov rsi, 20;
+        hlt;
+
+      pp_child:
+        lea rax, [rip + pp_name];
+        lea rcx, [rip + pp_argv];
+        mov [rcx + 0], rax;
+        xor rax, rax;
+        mov [rcx + 8], rax;
+        lea rdi, [rip + pp_path];
+        lea rsi, [rip + pp_argv];
+        xor rdx, rdx;
+        mov rax, 59;
+        syscall;
+        mov rdi, 127;
+        mov rax, 60;
+        syscall;
+        hlt;
+
+      pp_f1: mov rcx, 0x31; jmp pp_fail;
+      pp_f2: mov rcx, 0x32; jmp pp_fail;
+      pp_f3: mov rcx, 0x33; jmp pp_fail;
+      pp_f4: mov rcx, 0x34; jmp pp_fail;
+      pp_f5: mov rcx, 0x35; jmp pp_fail;
+      pp_f6: mov rcx, 0x36; jmp pp_fail;
+      pp_f7: mov rcx, 0x37; jmp pp_fail;
+      pp_f8: mov rcx, 0x38; jmp pp_fail;
+      pp_f9: mov rcx, 0x39;
+      pp_fail:
+        lea rax, [rip + pp_step];
+        mov_b [rax + 0], rcx;
+        mov rcx, 0x0A;
+        mov_b [rax + 1], rcx;
+        lea rdi, [rip + pp_msg_fail];
+        mov rsi, 31;
         mov rax, 12;
         syscall;
-
-        // --- send i=1 ---
-        mov rdi, 1;
+        lea rdi, [rip + pp_step];
         mov rsi, 2;
-        mov rax, 131;
-        syscall;
-        lea rdi, [rip + pp_msg_send1];
-        mov rsi, 20;
         mov rax, 12;
         syscall;
-
-        // --- send i=2 ---
-        mov rdi, 1;
-        mov rsi, 2;
-        mov rax, 131;
-        syscall;
-        lea rdi, [rip + pp_msg_send2];
-        mov rsi, 20;
-        mov rax, 12;
-        syscall;
-
-        // --- pp_msg_done ---
-        lea rdi, [rip + pp_msg_done];
-        mov rsi, 16;
-        mov rax, 12;
-        syscall;
-
-        // --- sys_exit(0) ---
-        mov rdi, 0;
+        lea rax, [rip + pp_step];
+        xor rdi, rdi;
+        mov_b rdi, [rax + 0];
+        sub rdi, 0x30;
         mov rax, 60;
         syscall;
         hlt

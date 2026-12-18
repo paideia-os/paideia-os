@@ -18,7 +18,7 @@ FMT = REPO_ROOT / "src" / "kernel" / "core" / "fs" / "pdxfs" / "superblock_fmt.p
 ITABLE = REPO_ROOT / "src" / "kernel" / "core" / "fs" / "pdxfs" / "inode_table.pdx"
 SIG_KEY = REPO_ROOT / "tests" / "qemu" / "keys" / "pdxb-dev.mldsa65.priv"
 SIZE_MIB = 8
-REGIONS = ("ITABLE", "ALLOC", "JOURNAL", "DATA")
+REGIONS = ("ITABLE", "ALLOC", "JOURNAL", "SCRATCH", "DATA")
 
 failures: list[str] = []
 

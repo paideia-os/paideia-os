@@ -1,95 +1,119 @@
 ---
-issue: 2117
-round: R90-XREPO.011.M1-001
-parent: 1997
+issue: 2759
+history: "#2117 (R90-XREPO.011.M1-001) landed the (kind, obj) key; #2759 replaced sched_wait/sched_block with prepare/commit"
 subsystem: 10 -- Scheduler
-prereq:
-  - "#567 (R15.M7-006 sched_block/sched_wake primitives -- reused verbatim)"
-  - "#544 (task-slab pool + task_slab_of_pid arithmetic)"
-  - "state.pdx TASK_STATE_WAITING = 2 (reused)"
-blocks:
-  - "R90-XREPO.011.M1-003 (elevate-broker dispatch loop, blocks on a wait key rather than spin-polling)"
 touching:
-  - src/kernel/core/sched/wait.pdx                 (new; the primitive itself)
-  - src/kernel/core/klog/keys.pdx                  (tag_sched_wait_ok, tag_sched_wake_ok, k_kind)
-  - tools/gates/rules/fingerprint-allowlist.tsv    (rows for the two OK tokens)
-related:
-  - design/kernel/r15-m7-006-block-wake.md         (sched_block / sched_wake -- the substrate reused)
-  - src/kernel/core/sched/wake_block.pdx           (sched_block / sched_wake bodies)
-  - src/kernel/core/sched/state.pdx                (TASK_STATE_WAITING = 2; canonical state enum)
+  - src/kernel/core/sched/sched_wait.pdx      (prepare, cancel, commit, waiter-slot clear, sched_wake_kind)
+  - src/kernel/core/sched/wake_block.pdx      (sched_wake_cas, sched_wake)
+  - src/kernel/core/syscall/handlers/sys_kill.pdx (SIGSTOP / SIGCONT by CAS)
+  - src/kernel/core/sched/sched_wait_ns.pdx   (timed prepare and the tick sweep)
+  - tests/kernel/sched/wait_wake_protocol.pdx (L1: wakes injected between every two steps)
 ---
 
-# R90-XREPO.011.M1-001 -- kernel-side scheduler wait primitive (#2117)
+# Scheduler wait protocol
 
-## 1. Scope
+## 1. Protocol
 
-Land a kernel-internal wait/notify pair keyed by a `(wait_kind, wait_object_ptr)` pair so a kernel service (starting with `svc.elevate-broker`) can block a worker thread until a request arrives on a channel it owns, and an ISR / cap-op / peer task can wake exactly the threads parked on that key.
-
-This is **NOT a syscall** at this round. The primitive is called only from kernel-side service code and ISR tails. A user-facing `sys_sched_wait` (per the original parent-issue text) is intentionally deferred: the elevate broker itself runs as a kernel-side dispatch loop at this milestone, and exposing a naked wait/notify to userland at the same instant would force the ABI question (namespaced wait-object handles, capability-gated notify authority) before there is a second in-tree consumer to shape the answer.
-
-The primitive is:
-
-- `sched_wait(kind, obj) -> ()` -- self-suspend the caller on `(kind, obj)`. Records the pair in the caller's TCB, emits a fingerprint, invokes `sched_block` (which flips the state to `TASK_STATE_WAITING`, dequeues from the runqueue, and switches to the next runnable task). Returns to the caller when a matching `sched_wake_kind` fires.
-- `sched_wake_kind(kind, obj) -> u64` -- scan the task pool for tasks that are `TASK_STATE_WAITING` with `(wait_kind == kind, wait_object == obj)`, clear their wait fields, and hand each of them to `sched_wake` (which flips state -> `RUNNABLE` and enqueues). Returns the count of tasks woken. Emits a fingerprint iff count > 0.
-
-## 2. Wait kinds (open enum)
-
-Values live in `wait.pdx` under `SchedWait`:
-
-| Value | Symbol                            | Meaning |
-|------:|-----------------------------------|---------|
-| 0x00  | `SCHED_WAIT_NONE`                 | Sentinel. `sched_wait(0, _)` and `sched_wake_kind(0, _)` are refused (no-op that returns 0). Reserved as the freshly-zeroed value every TCB carries out of `task_new`'s `rep stosq`, so no unbound task ever satisfies a real key. |
-| 0x01  | `SCHED_WAIT_ELEVATE_CHANNEL_RX`   | Elevate broker's channel-receive parking key. `obj` = address of the per-broker channel state struct (or endpoint row PA). |
-
-New kinds land here as consumers show up. Adding a value is one line under `SchedWait` and does not require a new module or file.
-
-## 3. TCB fields
-
-Two new fields inside the 2224-byte task_struct slab, both u64, both covered by `task_new`'s existing 278-qword `rep stosq` zero-fill:
-
-- `TASK_OFF_WAIT_KIND = 448` (u64) -- current wait key kind, 0 if not waiting.
-- `TASK_OFF_WAIT_OBJECT = 456` (u64) -- current wait object pointer / opaque id, 0 if not waiting.
-
-**Placement rationale.** The 6-byte gap at `+122..+127` documented in `task_pool.pdx`'s "Adopted slots" table is too small for a `(u64, u64)` pair, and no other free 16-byte-aligned slot exists below `TASK_OFF_CWD` (`+160`). The next free region is above the fd_table (`+168..+423`) and the runqueue link words (`+432`, `+440`). `+448..+463` is 8-aligned, verified clean via a full grep of `+448` / `+456` against `src/kernel/**/*.pdx` at landing (no other consumer). Both slots sit inside the struct the `[task-pool-bounds]` rules pin (`tools/gates/rules/bounds.tsv`), so a future field-offset audit will pick them up automatically.
-
-The fields are **written by**:
-- `sched_wait` on entry (store non-zero key), and again on resume (zero back out defensively).
-- `sched_wake_kind` on match (zero back out before calling `sched_wake`, so a spurious re-wake of the same key does not double-fire).
-
-Nothing else touches them.
-
-## 4. Race posture (single-CPU, no preemption)
-
-At R15.M7 the sched substrate has no timer preemption (#565 blocked on #662), and paideia-os today boots `-smp 1`. `sched_wait`'s (store wait-key, block) sequence and `sched_wake_kind`'s (scan, match, wake) sequence run with interrupts enabled but with no concurrent scheduler to observe an intermediate state. The classic wakeup race is therefore structurally impossible today.
-
-When preemption lands (R15.M7's own §7.2 deferred `cli`/`popfq` window inside `sched_block`) the same window subsumes this primitive: the wait-key store happens before `sched_block`'s state-flip, and the state-flip + dequeue are the atomic boundary. A future SMP round will need to widen this into a per-wait-key spinlock; that is not this milestone.
-
-## 5. Fingerprints
-
-Emitted from inside the primitive itself (not from a boot witness):
-
-- `sched wait ok [legacy: SCHED WAIT OK] -- kind=<n>` -- at `sched_wait` entry, after the wait-key store, before the `sched_block` call. Proves the primitive was entered with a well-formed key.
-- `sched wake ok [legacy: SCHED WAKE OK] -- kind=<n>` -- at `sched_wake_kind` exit, iff at least one waiter was woken. Proves the notify path fired and matched.
-
-Both tags carry a standalone uppercase `OK` token in their bracketed legacy alias, so `tools/gates/verify-fingerprint-coverage.py` demands either a golden line or a row in `tools/gates/rules/fingerprint-allowlist.tsv`. This round lands the rows, since no caller reaches the emit until the elevate broker dispatch loop (R90-XREPO.011.M1-003); they retire when the sibling milestone lands its own witness and a golden line pins the fingerprints.
-
-## 6. Signatures + register discipline
+A wait is three calls, so the condition is re-checked after the waiter is visible to wakers:
 
 ```
-pub let sched_wait      : (u64, u64) -> ()  !{mem, sysreg} @{sched}
-pub let sched_wake_kind : (u64, u64) -> u64 !{mem, sysreg} @{sched}
+register (wait key, or a subsystem waiter slot)
+sched_wait_prepare(kind, obj)          RUNNABLE -> PREPARED, still on its runqueue
+if condition: sched_wait_cancel()      PREPARED -> RUNNABLE
+else:         sched_wait_commit()      unlink, PREPARED -> WAITING, switch away
+loop: re-check the condition (a wait may end spuriously)
 ```
 
-- `sched_wait(kind, obj)` -- 3-push prologue (rbx/r12/r13), entry rsp%16==8 -> rsp%16==0 for nested calls. r12=kind, r13=obj (both callee-save so they survive `klog_s1_d1` and `sched_block`).
-- `sched_wake_kind(kind, obj)` -- 5-push prologue (rbx=scan idx, r12=kind, r13=obj, r14=woken count, r15=matched slab), entry rsp%16==8 -> rsp%16==0. All five must survive `task_slab_of_pid`, `sched_wake`, and `klog_s1_d1` (only rbx/r12-r15 are guaranteed preserved across a SysV call).
+Wakers publish the condition, then end the wait with `sched_wake(t)` (directly, after taking a
+waiter slot, or through `sched_wake_kind(kind, obj)`). Every transition is a `lock cmpxchg` on the
+task's state word (TCB +8):
 
-## 7. Naming: `sched_wake_kind`, not `sched_wake`
+| From      | To        | By                          | Runqueue                          |
+|-----------|-----------|-----------------------------|-----------------------------------|
+| RUNNABLE  | PREPARED  | prepare                     | stays linked                      |
+| PREPARED  | RUNNABLE  | cancel, or a wake           | stays linked; nobody enqueues     |
+| PREPARED  | WAITING   | commit, after its unlink    | unlinked                          |
+| WAITING   | RUNNABLE  | a wake                      | the CAS winner enqueues it        |
 
-The parent issue's task text names the notify primitive `sched_wake`. There is already a `sched_wake(target_tcb)` in `sched/wake_block.pdx` (R15-M7-006) that takes a target TCB and is called at ~7 sites (`sys_ipc_send`, `sys_kill`, `uart_rx_notify_wake_if_waiter`, `driver_restart_wake_pending`, `sched_block_witness_helper`). Renaming that primitive to make room for the new one is a large blast radius for a naming preference; giving the new one a distinct name is the local cost. `sched_wake_kind` is chosen for the parity with `sched_wait` (both indexed by the same key) and to keep grep discoverability: any file calling `sched_wake_kind` is unambiguously the new key-indexed primitive.
+Invariants: a PREPARED task is logically on a runqueue, a WAITING task never is, and exactly one
+party enqueues a task leaving WAITING. If a wake wins while commit is unlinking, commit's CAS fails
+and it re-links itself. Commit masks interrupts from its state check to the switch, so a same-CPU
+ISR cannot touch the runqueue mid-unlink; other CPUs are ordered by the CAS alone.
 
-## 8. Out of scope
+Wakers never write the waiter's key; the waiter clears its own on the way out.
 
-- **`sys_sched_wait` syscall.** The user-facing sysno is deferred until at least one non-kernel consumer needs it. Filed as follow-up under the R90-XREPO.011 umbrella (parent #1997).
-- **Boot witness.** The parent-issue text names a two-thread park/notify witness; that lands with the sibling elevate-broker dispatch loop milestone (R90-XREPO.011.M1-003), which naturally exercises the primitive end-to-end.
-- **Timeout parameter.** `sched_wait` blocks unconditionally. A `sched_wait_timed(kind, obj, deadline_ns)` variant that pairs with TSC-deadline expiry is future work; today the elevate broker's own request-level `expire_ns` field on the KIND_ELEVATE_CHANNEL row is the timeout surface.
-- **Priority-inheritance wake.** `sched_wake_kind` wakes in scan order (low pid first). A future round will re-order by requester priority once the priority substrate lands beyond R11's placeholder.
+Precedent: Linux `prepare_to_wait`/`finish_wait` with `try_to_wake_up` (Documentation/memory-barriers.txt,
+"SLEEP AND WAKE-UP FUNCTIONS"), with the wait-queue lock replaced by a per-task CAS state word. Eventcounts
+(Reed and Kanodia, "Synchronization with Eventcounts and Sequencers", CACM 22(2), 1979) were the other
+lock-free candidate. They need a counter in every wait object, and the objects here are rings, endpoints,
+slots and pids. The state word needs no per-object storage. As with futexes (Franke, Russell and
+Kirkwood, OLS 2002), the waiter re-checks after it becomes visible instead of holding a lock across the check.
+
+## 2. Ordering
+
+The waiter stores its registration, then does a locked CAS (a full barrier on x86), then loads the
+condition. The waker stores the condition, then executes a full barrier, then loads the waiter's state
+or slot. Either the waiter's re-check sees the condition, or the waker sees PREPARED or WAITING.
+Both cannot miss each other: this is the store-buffering litmus test, which is forbidden once both
+sides are fenced (x86-TSO: Sewell et al., CACM 53(7), 2010).
+
+On the waker side, the barrier is the `xchg` that takes a waiter slot, the `mfence` at the top of
+`sched_wake_kind` and `sched_wake_cas`, or the `mfence` in `sys_exit_body` before it reads the
+parent's state. `sys_pipe_edge_recv_body` fences between minting a credit and reading the parked count.
+
+## 3. Waiter slots
+
+A subsystem that wakes one known task keeps a slot instead of a wait key: the UART RX waiter, the
+endpoint `waiter_tcb`, the TCP recv and accept tables, and `_poll_waiter_tcb`.
+
+- **Register:** the waiter writes its TCB into the slot. Single-waiter slots register with
+  `lock cmpxchg` against 0; a second waiter gets `-EAGAIN`.
+- **Take:** the waker takes the slot with `xchg`, so two wakers cannot both wake one registration.
+- **Unregister:** the waiter drops its own registration with `sched_waiter_clear`, a compare-and-clear
+  against its own TCB, so it cannot erase a newer one.
+
+Kinds for the `(kind, obj)` key (TCB +448/+456; 0 is refused by `sched_wake_kind`):
+
+| Kind | Symbol                          | Woken by                       |
+|-----:|---------------------------------|--------------------------------|
+| 0    | `SCHED_WAIT_NONE`               | (anonymous: slot waits, wait4) |
+| 1    | `SCHED_WAIT_ELEVATE_CHANNEL_RX` | `sched_wake_kind`              |
+| 2    | `SCHED_WAIT_PAGE_FLIP`          | `pgfl_deliver_vblank`          |
+| 3    | `SCHED_WAIT_TIMER_NS`           | `sched_wait_ns_sweep` (+480 deadline) |
+| 4    | `SCHED_WAIT_SLOT_CAP`           | the slot-cap consumer's recv   |
+
+## 4. Job control
+
+STOPPED (5) is off every runqueue. SIGSTOP moves a task to STOPPED by CAS, and unlinks it if it was
+RUNNABLE or PREPARED. A wake never ends a stop: `sched_wake_cas` ends only PREPARED and WAITING.
+SIGCONT moves STOPPED to WAITING by CAS and calls `sched_wake`, so the usual exactly-once enqueue
+applies.
+
+A task stopped while it is running reaches commit still STOPPED. Prepare leaves it STOPPED, and
+commit parks it without an unlink. SIGCONT brings it back as a spurious wake, and the caller loops.
+
+## 5. Residual obligations for per-CPU dispatch (#2738)
+
+These are safe today because only the BSP dispatches and the APs park in `cli; hlt`. They must land
+before any AP runs tasks:
+
+- **Per-CPU runqueue locks.** `runq_enqueue`, `runq_enqueue_remote` and `runq_dequeue` are plain
+  pointer updates, and a remote wake can race the owner's pick.
+- **An on-CPU handshake.** A woken task must not run elsewhere until its switch-out finishes. This is
+  Linux's `smp_cond_load_acquire(&p->on_cpu, !VAL)` in `try_to_wake_up`. The same handshake covers
+  `wait4` reaping a child that is still switching out.
+- **Remote dequeue for SIGSTOP.** `sys_kill` unlinks from the calling CPU's runqueue only.
+  Commit's unlink and SIGSTOP's unlink of the same PREPARED task need the runqueue lock.
+- **SIGSTOP in a waker's CAS-to-enqueue window.** A wake's CAS W->R and its enqueue are two steps. A
+  SIGSTOP between them sees RUNNABLE and calls `runq_dequeue` on an unlinked task (next = prev = 0), which
+  writes CB.head = 0 and empties the queue; the waker then enqueues a STOPPED task.
+- **`prepare` under a cross-CPU SIGCONT.** A task stopped while running can have SIGCONT move it
+  S->WAITING before its `prepare` CAS; the CAS sees WAITING and `kassert_fail` panics.
+
+Both are exhibited by `tools/l2/tests/sched_wait_model.rs`, which must be updated when they are fixed.
+
+## 6. Fingerprints
+
+`sched wait ok -- kind=<n>` is emitted by prepare for keyed waits (kind not 0 or 3).
+`sched wake ok -- kind=<n>` is emitted by `sched_wake_kind` when it ended at least one wait. Neither
+is pinned by a golden yet (`tools/gates/rules/fingerprint-allowlist.tsv`).
