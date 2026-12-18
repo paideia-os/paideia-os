@@ -455,9 +455,36 @@ The return channel is itself an SPSC channel (consumer → producer); the same p
   (`libpdx-pds-parser` `PipelinePacer`, `design/shell/pipeline-stage-runtime.md`) drives the producer
   from it.
 
-Not yet enforced: the raw `pipe_edge_send` path does not consult the economy (a bypass shows up as
-`SCAP_STAT_UNMATCHED`). The economy has no syscall surface, and a paused producer polls instead of
-registering `WaitOn(slot_return)`.
+- A ring has one mode (`pet_ring_mode`): raw, credit or boundary. Arming sets credit mode, and the
+  raw `pipe_edge_send`/`recv` path then refuses with -EPERM, so the economy cannot be bypassed.
+  Syscall 132 delivers through the economy when it is armed.
+- Syscalls 141–144 (`design/user/syscall-table.md`) arm, acquire, send and disarm. A blocking
+  acquire parks on `SCHED_WAIT_SLOT_CAP` keyed by ring (`WaitOn(slot_return)`); a dequeue that
+  re-mints a credit wakes it, and so does disarm.
+- One control word per ring holds capacity, a busy bit and an in-flight count. Arm and disarm claim
+  the busy bit; acquire, send and recv run inside the count, and disarm waits for it to drain before
+  scrubbing. Credit transitions are compare-and-swap, so a failed send's rollback cannot overwrite a
+  credit re-minted in the meantime.
+
+Authority: a ring is reached only through a pipe-edge cap slot holding the right the call names
+(`pipe_edge_row_with_right`). The cap table is global and `cap_owner` is not consulted by any
+syscall, so any task that holds or guesses a slot may drive it; 141–147 inherit that posture from
+130–134. Binding per-caller ownership is a cap-table change, not a ring change.
+
+Open: the blocking acquire relies on IF being clear from the check to `sched_wait`, which holds on
+one CPU only. `sched_block` flips the state after the wait key is stored and `sched_wake_kind` takes
+no lock, so on SMP a wake in that window is lost. Today the APs run no tasks.
+Rings are never freed outside witnesses, so a boundary ring leaks its queued frame pages
+(at most 16 per ring) when both endpoints die.
+
+### 8.8 Boundary rings (R121.M3)
+
+A boundary ring carries one frame page per cell instead of a handle. `src/kernel/core/cap/pipeline_edge_boundary.pdx`
+checks each frame with the rules of `libpdx-pipeline-rt` `boundary_codec.pdx` (segment table,
+pointers, LAM tag and its attestations) before it reaches the ring, so a consumer never decodes a
+frame its own decoder would refuse. Syscalls 145–147 bind, send and receive; the raw path and the
+economy both refuse a boundary ring. The boot witness `r121_pipe_boundary.pdx` pumps 10,000 frames
+and checks every refusal class.
 
 ---
 

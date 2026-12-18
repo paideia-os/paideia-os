@@ -15,7 +15,7 @@ OBJ_DIR="${REPO_ROOT}/build/user-obj"
 #   image               link script               also links: object set, or .S in tools/build/   after link
 # An object set is classify()'s, or a row of tools/build/user-sat-sets.tsv (satellite modules).
 IMAGES=(
-    "shell                  link.ld                   -                      canary=libc,shell strip"
+    "shell                  link.ld                   pds-complete,pds-render,pds-term,ut-term canary=libc,shell strip"
     "child_hello            child_hello.ld            -                      canary=child-hello"
     "true                   true.ld                   -                      -"
     "compositor_selftest    compositor_selftest.ld    -                      -"

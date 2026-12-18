@@ -9,9 +9,21 @@ module SlotCap = structure {
   pub let SCAP_TOKEN_TAG : u64 = 0x5C
 
   // Credit state is the low byte of _scap_credit[ring * 16 + credit]; the generation sits above it.
+  // Every transition is a compare-and-swap on the whole word, so a stale writer cannot clobber it.
   pub let SCAP_CR_RETURNING : u64 = 1
   pub let SCAP_CR_HELD      : u64 = 2
   pub let SCAP_CR_SPENT     : u64 = 3
+
+  // Per-ring control word, changed only by lock xadd/cmpxchg: capacity (0 = unarmed), a BUSY bit
+  // that arm and disarm hold, and the count of operations inside the economy. Disarm scrubs only
+  // after that count drains, so a concurrent recv never mints into a dead economy.
+  pub let SCAP_CTL_CAP_MASK  : u64 = 0xFF
+  pub let SCAP_CTL_BUSY      : u64 = 0x100
+  pub let SCAP_CTL_ACTIVE    : u64 = 0x10000
+  pub let SCAP_QUIESCE_SPINS : u64 = 0x100000
+
+  // sched_wait kind for a producer parked on a ring's return channel; the object is the ring.
+  pub let SCHED_WAIT_SLOT_CAP : u64 = 4
 
   pub let SCAP_BAD_ROW      : u64 = 0xFFFFEBD0
   pub let SCAP_BAD_CAPACITY : u64 = 0xFFFFEBD1
@@ -20,6 +32,7 @@ module SlotCap = structure {
   pub let SCAP_BAD_TOKEN    : u64 = 0xFFFFEBD4
   pub let SCAP_RING_BUSY    : u64 = 0xFFFFEBD5
   pub let SCAP_DESYNC       : u64 = 0xFFFFEBD6
+  pub let SCAP_BAD_MODE     : u64 = 0xFFFFEBD7   // a boundary ring carries frame pages, not credits
   pub let SCAP_EAGAIN       : u64 = 0xFFFFFFFFFFFFFFF5   // equals PET_EAGAIN: wait for the consumer
 
   pub let SCAP_STAT_ARMS      : u64 = 0
@@ -28,13 +41,14 @@ module SlotCap = structure {
   pub let SCAP_STAT_SENDS     : u64 = 3
   pub let SCAP_STAT_MINTS     : u64 = 4
   pub let SCAP_STAT_REFUSED   : u64 = 5
-  pub let SCAP_STAT_UNMATCHED : u64 = 6   // a dequeue with no spent credit: the sender bypassed the economy
+  pub let SCAP_STAT_UNMATCHED : u64 = 6   // a dequeue with no spent credit: a record predates the economy
 
-  pub let mut _scap_capacity  : [u64; 16]  = uninit @align(64)
+  pub let mut _scap_ctl       : [u64; 16]  = uninit @align(64)
   pub let mut _scap_credit    : [u64; 256] = uninit @align(64)
   pub let mut _scap_ret_head  : [u64; 16]  = uninit @align(64)
   pub let mut _scap_ret_tail  : [u64; 16]  = uninit @align(64)
   pub let mut _scap_ret_slots : [u64; 256] = uninit @align(64)
+  pub let mut _scap_waiters   : [u64; 16]  = uninit @align(64)
   pub let mut _scap_stats     : [u64; 8]   = uninit @align(64)
 
   pub let slot_cap_init : () -> () !{mem} @{} =
@@ -45,11 +59,13 @@ module SlotCap = structure {
         xor rax, rax;
         xor rcx, rcx;
       scap_in_small:
-        lea r10, [rip + _scap_capacity];
+        lea r10, [rip + _scap_ctl];
         mov [r10 + rcx * 8], rax;
         lea r10, [rip + _scap_ret_head];
         mov [r10 + rcx * 8], rax;
         lea r10, [rip + _scap_ret_tail];
+        mov [r10 + rcx * 8], rax;
+        lea r10, [rip + _scap_waiters];
         mov [r10 + rcx * 8], rax;
         add rcx, 1;
         cmp rcx, 16;
@@ -142,6 +158,164 @@ module SlotCap = structure {
       }
     }
 
+  // Callers pass a ring scap_ring_of resolved. Clobbers rax, rcx, r9.
+  pub let scap_enter : (u64) -> u64 !{mem} @{} =
+    fn (ring: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Count one operation into an armed economy and return its capacity; an unarmed or busy economy returns 0 and stays uncounted.",
+      block: {
+        lea r9, [rip + _scap_ctl];
+        mov rcx, rdi;
+        shl rcx, 3;
+        add r9, rcx;
+        mov rax, 0x10000;                 // SCAP_CTL_ACTIVE
+        lock_xadd_q [r9], rax;
+        mov rcx, rax;
+        and rcx, 0x100;                   // SCAP_CTL_BUSY
+        cmp rcx, 0;
+        jne scap_en_leave;
+        and rax, 0xFF;                    // SCAP_CTL_CAP_MASK
+        cmp rax, 0;
+        je  scap_en_leave;
+        ret;
+      scap_en_leave:
+        mov rax, 0xFFFFFFFFFFFF0000;      // -SCAP_CTL_ACTIVE
+        lock_xadd_q [r9], rax;
+        xor rax, rax;
+        ret
+      }
+    }
+
+  pub let scap_exit : (u64) -> () !{mem} @{} =
+    fn (ring: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Count one operation out of the economy scap_enter admitted it to.",
+      block: {
+        lea r9, [rip + _scap_ctl];
+        mov rcx, rdi;
+        shl rcx, 3;
+        add r9, rcx;
+        mov rax, 0xFFFFFFFFFFFF0000;      // -SCAP_CTL_ACTIVE
+        lock_xadd_q [r9], rax;
+        ret
+      }
+    }
+
+  // want_armed 0 claims an unarmed economy (arm), 1 an armed one (disarm).
+  pub let scap_claim : (u64, u64) -> u64 !{mem} @{} =
+    fn (ring: u64) (want_armed: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Take the BUSY bit when the economy is in the wanted state, so arm and disarm never overlap each other.",
+      block: {
+        lea r9, [rip + _scap_ctl];
+        mov rcx, rdi;
+        shl rcx, 3;
+        add r9, rcx;
+      scap_cl_retry:
+        mov rax, [r9 + 0];
+        mov rcx, rax;
+        and rcx, 0x100;                   // SCAP_CTL_BUSY
+        cmp rcx, 0;
+        jne scap_cl_busy;
+        mov rcx, rax;
+        and rcx, 0xFF;
+        cmp rsi, 0;
+        jne scap_cl_want_armed;
+        cmp rcx, 0;
+        jne scap_cl_armed;
+        jmp scap_cl_try;
+      scap_cl_want_armed:
+        cmp rcx, 0;
+        je  scap_cl_not_armed;
+      scap_cl_try:
+        mov rdx, rax;
+        or  rdx, 0x100;
+        lock_cmpxchg [r9], rdx;
+        jne scap_cl_retry;
+        xor rax, rax;
+        ret;
+      scap_cl_busy:
+        mov rax, 0xFFFFEBD5;              // SCAP_RING_BUSY
+        ret;
+      scap_cl_armed:
+        mov rax, 0xFFFFEBD2;              // SCAP_ARMED
+        ret;
+      scap_cl_not_armed:
+        mov rax, 0xFFFFEBD3;              // SCAP_NOT_ARMED
+        ret
+      }
+    }
+
+  pub let scap_publish : (u64, u64) -> () !{mem} @{} =
+    fn (ring: u64) (capacity: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Release BUSY with the new capacity, keeping the in-flight count other operations move concurrently.",
+      block: {
+        lea r9, [rip + _scap_ctl];
+        mov rcx, rdi;
+        shl rcx, 3;
+        add r9, rcx;
+      scap_pb_retry:
+        mov rax, [r9 + 0];
+        mov rdx, rax;
+        shr rdx, 16;
+        shl rdx, 16;
+        or  rdx, rsi;
+        lock_cmpxchg [r9], rdx;
+        jne scap_pb_retry;
+        ret
+      }
+    }
+
+  // Returns 0 once no operation is inside the economy, 1 if the bound ran out first.
+  pub let scap_quiesce : (u64) -> u64 !{mem} @{} =
+    fn (ring: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Bounded wait for in-flight operations to leave; each is a short non-blocking section, so the bound only trips on a preempted one.",
+      block: {
+        lea r9, [rip + _scap_ctl];
+        mov rcx, rdi;
+        shl rcx, 3;
+        add r9, rcx;
+        mov rcx, 0x100000;                // SCAP_QUIESCE_SPINS
+      scap_qs_spin:
+        mov rax, [r9 + 0];
+        shr rax, 16;
+        cmp rax, 0;
+        je  scap_qs_ok;
+        pause;
+        sub rcx, 1;
+        cmp rcx, 0;
+        jne scap_qs_spin;
+        mov rax, 1;
+        ret;
+      scap_qs_ok:
+        xor rax, rax;
+        ret
+      }
+    }
+
+  // Returns 1 when the word moved from expected to new. Clobbers rax, rcx, r9.
+  pub let scap_credit_cas : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (idx: u64) (expected: u64) (new: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Compare-and-swap one credit word.",
+      block: {
+        lea r9, [rip + _scap_credit];
+        mov rcx, rdi;
+        shl rcx, 3;
+        add r9, rcx;
+        mov rax, rsi;
+        lock_cmpxchg [r9], rdx;
+        jne scap_cc_lost;
+        mov rax, 1;
+        ret;
+      scap_cc_lost:
+        xor rax, rax;
+        ret
+      }
+    }
+
   // Construction mints every credit onto the return channel, so the producer acquires its
   // initial allowance through the same path as every replenishment.
   pub let slot_cap_arm : (u64, u64) -> u64 !{mem} @{} =
@@ -168,11 +342,36 @@ module SlotCap = structure {
         jae scap_ar_out;
         mov r13, rax;                     // ring
 
-        lea r10, [rip + _scap_capacity];
-        mov rax, [r10 + r13 * 8];
+        mov rdi, r13;
+        call pet_ring_mode;
+        mov rcx, rax;
+        and rax, 2;                       // PET_MODE_BOUNDARY
         cmp rax, 0;
-        jne scap_ar_armed;
+        jne scap_ar_bad_mode;
+        and rcx, 1;                       // PET_MODE_CREDIT
+        cmp rcx, 0;
+        jne scap_ar_claim;
+        // Without credit mode no economy is live: a bare capacity left by a freed ring is stale.
+        lea r9, [rip + _scap_ctl];
+        mov rcx, r13;
+        shl rcx, 3;
+        add r9, rcx;
+        mov rax, [r9 + 0];
+        cmp rax, 0x100;                   // capacity only: not busy, nothing in flight
+        jae scap_ar_claim;
+        xor rdx, rdx;
+        lock_cmpxchg [r9], rdx;
+      scap_ar_claim:
+        mov rdi, r13;
+        xor rsi, rsi;
+        call scap_claim;
+        cmp rax, 0;
+        jne scap_ar_out;
 
+        // Credit mode goes up before the empty check, so a raw send racing the arm is refused.
+        mov rdi, r13;
+        mov rsi, 1;                       // PET_MODE_CREDIT
+        call pet_ring_set_mode;
         // Records already in the ring were sent without credits; conservation would break.
         lea r10, [rip + _pet_ring_head];
         mov rax, [r10 + r13 * 8];
@@ -206,21 +405,28 @@ module SlotCap = structure {
         lea r10, [rip + _scap_ret_tail];
         xor rax, rax;
         mov [r10 + r13 * 8], rax;
-        lea r10, [rip + _scap_capacity];
-        mov [r10 + r13 * 8], r12;
+        mov rdi, r13;
+        mov rsi, r12;
+        call scap_publish;
         xor rdi, rdi;                     // SCAP_STAT_ARMS
         call scap_note;
         mov rax, r12;
         jmp scap_ar_out;
 
+      scap_ar_busy:
+        mov rdi, r13;
+        xor rsi, rsi;
+        call pet_ring_set_mode;
+        mov rdi, r13;
+        xor rsi, rsi;
+        call scap_publish;
+        mov rax, 0xFFFFEBD5;              // SCAP_RING_BUSY
+        jmp scap_ar_out;
       scap_ar_bad_cap:
         mov rax, 0xFFFFEBD1;              // SCAP_BAD_CAPACITY
         jmp scap_ar_out;
-      scap_ar_armed:
-        mov rax, 0xFFFFEBD2;              // SCAP_ARMED
-        jmp scap_ar_out;
-      scap_ar_busy:
-        mov rax, 0xFFFFEBD5;              // SCAP_RING_BUSY
+      scap_ar_bad_mode:
+        mov rax, 0xFFFFEBD7;              // SCAP_BAD_MODE
       scap_ar_out:
         pop r15;
         pop r14;
@@ -234,21 +440,35 @@ module SlotCap = structure {
   pub let slot_cap_disarm : (u64) -> u64 !{mem} @{} =
     fn (prod_row: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "Tear down a ring's economy (channel death, rebind). Outstanding tokens die with it; later dequeues mint nothing.",
+      justification: "Tear down a ring's economy (channel death, rebind) once no operation is inside it. Outstanding tokens die with it; later dequeues mint nothing.",
       block: {
         push rbx;
+        push r12;
+        push r13;
         xor rsi, rsi;                     // PE_ROLE_PROD
         call scap_ring_of;
         cmp rax, 16;
         jae scap_da_out;
+        mov rbx, rax;                     // ring
+        mov rdi, rbx;
+        mov rsi, 1;
+        call scap_claim;
+        cmp rax, 0;
+        jne scap_da_out;
+        lea r10, [rip + _scap_ctl];
+        mov r12, [r10 + rbx * 8];
+        and r12, 0xFF;                    // capacity, restored if the drain times out
+        mov rdi, rbx;
+        call scap_quiesce;
+        cmp rax, 0;
+        jne scap_da_busy;
+
         xor rdx, rdx;
-        lea r10, [rip + _scap_capacity];
-        mov [r10 + rax * 8], rdx;
         lea r10, [rip + _scap_ret_head];
-        mov [r10 + rax * 8], rdx;
+        mov [r10 + rbx * 8], rdx;
         lea r10, [rip + _scap_ret_tail];
-        mov [r10 + rax * 8], rdx;
-        mov rcx, rax;
+        mov [r10 + rbx * 8], rdx;
+        mov rcx, rbx;
         shl rcx, 4;
         mov r8, rcx;
         add r8, 16;
@@ -262,8 +482,22 @@ module SlotCap = structure {
         add rcx, 1;
         jmp scap_da_scrub;
       scap_da_done:
+        mov rdi, rbx;
+        xor rsi, rsi;
+        call pet_ring_set_mode;
+        mov rdi, rbx;
+        xor rsi, rsi;
+        call scap_publish;
         xor rax, rax;
+        jmp scap_da_out;
+      scap_da_busy:
+        mov rdi, rbx;
+        mov rsi, r12;
+        call scap_publish;
+        mov rax, 0xFFFFEBD5;              // SCAP_RING_BUSY
       scap_da_out:
+        pop r13;
+        pop r12;
         pop rbx;
         ret
       }
@@ -277,15 +511,13 @@ module SlotCap = structure {
         push rbx;
         push r12;
         push r13;
-        mov rbx, rdi;
         xor rsi, rsi;                     // PE_ROLE_PROD
         call scap_ring_of;
         cmp rax, 16;
         jae scap_aq_out;
         mov r12, rax;                     // ring
-
-        lea r10, [rip + _scap_capacity];
-        mov rax, [r10 + r12 * 8];
+        mov rdi, r12;
+        call scap_enter;
         cmp rax, 0;
         je  scap_aq_not_armed;
 
@@ -307,23 +539,31 @@ module SlotCap = structure {
         lea r10, [rip + _scap_ret_tail];
         mov [r10 + r12 * 8], rcx;
 
-        mov rdx, r13;
-        and rdx, 0xFF;                    // credit
-        add rdx, r8;
-        lea r10, [rip + _scap_credit];
-        mov rax, [r10 + rdx * 8];
-        mov rcx, rax;
-        and rcx, 0xFF;
-        cmp rcx, 1;                       // SCAP_CR_RETURNING
-        jne scap_aq_desync;
-        add rax, 1;                       // -> SCAP_CR_HELD
-        mov [r10 + rdx * 8], rax;
+        mov rbx, r13;
+        shl rbx, 16;
+        shr rbx, 24;                      // token generation
+        shl rbx, 8;
+        or  rbx, 1;                       // SCAP_CR_RETURNING
+        mov rdi, r13;
+        and rdi, 15;
+        add rdi, r8;                      // ring * 16 + credit
+        mov rsi, rbx;
+        mov rdx, rbx;
+        add rdx, 1;                       // -> SCAP_CR_HELD
+        call scap_credit_cas;
+        mov rbx, rax;
+        mov rdi, r12;
+        call scap_exit;
+        cmp rbx, 0;
+        je  scap_aq_desync;
         mov rdi, 1;                       // SCAP_STAT_ACQUIRES
         call scap_note;
         mov rax, r13;
         jmp scap_aq_out;
 
       scap_aq_empty:
+        mov rdi, r12;
+        call scap_exit;
         mov rdi, 2;                       // SCAP_STAT_PAUSES
         call scap_note;
         mov rax, 0xFFFFFFFFFFFFFFF5;      // SCAP_EAGAIN
@@ -351,19 +591,18 @@ module SlotCap = structure {
         push r13;
         push r14;
         push r15;
-        mov rbx, rdi;
-        mov r12, rsi;
-        mov r13, rdx;
+        mov r12, rsi;                     // token
+        mov r13, rdx;                     // handle
         xor rsi, rsi;                     // PE_ROLE_PROD
         call scap_ring_of;
         cmp rax, 16;
         jae scap_sd_out;
         mov r14, rax;                     // ring
-
-        lea r10, [rip + _scap_capacity];
-        mov r8, [r10 + r14 * 8];
-        cmp r8, 0;
+        mov rdi, r14;
+        call scap_enter;
+        cmp rax, 0;
         je  scap_sd_not_armed;
+        mov rbx, rax;                     // capacity
 
         mov rax, r12;
         shr rax, 56;
@@ -376,49 +615,56 @@ module SlotCap = structure {
         jne scap_sd_bad_token;
         mov rax, r12;
         and rax, 0xFF;
-        cmp rax, r8;
+        cmp rax, rbx;
         jae scap_sd_bad_token;
         mov r15, r14;
         shl r15, 4;
         add r15, rax;                     // ring * 16 + credit
 
-        lea r10, [rip + _scap_credit];
-        mov rax, [r10 + r15 * 8];
-        mov rcx, rax;
-        and rcx, 0xFF;
-        cmp rcx, 2;                       // SCAP_CR_HELD
-        jne scap_sd_bad_token;
-        mov rcx, rax;
-        shr rcx, 8;
-        mov rdx, r12;
-        shl rdx, 16;
-        shr rdx, 24;                      // token generation
-        cmp rcx, rdx;
-        jne scap_sd_bad_token;
-        add rax, 1;                       // -> SCAP_CR_SPENT
-        mov [r10 + r15 * 8], rax;
+        // HELD -> SPENT at the token's generation; a second spend of the same token loses the swap.
+        mov rbx, r12;
+        shl rbx, 16;
+        shr rbx, 24;
+        shl rbx, 8;
+        or  rbx, 2;                       // SCAP_CR_HELD
+        mov rdi, r15;
+        mov rsi, rbx;
+        mov rdx, rbx;
+        add rdx, 1;                       // -> SCAP_CR_SPENT
+        call scap_credit_cas;
+        cmp rax, 0;
+        je  scap_sd_bad_token;
 
-        mov rdi, rbx;
+        // The raw send path refuses a credit-mode ring, so the economy pushes the cell itself.
+        mov rdi, r14;
         mov rsi, r13;
-        call pipe_edge_send_byrow;
+        call pet_ring_push;
         cmp rax, 0;
         jne scap_sd_rollback;
+        mov rdi, r14;
+        call scap_exit;
         mov rdi, 3;                       // SCAP_STAT_SENDS
         call scap_note;
         xor rax, rax;
         jmp scap_sd_out;
 
-      // A held credit always has a free ring slot unless a raw send bypassed the economy.
+      // A held credit always finds a free cell while every send is credited. The swap restores HELD
+      // only if no recv re-minted the credit in between.
       scap_sd_rollback:
-        lea r10, [rip + _scap_credit];
-        mov rax, [r10 + r15 * 8];
-        sub rax, 1;                       // back to SCAP_CR_HELD
-        mov [r10 + r15 * 8], rax;
+        mov rdi, r15;
+        mov rsi, rbx;
+        add rsi, 1;
+        mov rdx, rbx;
+        call scap_credit_cas;
+        mov rdi, r14;
+        call scap_exit;
         mov rdi, 5;                       // SCAP_STAT_REFUSED
         call scap_note;
         mov rax, 0xFFFFEBD6;              // SCAP_DESYNC
         jmp scap_sd_out;
       scap_sd_bad_token:
+        mov rdi, r14;
+        call scap_exit;
         mov rdi, 5;                       // SCAP_STAT_REFUSED
         call scap_note;
         mov rax, 0xFFFFEBD4;              // SCAP_BAD_TOKEN
@@ -438,37 +684,45 @@ module SlotCap = structure {
   pub let slot_cap_recv : (u64) -> u64 !{mem} @{} =
     fn (cons_row: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "Dequeue, then re-mint one spent credit at its next generation onto the return channel. An unarmed ring behaves as pipe_edge_recv_byrow.",
+      justification: "Dequeue, then re-mint one spent credit at its next generation onto the return channel. An unarmed ring dequeues without minting.",
       block: {
         push rbx;
         push r12;
         push r13;
         push r14;
         push r15;
-        mov rbx, rdi;
-        call pipe_edge_recv_byrow;
-        mov r10, 0xFFFFFFFFFFFFFFF5;      // PET_EAGAIN
-        cmp rax, r10;
-        je  scap_rv_out;
-        mov r10, 0xFFFFFFFFFFFFFFF7;      // PET_EBADF
-        cmp rax, r10;
-        je  scap_rv_out;
-        mov r12, rax;                     // handle
-
-        mov rdi, rbx;
-        call pet_row_read_ring_id;
+        mov rsi, 1;                       // PE_ROLE_CONS
+        call scap_ring_of;
         cmp rax, 16;
-        jae scap_rv_handle;
+        jae scap_rv_ebadf;
         mov r13, rax;                     // ring
-        lea r10, [rip + _scap_capacity];
-        mov r8, [r10 + r13 * 8];
-        cmp r8, 0;
+        mov rdi, r13;
+        call pet_ring_mode;
+        xor rbx, rbx;                     // capacity; 0 when no economy counted us
+        mov rcx, rax;
+        and rcx, 2;                       // PET_MODE_BOUNDARY
+        cmp rcx, 0;
+        jne scap_rv_eperm;
+        and rax, 1;                       // PET_MODE_CREDIT
+        cmp rax, 0;
+        je  scap_rv_pop;
+        mov rdi, r13;
+        call scap_enter;
+        mov rbx, rax;
+      scap_rv_pop:
+        mov rdi, r13;
+        call pet_ring_pop;
+        mov r12, rax;                     // handle
+        cmp rbx, 0;
         je  scap_rv_handle;
+        mov r10, 0xFFFFFFFFFFFFFFF5;      // PET_EAGAIN
+        cmp r12, r10;
+        je  scap_rv_leave;
 
         // Credits are fungible, so the lowest spent one is re-minted.
         xor r14, r14;
       scap_rv_scan:
-        cmp r14, r8;
+        cmp r14, rbx;
         jae scap_rv_unmatched;
         mov rcx, r13;
         shl rcx, 4;
@@ -478,20 +732,25 @@ module SlotCap = structure {
         mov rdx, rax;
         and rdx, 0xFF;
         cmp rdx, 3;                       // SCAP_CR_SPENT
-        je  scap_rv_found;
-        add r14, 1;
-        jmp scap_rv_scan;
-
-      scap_rv_found:
+        jne scap_rv_next;
         mov r15, rax;
         shr r15, 8;
         add r15, 1;
         shl r15, 24;
         shr r15, 24;                      // next generation, 40-bit wrap
-        mov rax, r15;
-        shl rax, 8;
-        or  rax, 1;                       // SCAP_CR_RETURNING
-        mov [r10 + rcx * 8], rax;
+        mov rdi, rcx;
+        mov rsi, rax;
+        mov rdx, r15;
+        shl rdx, 8;
+        or  rdx, 1;                       // -> SCAP_CR_RETURNING
+        call scap_credit_cas;
+        cmp rax, 0;
+        jne scap_rv_found;
+      scap_rv_next:
+        add r14, 1;
+        jmp scap_rv_scan;
+
+      scap_rv_found:
         mov rdi, r13;
         mov rsi, r14;
         mov rdx, r15;
@@ -509,13 +768,22 @@ module SlotCap = structure {
         mov [r10 + r13 * 8], rcx;         // publish after the slot write
         mov rdi, 4;                       // SCAP_STAT_MINTS
         call scap_note;
-        jmp scap_rv_handle;
+        jmp scap_rv_leave;
 
       scap_rv_unmatched:
         mov rdi, 6;                       // SCAP_STAT_UNMATCHED
         call scap_note;
+      scap_rv_leave:
+        mov rdi, r13;
+        call scap_exit;
       scap_rv_handle:
         mov rax, r12;
+        jmp scap_rv_out;
+      scap_rv_ebadf:
+        mov rax, 0xFFFFFFFFFFFFFFF7;      // PET_EBADF
+        jmp scap_rv_out;
+      scap_rv_eperm:
+        mov rax, 0xFFFFFFFFFFFFFFFF;      // PET_EPERM
       scap_rv_out:
         pop r15;
         pop r14;
@@ -537,8 +805,9 @@ module SlotCap = structure {
         call scap_ring_of;
         cmp rax, 16;
         jae scap_cn_out;
-        lea r10, [rip + _scap_capacity];
+        lea r10, [rip + _scap_ctl];
         mov r8, [r10 + rax * 8];
+        and r8, 0xFF;                     // capacity
         mov rcx, rax;
         shl rcx, 4;                       // first credit index
         xor r9, r9;                       // credit cursor
@@ -570,6 +839,41 @@ module SlotCap = structure {
         or  rax, rdx;
       scap_cn_out:
         pop rbx;
+        ret
+      }
+    }
+
+  // A parked producer counts itself here before its last empty check, so a minting consumer knows
+  // to wake it. delta is +1 or -1 as a u64.
+  pub let slot_cap_park_add : (u64, u64) -> () !{mem} @{} =
+    fn (ring: u64) (delta: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Atomically move a ring's parked-producer count.",
+      block: {
+        cmp rdi, 16;
+        jae scap_pa_out;
+        lea r9, [rip + _scap_waiters];
+        mov rcx, rdi;
+        shl rcx, 3;
+        add r9, rcx;
+        mov rax, rsi;
+        lock_xadd_q [r9], rax;
+      scap_pa_out:
+        ret
+      }
+    }
+
+  pub let slot_cap_parked : (u64) -> u64 !{mem} @{} =
+    fn (ring: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Read a ring's parked-producer count.",
+      block: {
+        xor rax, rax;
+        cmp rdi, 16;
+        jae scap_pk_out;
+        lea r10, [rip + _scap_waiters];
+        mov rax, [r10 + rdi * 8];
+      scap_pk_out:
         ret
       }
     }

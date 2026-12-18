@@ -13,7 +13,8 @@
 # unless SMOKE_RUN_BLOCKED=1.
 # Environment: SMOKE_SKIP_BUILD=1 (caller built), SMOKE_FULL_TIMEOUT=1 (no early stop),
 #   SMOKE_TIMEOUT_SCALE (1), SMOKE_MEM_MB (256), SMOKE_LOG_DIR (build/smoke), DISK_IMAGE_PATH,
-#   PDXB_IMAGE_SIZE_MIB (128), RELEASE_LINE_BUDGET (40); QEMU knobs are listed in tools/smoke/qemu.sh.
+#   PDXB_IMAGE_SIZE_MIB (128), RELEASE_LINE_BUDGET (40), SMOKE_INJECT_EARLY=1 (uart/shell: inject at
+#   boot as typeahead); QEMU knobs are listed in tools/smoke/qemu.sh.
 # Exit: 0 pass, 1 fail, 2 usage, mode-table or build error, 77 skipped (blocked, or QEMU, firmware or helper missing).
 
 set -uo pipefail
@@ -229,7 +230,7 @@ release_checks() {
 inject_bytes() {
     local t0=${SECONDS}
     if [[ -n "${WAIT_FOR}" ]]; then
-        while (( SECONDS - t0 < 8 )); do
+        while (( SECONDS - t0 < 8 * ${SMOKE_TIMEOUT_SCALE:-1} )); do
             [[ -s "${LOG}" ]] && grep -q "${WAIT_FOR}" "${LOG}" 2>/dev/null && break
             sleep 0.1
         done
@@ -351,6 +352,8 @@ if has uart || has shell; then
     SERIAL="pipe:${FIFO}"
     WAIT_FOR="PREEMPT OK" DELAY=0  # after the empty-ring RX and tick-counting witnesses, before the wire poll
     has shell && WAIT_FOR="SHELL START" DELAY=0.3
+    # Typeahead: inject once uart_init has run, before the boot RX witnesses and any reader exist.
+    [[ "${SMOKE_INJECT_EARLY:-0}" == 1 ]] && WAIT_FOR="PaideiaOS" DELAY=0
     if [[ "${INJECT}" == @* ]]; then INJECT="$(cat "${REPO_ROOT}/tests/${INJECT#@}")"; fi
 fi
 

@@ -101,6 +101,8 @@ The layout is a block-backed realisation of `design/filesystem/pdxfs-lite-format
 - `sig_key_hash` binds the volume to a specific signing key at mkfs time. Every inode's tail signature verifies against this key; mount refuses if `sig_key_hash` does not match the key material the loader passed in `KIND_SIG_KEY` (see §6.4).
 - `_reserved` MUST be zero at mount. A non-zero reserved byte indicates a from-the-future superblock; refuse rather than silently ignore.
 - `sig` scope is bytes `[0, 696)` with flags bit0 and `mount_gen` read as zero: the kernel writes that session state at umount and holds no signing key. Adding a field means bumping `version` and re-writing `sig`.
+- **Signature policy.** Probe checks the signature before it registers a volume, so no mount path skips it (`sb_sig_check`, `superblock_sig.pdx`). An all-zero `sig` area means unsigned: it is accepted only while `driver_sig_scaffold_epoch()` is 1, the kernel-wide switch that also admits unsigned driver blobs, and it refuses with `PDXB_SB_UNSIGNED` once the epoch ends. A present signature must verify under the keyring's `KEYRING_ROLE_PAIDEIA_ROOT` key, and the slack after it must be zero; anything else, including a kernel built without an ML-DSA verifier, refuses with `VOL_MOUNT_KEY_MISMATCH` and audits `AUD_VOLUME_SIG_MISMATCH`. A bad signature is never downgraded to "unsigned". Selecting the key by `sig_key_hash` through `KIND_SIG_KEY` (§6.4) replaces the fixed role when the loader seeds that cap.
+- The clean-unmount bit is cleared, and flushed, before the first journal or data write of a mount lands (`sb_mark_dirty`); umount sets it again after persisting the journal checkpoint in the head block's header (§4.3).
 - `ext` layout (u64 LE unless noted): +160 quota_table_lba, +168 quota_table_bcount, +176 quota_flags; +192 wrapped_dek u8[48]; +240 kdf_salt u8[16]; +256 wrap_nonce u8[12]; +268 epoch_counter; +276 meta_region_lba_start; +284 meta_block_count (`design/pdxfs/block-crypto-contract.md` §5.3); +296 mount_deps_lba; +304 mount_deps_bcount.
 
 ### 2.2 Block allocator — bitmap, not extents
@@ -276,8 +278,8 @@ The R51 `KIND_BLOCK_DEVICE`'s `BD_OP_FLUSH` is the primitive; softarch does not 
 
 The mount path in `probe.pdx` §3.1 step 5 continues with:
 
-6. Read the last journal block (identified by the WAL head at last unmount, stored in-memory only; on cold boot, scan the journal region for the block with the highest `seq`).
-7. Walk backwards through the `prev_lba` chain until reaching the block named by `checkpoint`. This is the replay range.
+6. Read the last journal block (the WAL head kept in memory; on cold boot, scan the journal region for the block with the highest `seq`).
+7. Walk backwards through the `prev_lba` chain until reaching the block named by `checkpoint`: this boot's in-memory value, else the `checkpoint` field of the head block's header, which clean umount persists, else `journal_lba`. This is the replay range.
 8. Walk forwards through the replay range, per-block CSUM-verifying. A CSUM failure truncates the replay range at that block (a torn write at the head is discarded).
 9. For each record in the surviving range:
    - `JOP_BEGIN` marks the txn_id open in a small replay-side transaction table.

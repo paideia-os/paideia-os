@@ -14,7 +14,7 @@ fi
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 PAS_DIR="${REPO_ROOT}/tools/paideia-as"
 # Strict symbol binding is the default from 0.43.0.
-MIN_VERSION="0.43.0"
+MIN_VERSION="0.43.2"
 SUBMODULE_BIN="${PAS_DIR}/target/release/paideia-as"
 DEV_OPT_BIN="${PAS_DIR}/target/dev-opt/paideia-as"
 if [[ -f "${DEV_OPT_BIN}" && ( ! -f "${SUBMODULE_BIN}" || "${DEV_OPT_BIN}" -nt "${SUBMODULE_BIN}" ) ]]; then

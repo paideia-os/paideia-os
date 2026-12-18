@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 // Link order: a library precedes the libraries it calls (libpdx-pds-parser calls libpdx-unicode-tables).
-const LIBS: &[&str] = &["libpdx-pds-parser", "libpdx-unicode-tables", "libpdx-pipeline-rt"];
+const LIBS: &[&str] = &["libpdx-pds-parser", "libpdx-unicode-tables", "libpdx-pipeline-rt", "libpdx-volume"];
+// Kernel files a test checks against a library; each must be free of other kernel symbols.
+const KERNEL_SRCS: &[&str] = &["src/kernel/core/fs/pdxfs/superblock_sig.pdx"];
 
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
@@ -30,14 +32,27 @@ fn main() {
                 objs.push(obj);
             }
         }
-        let name = lib.replace(['-', '.'], "_");
-        let archive = out.join(format!("lib{name}.a"));
-        let _ = std::fs::remove_file(&archive);
-        let st = Command::new("ar").arg("rcs").arg(&archive).args(&objs).status().unwrap();
-        assert!(st.success(), "ar failed for {lib}");
-        // Tests reference the symbols directly; the (empty) lib crate does not.
-        println!("cargo:rustc-link-arg-tests={}", archive.display());
+        archive(&out, lib, &objs);
     }
+    let mut objs = Vec::new();
+    for rel in KERNEL_SRCS {
+        let p = root.join(rel);
+        println!("cargo:rerun-if-changed={}", p.display());
+        let obj = out.join(format!("kernel-{}.o", p.file_stem().unwrap().to_string_lossy()));
+        compile(&pas, &p, &obj);
+        objs.push(obj);
+    }
+    archive(&out, "l2-kernel", &objs);
+}
+
+fn archive(out: &Path, lib: &str, objs: &[PathBuf]) {
+    let name = lib.replace(['-', '.'], "_");
+    let archive = out.join(format!("lib{name}.a"));
+    let _ = std::fs::remove_file(&archive);
+    let st = Command::new("ar").arg("rcs").arg(&archive).args(objs).status().unwrap();
+    assert!(st.success(), "ar failed for {lib}");
+    // Tests reference the symbols directly; the (empty) lib crate does not.
+    println!("cargo:rustc-link-arg-tests={}", archive.display());
 }
 
 fn compile(pas: &str, src: &Path, obj: &Path) {

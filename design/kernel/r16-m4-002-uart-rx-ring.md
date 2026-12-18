@@ -1096,6 +1096,20 @@ each call would flood the console and destroy the console UX).
   bodies (would silently degrade UP performance on hardware where
   no fence is needed).
 
+### 7.8 Typeahead and boot witnesses (#2749)
+
+Only a reader consumes real input. Boot witnesses that feed or drain this ring, or reuse the
+line buffer, run between `tty_input_hold` and `tty_input_release` (`core/tty/stdin_drain.pdx`).
+The hold moves pending bytes to a stash and the ISR enters the ring only through
+`uart_rx_isr_put`, which diverts to the stash while held; the release drops witness residue and
+restores the stash and the parked line. A witness that only observes real input uses
+`uart_rx_peek`. `L1: tests/kernel/tty/typeahead_synth.pdx`.
+
+The hold starts right after `uart_init` (`kernel_main_64`). IF=0 for most of boot and the 16550
+FIFO holds 16 bytes, so `uart_rx_poll` (`core/uart/rx_isr.pdx`, also the ISR's drain) runs between
+witness groups until the APs start; after the release its bytes go to the ring. A byte with no
+room, and each FIFO overrun (LSR.OE), is counted in `_uart_rx_drops`.
+
 ## 8. Cross-cutting risks
 
 - **`.bss` symbol placement.** The three storage symbols must

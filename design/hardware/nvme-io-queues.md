@@ -527,6 +527,27 @@ three surfaces (row +40's msix_row_id → decoded table_offset → vector
 index → CDW11 field) with a single truthful source (the mint
 argument).
 
+### 4.2a Polled completions and the boot disk (#2738)
+
+Every I/O CQ is created with IEN=0 and IV=0. No NVMe completion ISR exists and the
+MSI-X table is never programmed, so the vector the MSI-X row names cannot fire;
+QEMU also rejects IV != 0 while MSI-X is disabled (Invalid Interrupt Vector).
+Completions are reaped by the phase-tag poll in `nvme_io_completion_drain`. The
+MSI-X rows stay as bookkeeping until an ISR lands; `nvme_io_reserve_polled` stamps
+pair rows without them.
+
+Boot brings up exactly one pair, qid 1 on CPU 0 (`drivers/nvme/boot_disk.pdx`), in
+spec order after attach: Set Features (Number of Queues), Create I/O CQ, Create I/O
+SQ, active namespace list, Identify Namespace, then `nvme_ns_dual_kind_mint` of the
+first active namespace at `NVME_BOOT_NS_SLOT` / `NVME_BOOT_BLK_SLOT`. That KIND_BLKDEV
+is what the PDXB probe and mount consume. Per-CPU pairs wait for the ISR; I/O from
+another CPU gets `NVMEIO_PICK_NONE`.
+
+Boot witnesses reset the NVMe tables and re-initialize the admin queue, so the boot
+disk records `_nvme_admin_gen` and the rows it built; `nvme_boot_disk_ensure`
+re-attaches when either moved. `nvme_ctrl_table_reset` clears the pair table too,
+since pair rows are keyed by controller row.
+
 ### 4.3 Grep-verified integration points
 
 Files that already reference `msix_cap_mint`, from

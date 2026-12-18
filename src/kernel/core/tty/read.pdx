@@ -25,6 +25,22 @@ module Read = structure {
   // === Witness fixture (kernel_main-only) ===
   pub let mut _tty_read_witness_buf : [u8; 64] = uninit @align(8)
 
+  // === Raw mode (sys_tty_mode, design/user/syscall-table.md row 148) ===
+  // One task at a time holds the tty raw: its reads skip the line discipline and echo and return
+  // as soon as bytes arrive, or -ETIMEDOUT at the deadline. Other readers stay cooked.
+  pub let TTY_MODE_COOKED      : u64 = 0
+  pub let TTY_MODE_RAW         : u64 = 1
+  pub let TTY_RAW_LOG_BYTES    : u64 = 256
+  pub let TTY_ERR_ETIMEDOUT    : u64 = 0xFFFFFFFFFFFFFF92   // -110
+  pub let TTY_ERR_EINVAL       : u64 = 0xFFFFFFFFFFFFFFEA   // -22
+  pub let TTY_ERR_ENOTTY       : u64 = 0xFFFFFFFFFFFFFFE7   // -25
+  pub let mut _tty_raw_pid      : u64 = 0     // holder's pid; 0 = nobody, the tty is cooked
+  pub let mut _tty_raw_deadline : u64 = 0     // hpet_now_ns instant raw reads give up; 0 = none
+  // Every byte raw reads returned this session: what the holder may give back on leaving raw.
+  pub let mut _tty_raw_log      : [u8; 256] = uninit @align(8)
+  pub let mut _tty_raw_log_n    : u64 = 0
+  pub let mut _tty_mode_scratch : [u8; 256] = uninit @align(8)
+
   // ==========================================================================
   // tty_read_try(vn, buf, len, off) -> u64 — leaf, non-blocking
   // ==========================================================================
@@ -149,12 +165,30 @@ module Read = structure {
   // actually called at syscall dispatch (#608+).
   //
   // Clobbers (SysV caller-save): rax, rcx, rdx, rdi, rsi, r8, r9.
-  pub let tty_read : (u64, u64, u64, u64) -> u64 !{mem, sysreg} @{sched} =
+  pub let tty_read : (u64, u64, u64, u64) -> u64 !{mem, sysreg} @{sched, boot} =
     fn (vn: u64) (buf: u64) (len: u64) (off: u64) -> unsafe {
       effects: { mem, sysreg },
-      capabilities: { sched },
+      capabilities: { sched, boot },
       justification: "R16-M5-005 (#667) + R17-M5 (#748): blocking wrapper — spill buf/len across sched_block via rbx/r12 callee-save; fast-try-then-cli-drain-then-retry-then-block loop. Fast path (line_buf already has a complete line): call tty_read_try immediately without cli; if rax != 0 return. This preserves the pre-process_init witness discipline where line_buf is prefilled directly (kernel_main.pdx tty_vops witness Sub-test C at line 5983-5997) and the wrapper never enters the slow path or touches _current_tcb. Slow path (line_buf empty): cli; call tty_stdin_drain (#748 bridge — pumps _uart_rx_ring bytes through tty_process_input so IRQ-delivered UART input reaches _tty_line_buf); re-call tty_read_try under the still-held cli; if bytes materialized after drain, sti and return them (the sti-before-jmp releases IF that the drain window held). If still empty after drain, install waiter and sched_block — the drain-then-set-waiter-then-block sequence is atomic under cli so no byte can arrive between the empty-check and the block (closing the classic condition-variable wake race per design/kernel/r17-m5-636-shell-binary-seed.md prereq #3). sched_block internally releases IF via its context-switch path (per sched_block's own contract); on wake we jmp ttr_retry from the top so the ret-from-block re-runs the fast-path check first. Requires _current_tcb.state == RUNNABLE (post-#663 sched_block guard); pre-process_init callers must reach the fast path via a pre-filled line_buf (verified by the tty_vops witness prefill).",
       block: {
+        // The raw holder bypasses the line discipline (tty_read_raw); everyone else reads cooked.
+        mov  rax, [rip + _tty_raw_pid];
+        cmp  rax, 0;
+        je   ttr_cooked;
+        mov  r8, [rip + _current_tcb];
+        cmp  r8, 0;
+        je   ttr_cooked;
+        mov  r9, [r8 + 0];                 // pid, u32 at TCB+0
+        shl  r9, 32;
+        shr  r9, 32;
+        cmp  r9, rax;
+        jne  ttr_cooked;
+        sub  rsp, 8;
+        call tty_read_raw;
+        add  rsp, 8;
+        ret;
+
+      ttr_cooked:
         push rbx;
         push r12;
         mov  rbx, rsi;                     // spill buf
@@ -228,6 +262,380 @@ module Read = structure {
         jmp  ttr_retry;
 
       ttr_read_done:
+        pop  r12;
+        pop  rbx;
+        ret
+      }
+    }
+  // tty_raw_release_pid(pid): sys_exit's hook. A dead holder must not leave raw state for the next task to get that pid.
+  pub let tty_raw_release_pid : (u64) -> () !{mem} @{} =
+    fn (pid: u64) -> unsafe {
+      effects: { mem },
+      capabilities: { },
+      justification: "Raw ownership is keyed by pid, and pids are reused: without this the next task with the holder's pid would inherit unechoed raw reads.",
+      block: {
+        mov  rax, [rip + _tty_raw_pid];
+        cmp  rax, rdi;
+        jne  trp_done;
+        xor  rax, rax;
+        mov  [rip + _tty_raw_pid], rax;
+        mov  [rip + _tty_raw_deadline], rax;
+        mov  [rip + _tty_raw_log_n], rax;
+      trp_done:
+        ret
+      }
+    }
+
+  // tty_raw_take(buf, len) -> bytes moved from the RX ring to buf (kernel VA), logged for give-back.
+  pub let tty_raw_take : (u64, u64) -> u64 !{mem} @{} =
+    fn (buf: u64) (len: u64) -> unsafe {
+      effects: { mem },
+      capabilities: { },
+      justification: "Raw read core: pending input reaches the caller untouched by the line discipline and unechoed; the log is the only record of what may be handed back.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov  rbx, rdi;
+        mov  r12, rsi;
+        xor  r13, r13;
+      trt_loop:
+        cmp  r13, r12;
+        jae  trt_done;
+        call tty_input_next;
+        cmp  rax, 0xFF;
+        ja   trt_done;                     // DEQUEUE_EMPTY
+        mov  rcx, rbx;
+        add  rcx, r13;
+        mov_b [rcx + 0], rax;
+        mov  rcx, [rip + _tty_raw_log_n];
+        cmp  rcx, 256;                     // TTY_RAW_LOG_BYTES
+        jae  trt_next;
+        lea  rdx, [rip + _tty_raw_log];
+        add  rdx, rcx;
+        mov_b [rdx + 0], rax;
+        add  rcx, 1;
+        mov  [rip + _tty_raw_log_n], rcx;
+      trt_next:
+        add  r13, 1;
+        jmp  trt_loop;
+      trt_done:
+        mov  rax, r13;
+        pop  r13;
+        pop  r12;
+        pop  rbx;
+        ret
+      }
+    }
+
+  // tty_raw_left_ns() -> 0 (no deadline), ns until _tty_raw_deadline (>= 1), or TTY_ERR_ETIMEDOUT.
+  // A clock that reads 0 cannot show the deadline passing, so it counts as passed.
+  pub let tty_raw_left_ns : () -> u64 !{mem} @{boot} =
+    fn () -> unsafe {
+      effects: { mem },
+      capabilities: { boot },
+      justification: "The raw reader's whole deadline decision, apart from the sleep, so it is testable without interrupts.",
+      block: {
+        push rbx;
+        mov  rbx, [rip + _tty_raw_deadline];
+        xor  rax, rax;
+        cmp  rbx, 0;
+        je   trl_out;
+        call hpet_now_ns;
+        cmp  rax, 0;
+        je   trl_passed;
+        cmp  rax, rbx;
+        jae  trl_passed;
+        sub  rbx, rax;
+        mov  rax, rbx;
+        jmp  trl_out;
+      trl_passed:
+        mov  rax, 0xFFFFFFFFFFFFFF92;      // TTY_ERR_ETIMEDOUT
+      trl_out:
+        pop  rbx;
+        ret
+      }
+    }
+
+  // tty_read_raw(vn, buf, len, off) -> bytes (>0) | TTY_ERR_ETIMEDOUT. The raw holder's tty_read.
+  pub let tty_read_raw : (u64, u64, u64, u64) -> u64 !{mem, sysreg} @{sched, boot} =
+    fn (vn: u64) (buf: u64) (len: u64) (off: u64) -> unsafe {
+      effects: { mem, sysreg },
+      capabilities: { sched, boot },
+      justification: "Returns whatever has arrived, else sleeps until RX or the deadline (tty_raw_left_ns).",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov  rbx, rsi;
+        mov  r12, rdx;
+        xor  rax, rax;
+        cmp  r12, 0;
+        je   trr_out;
+      trr_loop:
+        cli;
+        mov  rdi, rbx;
+        mov  rsi, r12;
+        call tty_raw_take;
+        cmp  rax, 0;
+        jne  trr_got;
+        call tty_raw_left_ns;
+        mov  rcx, 0xFFFFFFFFFFFFFF92;      // TTY_ERR_ETIMEDOUT
+        cmp  rax, rcx;
+        je   trr_timeout;
+        mov  r13, rax;                     // ns to sleep; 0 = until input
+
+        mov  rdi, [rip + _current_tcb];
+        call uart_rx_notify_set_waiter;
+        sti;
+        cmp  r13, 0;
+        je   trr_block;
+        mov  rdi, r13;
+        call sched_wait_ns;
+        jmp  trr_woke;
+      trr_block:
+        call sched_block;
+      trr_woke:
+        cli;
+        mov  rdi, [rip + _current_tcb];
+        call uart_rx_notify_clear_waiter;
+        sti;
+        jmp  trr_loop;
+      trr_got:
+        sti;
+        jmp  trr_out;
+      trr_timeout:
+        sti;
+        mov  rax, 0xFFFFFFFFFFFFFF92;      // TTY_ERR_ETIMEDOUT
+      trr_out:
+        pop  r13;
+        pop  r12;
+        pop  rbx;
+        ret
+      }
+    }
+
+  // tty_raw_give_back(kbuf, n) -> 0 | TTY_ERR_EINVAL. Leaves raw mode and queues kbuf ahead of the
+  // unread replay and the ring, so the line discipline sees it as if never taken. kbuf must be an
+  // in-order subsequence of _tty_raw_log: a task can return input it took, never inject input (the
+  // TIOCSTI hole that Linux 6.2 turned off by default and OpenBSD removed). Raw reads drain the
+  // replay first, so kbuf plus the unread replay fits _tty_replay.
+  pub let tty_raw_give_back : (u64, u64) -> u64 !{mem} @{} =
+    fn (kbuf: u64) (n: u64) -> unsafe {
+      effects: { mem },
+      capabilities: { },
+      justification: "Hands typeahead a raw reader consumed back to the cooked reader; refuses bytes the terminal never sent. Caller holds IF=0.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        mov  rbx, rdi;
+        mov  r12, rsi;
+        mov  r15, [rip + _tty_raw_log_n];
+        xor  r13, r13;                     // kbuf index
+        xor  r14, r14;                     // log index
+      tgb_match:
+        cmp  r13, r12;
+        jae  tgb_matched;
+        xor  rax, rax;
+        mov_b rax, [rbx + r13 * 1];
+      tgb_seek:
+        cmp  r14, r15;
+        jae  tgb_reject;
+        lea  rcx, [rip + _tty_raw_log];
+        xor  rdx, rdx;
+        mov_b rdx, [rcx + r14 * 1];
+        add  r14, 1;
+        cmp  rdx, rax;
+        jne  tgb_seek;
+        add  r13, 1;
+        jmp  tgb_match;
+      tgb_matched:
+        mov  r14, [rip + _tty_replay_pos];
+        mov  r15, [rip + _tty_replay_n];
+        sub  r15, r14;                     // unread replay bytes
+        mov  rax, r15;
+        add  rax, r12;
+        cmp  rax, 256;                     // _tty_replay capacity
+        ja   tgb_reject;
+        xor  rax, rax;
+        mov  [rip + _tty_raw_pid], rax;
+        mov  [rip + _tty_raw_deadline], rax;
+        mov  [rip + _tty_raw_log_n], rax;
+        lea  r8, [rip + _tty_replay];
+        xor  rcx, rcx;
+      tgb_front:                           // unread replay to the front...
+        cmp  rcx, r15;
+        jae  tgb_shift;
+        mov  rdx, r14;
+        add  rdx, rcx;
+        xor  rax, rax;
+        mov_b rax, [r8 + rdx * 1];
+        mov_b [r8 + rcx * 1], rax;
+        add  rcx, 1;
+        jmp  tgb_front;
+      tgb_shift:                           // ...then right by n, last byte first
+        mov  rcx, r15;
+      tgb_shift_next:
+        cmp  rcx, 0;
+        je   tgb_copy;
+        sub  rcx, 1;
+        xor  rax, rax;
+        mov_b rax, [r8 + rcx * 1];
+        mov  rdx, rcx;
+        add  rdx, r12;
+        mov_b [r8 + rdx * 1], rax;
+        jmp  tgb_shift_next;
+      tgb_copy:
+        xor  rcx, rcx;
+      tgb_copy_next:
+        cmp  rcx, r12;
+        jae  tgb_queued;
+        xor  rax, rax;
+        mov_b rax, [rbx + rcx * 1];
+        mov_b [r8 + rcx * 1], rax;
+        add  rcx, 1;
+        jmp  tgb_copy_next;
+      tgb_queued:
+        add  r15, r12;
+        mov  [rip + _tty_replay_n], r15;
+        xor  rax, rax;
+        mov  [rip + _tty_replay_pos], rax;
+        jmp  tgb_out;
+      tgb_reject:
+        mov  rax, 0xFFFFFFFFFFFFFFEA;      // TTY_ERR_EINVAL
+      tgb_out:
+        pop  r15;
+        pop  r14;
+        pop  r13;
+        pop  r12;
+        pop  rbx;
+        ret
+      }
+    }
+
+  // sys_tty_mode_body(fd, mode, arg, len) -> previous mode | -errno (syscall 148).
+  //   TTY_MODE_RAW:    arg = hpet_now_ns deadline for the caller's raw reads (0 = none); len = 0.
+  //                    -EBUSY while another task holds raw; re-entering keeps the log.
+  //   TTY_MODE_COOKED: (arg, len) = bytes from raw reads to give back (tty_raw_give_back), len <= 256.
+  pub let sys_tty_mode_body : (u64, u64, u64, u64) -> u64 !{mem, sysreg} @{} =
+    fn (fd: u64) (mode: u64) (arg: u64) (len: u64) -> unsafe {
+      effects: { mem, sysreg },
+      capabilities: { },
+      justification: "Smallest surface for a terminal probe: a raw window with a deadline, and a checked way back that keeps the user's typeahead.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        mov  rbx, rdi;
+        mov  r12, rsi;
+        mov  r13, rdx;
+        mov  r14, rcx;
+
+        cmp  rbx, 32;                      // FD_TABLE_MAX
+        jae  stm_ebadf;
+        mov  rdi, [rip + _current_tcb];
+        cmp  rdi, 0;
+        je   stm_ebadf;
+        mov  rsi, rbx;
+        call fd_get;
+        cmp  rax, 0;
+        je   stm_ebadf;
+        and  rax, 0xFFFF;                  // vnode idx (a PTY tag bit never matches)
+        mov  rcx, [rip + _tty0];
+        and  rcx, 0xFFFF;
+        cmp  rax, rcx;
+        jne  stm_enotty;
+
+        mov  rax, [rip + _current_tcb];
+        mov  r15, [rax + 0];
+        shl  r15, 32;
+        shr  r15, 32;                      // r15 = caller pid
+
+        cmp  r12, 1;                       // TTY_MODE_RAW
+        je   stm_raw;
+        cmp  r12, 0;                       // TTY_MODE_COOKED
+        jne  stm_einval;
+
+        mov  rax, [rip + _tty_raw_pid];
+        cmp  rax, r15;
+        je   stm_cooked_holder;
+        cmp  r14, 0;                       // already cooked for this caller: nothing to give back
+        jne  stm_einval;
+        xor  rax, rax;
+        jmp  stm_out;
+
+      stm_cooked_holder:
+        cmp  r14, 256;                     // TTY_RAW_LOG_BYTES
+        ja   stm_einval;
+        cmp  r14, 0;
+        je   stm_give;
+        mov  rdi, r13;
+        mov  rsi, r14;
+        call user_ptr_ok;
+        cmp  rax, 0;
+        jne  stm_efault;
+        lea  rdi, [rip + _tty_mode_scratch];
+        mov  rsi, r13;
+        mov  rdx, r14;
+        call user_read_bytes_via_walk;
+        cmp  rax, 0;
+        jne  stm_efault;
+      stm_give:
+        pushfq;
+        pop  rbx;                          // fd is dead; rbx keeps the caller's IF
+        cli;
+        lea  rdi, [rip + _tty_mode_scratch];
+        mov  rsi, r14;
+        call tty_raw_give_back;
+        push rbx;
+        popfq;
+        cmp  rax, 0;
+        jne  stm_out;
+        mov  rax, 1;                       // was raw
+        jmp  stm_out;
+
+      stm_raw:
+        cmp  r14, 0;
+        jne  stm_einval;
+        mov  rax, [rip + _tty_raw_pid];
+        cmp  rax, r15;
+        je   stm_raw_again;
+        cmp  rax, 0;
+        jne  stm_ebusy;                    // a live holder keeps raw; sys_exit releases a dead one
+        xor  rax, rax;
+        mov  [rip + _tty_raw_log_n], rax;
+        mov  [rip + _tty_raw_deadline], r13;
+        mov  [rip + _tty_raw_pid], r15;
+        xor  rax, rax;                     // was cooked
+        jmp  stm_out;
+      stm_raw_again:
+        mov  [rip + _tty_raw_deadline], r13;
+        mov  rax, 1;
+        jmp  stm_out;
+
+      stm_ebusy:
+        mov  rax, 0xFFFFFFFFFFFFFFF0;      // -EBUSY
+        jmp  stm_out;
+      stm_ebadf:
+        mov  rax, 0xFFFFFFFFFFFFFFF7;      // -EBADF
+        jmp  stm_out;
+      stm_enotty:
+        mov  rax, 0xFFFFFFFFFFFFFFE7;      // TTY_ERR_ENOTTY
+        jmp  stm_out;
+      stm_efault:
+        mov  rax, 0xFFFFFFFFFFFFFFF2;      // -EFAULT
+        jmp  stm_out;
+      stm_einval:
+        mov  rax, 0xFFFFFFFFFFFFFFEA;      // TTY_ERR_EINVAL
+      stm_out:
+        pop  r15;
+        pop  r14;
+        pop  r13;
         pop  r12;
         pop  rbx;
         ret

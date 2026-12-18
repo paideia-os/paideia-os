@@ -83,7 +83,7 @@ A new static `[u64; 138]` in `cap_check.pdx`:
 _syscall_rights_table[sysno] = required_right_mask
 ```
 
-At M4, only four entries are non-zero:
+The non-zero entries:
 
 | Sysno | Name            | Required right mask      |
 | ----- | --------------- | ------------------------ |
@@ -91,6 +91,7 @@ At M4, only four entries are non-zero:
 | 135   | sys_vol_mint    | `R_SYS_VOL_MINT  = 0x002`|
 | 136   | sys_dek_seal    | `R_SYS_CRYPTO    = 0x004`|
 | 137   | sys_dek_apply   | `R_SYS_CRYPTO    = 0x004`|
+| 140   | sys_fs_graph_walk | `R_SYS_FS_READ = 0x008`|
 
 Every other sysno keeps `R_SYS_ANY = 0`, which the fast-path returns
 `CC_OK` for without any env scan.
@@ -312,8 +313,8 @@ coverage, then (3), then (4), then (2), then (5).
   `cap_check.pdx` or `dispatch.pdx` is a leak.
 - `grep -rnE '_syscall_rights_table\b' src/kernel/` → table reads/writes.
   Reads live only in `_syscall_cap_check`; writes only in
-  `_syscall_rights_table_init`. The init writes the four M4 entries at
-  decimal offsets 600 (75\*8), 1080 (135\*8), 1088 (136\*8), 1096 (137\*8).
+  `_syscall_rights_table_init`. The init writes the non-zero entries
+  above at offset sysno\*8.
 
 ---
 

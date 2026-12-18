@@ -75,6 +75,30 @@ Landed so far: §Allocator (R55.M2-001), §Inode-table-write
 (R55.M2-002), §WAL (R55.M2-003), and §pdxfs_block_write (R55.M2-004).
 §Cache is added by its own issue; the doc is the composition point.
 
+## §Device addressing (#2738) — supersedes the nsid and substrate text below
+
+Every block access on this path goes through the volume's KIND_BLKDEV
+cap: `volume_row_device_slot(vol_row)` names it, and `bdev_write_at` /
+`bdev_read_at(bdev_cap, lba, count, buf)` (bdev_write.pdx) invoke
+WRITE_LBA / READ_LBA on it and map the result to `0 | BDEVFS_EIO |
+BDEVFS_INVOKE_FAILED`. Nothing branches on `_nvme_io_queue_count`, and
+no caller names an NVMe nsid, so:
+
+- `inode_table_write(bdev_cap, sb_ptr, ino, inode_ptr)` reads strictly
+  (a failed read is `ALLOC_BITMAP_TORN`, never a splice into an unfilled
+  page) and drops the resident `_itable_state` block after its write.
+- `wal_fsync_bdev(vol_row)` writes through the row's cap
+  (`@{cap}`); a dead row is `WAL_ERR_BAD_SIZE`.
+- `pdxfs_block_write` has no substrate short-circuit: a volume without a
+  live device forwards the first failure and emits nothing. It re-seeds
+  the allocator (`alloc_init`) before allocating extent[0].
+- `nvw_batch_flush` only accounts: SQ entries carry no source page.
+- mkfs (kernel `mkfs_run` and host `mkfs-pdxb`) writes inode 1 as the
+  empty root directory (`inode_root_row_fill`, `INODE_ROOT_DIR_HEADER`).
+- A mount starts a journal-writer session (`journal_writer_reset` after
+  replay), so state another occupant of the KIND_VOLUME row left cannot
+  steer `journal_checkpoint_persist` at blocks this volume never wrote.
+
 ## §Allocator — extent-run first-fit (#1783)
 
 ### Signature
@@ -259,17 +283,13 @@ after `bdev_barrier_write` and the verify loop both succeed.
 ### Signature
 
 ```
-inode_table_write(nsid: u64,
+inode_table_write(bdev_cap: u64,
                   sb_ptr: u64,
                   ino: u64,
                   inode_ptr: u64) -> u64
 ```
 
-- `nsid` — the NVMe namespace id for the target volume. Threaded
-  through to `nvme_read_blocking` (RMW read) and `bdev_write_at`
-  (RMW write) unchanged. The R55 posture is a single-namespace boot
-  (`nsid == 1`); a widening to multi-namespace lands with volume
-  registry (KIND_VOLUME, R52.M5).
+- `bdev_cap` — the volume's KIND_BLKDEV cap (§Device addressing).
 - `sb_ptr` — pointer to the caller-held superblock image. Read (once
   each) by `sb_itable_lba(sb_ptr)` and `sb_itable_bcount(sb_ptr)`;
   never mutated. Unlike `inode_write` (R52.M4-002, #1698), this path
@@ -308,26 +328,14 @@ read-modify-write:
 1. Bounds check: `(ino / 32) < sb_itable_bcount(sb_ptr)` else
    `INODE_INVALID_INDEX`.
 2. Compute the target LBA and in-block byte offset (see LBA math).
-3. **Substrate branch** on `_nvme_io_queue_count`:
-   - `== 0` (every QEMU-TCG `-kernel` boot today): skip both read
-     and write; jump directly to fingerprint emit. Rationale: the
-     same guard `nvw_batch_flush`'s own LIVE-vs-SUBSTRATE split
-     enforces — calling `nvme_read_blocking`/`nvme_write_blocking`
-     with no live sq_pa would DMA into page 0 (boot-critical
-     hazard). The fingerprint still fires so caller-side witnesses
-     that run in substrate posture (which is every witness that
-     runs today) can observe the write attempt.
-   - `> 0` (LIVE): steps 4–6 below.
-4. `nvme_read_blocking(nsid, target_lba, count=1,
-   buf_pa=&_inode_write_scratch)` — pull the full 4-KiB block into
-   the RMW scratch. Non-zero CQE → `ALLOC_BITMAP_TORN`. Preserves
+3. `bdev_read_at(bdev_cap, target_lba, 1, &_inode_write_scratch)` —
+   pull the full 4-KiB block. Non-zero → `ALLOC_BITMAP_TORN`. Preserves
    the other 31 rows in the block.
-5. Splice 16 qwords (128 B) from `inode_ptr` into
-   `&_inode_write_scratch + row_byte_offset`. Manual loop; no
-   `rep movsq` precedent in this codebase.
-6. `bdev_write_at(nsid, target_lba, count=1,
-   buf_pa=&_inode_write_scratch)` — push the patched page back.
-   Non-zero forwarded status → `ALLOC_BITMAP_TORN`.
+4. Splice 16 qwords (128 B) from `inode_ptr` into
+   `&_inode_write_scratch + row_byte_offset`.
+5. `bdev_write_at(bdev_cap, target_lba, 1, &_inode_write_scratch)` —
+   push the patched page back. Non-zero → `ALLOC_BITMAP_TORN`.
+6. Drop the resident itable block (`_itable_state[+24]`).
 7. Emit fingerprint (see below).
 
 ### LBA math
@@ -351,7 +359,7 @@ row_byte_offset).
 ### Fingerprint (wire — one line per successful call)
 
 Emitted via `klog_s1_x2` inside `inode_table_write` on the success
-path (both LIVE and SUBSTRATE), LEVEL_INFO / SUBSYS_FS__:
+path, LEVEL_INFO / SUBSYS_FS__:
 
 ```
 pdxb inode write ok [legacy: PDXB INODE WRITE OK] ino=0x0000000000000002 size=0x000000000000000d
@@ -516,7 +524,7 @@ duplicated here"), every future `pdxfs_block_write` call MUST:
    describing the upcoming data-block write.
 2. Call `wal_fsync_bdev(vol_row)`, blocking until the WAL record
    lands on device via `bdev_write_at`.
-3. ONLY THEN call `bdev_write_at(nsid, lba, count, buf_pa)` for the
+3. ONLY THEN call `bdev_write_at(bdev_cap, lba, count, buf)` for the
    actual data-block write.
 
 `bdev_write.pdx` §0 explicitly refuses to enforce this ordering
@@ -600,17 +608,10 @@ No wraparound: `head_lba` advances monotonically after each successful
 flush. Scaffold assumption; a widening replaces this with real ring
 geometry against `sb_journal_bcount`.
 
-### Substrate branch (inherited from bdev_write_at)
+### Device
 
-`wal_fsync_bdev` does not itself branch on `_nvme_io_queue_count` —
-the branch lives inside `bdev_write_at` (bdev_write.pdx, R55.M2-002),
-which returns 0 without calling the driver under substrate posture
-(every QEMU-TCG `-kernel` boot today). Same posture as
-`inode_table_write`'s own reliance on `bdev_write_at`'s LIVE-vs-
-SUBSTRATE branch: the fingerprint fires cleanly whether the write
-actually reaches a device or not, so caller-side witnesses that run in
-substrate posture (which is every witness today) observe the flush
-attempt regardless.
+`wal_fsync_bdev` writes through `volume_row_device_slot(vol_row)`
+(§Device addressing); there is no substrate branch.
 
 ### Fingerprint (wire — one line per successful non-empty fsync)
 
@@ -775,12 +776,9 @@ advance`) collapses to a no-op for M2-004 (documented below in
    otherwise. The M2-004 posture is single-LBA single-page write
    only.
 2. **Gate `0 < len <= 4096`.** Same refusal code.
-3. **Substrate branch.** If `_nvme_io_queue_count == 0`, jump
-   directly to the fingerprint emit (step 14). No disk-touching
-   primitive is called. Mirrors R55.M2-002 / R55.M2-003's own
-   substrate-emit posture — the fingerprint is the wire event
-   caller-side witnesses observe, whether or not the write reached
-   hardware.
+3. **Mark the superblock dirty** (`sb_mark_dirty`) before any data
+   lands. (The substrate short-circuit this step replaced is gone;
+   §Device addressing.)
 4. **Resolve `vol_row` → `bdev_cap`** via `volume_row_device_slot`.
    `VOL_DECODE_BAD` (0xFFFFFFFFFFFFFFFF) → `PDXB_WRITE_BAD_VOL`.
 5. **Read the superblock.** `sb_read(bdev_cap)` returns
@@ -814,45 +812,22 @@ advance`) collapses to a no-op for M2-004 (documented below in
     satisfies the WAL-fsync-before-data-write barrier
     `bdev_write.pdx` §0 refuses to enforce itself. Non-zero →
     forward.
-12. **`bdev_write_at(nsid=1, data_lba, count=1, in_pa)`.** Writes
+12. **`bdev_write_at(bdev_cap, data_lba, 1, in_pa)`.** Writes
     the caller's payload page. Non-zero → forward.
 13. **Update inode `byte_len`.** `new_size = max(len, byte_len_old)`.
     Stamped at `inode_ptr[+16]` (the 128-B row's `byte_len` field).
-14. **`inode_table_write(nsid=1, sb_ptr, ino, inode_ptr)`.** RMW
+14. **`inode_table_write(bdev_cap, sb_ptr, ino, inode_ptr)`.** RMW
     persists the mutated row (both the new `byte_len` and the
     stamped `extent[0]` from step 8) to disk. Emits
     `tag_pdxb_inode_write_ok` on success. Non-zero → forward.
 15. **Emit `tag_pdxb_write_ok`.** `klog_s1_x3` with three hex KVs:
     `k_ino=ino`, `k_offset=0`, `k_len=len`. Exactly one emit per
-    successful call, on both the LIVE path (all sub-primitives
-    succeeded) and the SUBSTRATE short-circuit (step 3).
-
-### Substrate posture
-
-Substrate is a top-level short-circuit: when `_nvme_io_queue_count == 0`
-(every QEMU-TCG `-kernel` boot today), steps 4–14 are skipped and the
-fingerprint at step 15 fires directly. Rationale for the outer
-short-circuit rather than delegating to per-primitive substrate
-branches:
-
-- `sb_read`, `inode_read`, and `alloc_extent_run` all issue
-  `cap_invoke(BDEV_OP_*)` — which is NOT substrate-branched in the
-  R55 tree. On substrate posture they would return I/O errors from
-  the underlying KIND_BLKDEV backend rather than a graceful
-  scaffold-success, and the composed op would return a forwarded
-  sentinel instead of the fingerprint.
-- `wal_fsync_bdev` and `bdev_write_at` and `inode_table_write` ARE
-  substrate-branched internally, but they compose downstream of
-  the un-branched I/O primitives above.
-- The outer short-circuit keeps the substrate posture uniform:
-  every caller-side witness sees the composed fingerprint whether or
-  not any disk touch happened, matching R55.M2-002 / R55.M2-003's
-  own posture one-for-one.
+    successful call.
 
 ### Fingerprint (wire — one line per successful composed op)
 
 Emitted via `klog_s1_x3` inside `pdxfs_block_write` on the success
-path (both LIVE and SUBSTRATE), LEVEL_INFO / SUBSYS_FS__:
+path, LEVEL_INFO / SUBSYS_FS__:
 
 ```
 pdxb write ok [legacy: PDXB WRITE OK] ino=0x0000000000000002 offset=0x0000000000000000 len=0x000000000000000d

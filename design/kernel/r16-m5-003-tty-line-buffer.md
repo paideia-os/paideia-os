@@ -155,11 +155,10 @@ deferred literal AC does NOT block subsystem closure.
 - **No `!{sysreg}` or `!{io}` effects.** Both primitives operate
   purely on `.bss` memory. Effect set is `{mem}`, matching the
   precedent set by `_uart_rx_ring`'s enqueue/dequeue.
-- **No cooked/raw mode toggle.** All appends assume cooked mode at
-  R16.M5 (the only mode). A future raw-mode primitive would either
-  bypass this buffer entirely (read directly from `_uart_rx_ring`)
-  or add a `tty_line_raw_append` variant. Either way, no cross-cutting
-  concern at #604.
+- **Raw mode bypasses this buffer.** The raw holder (syscall 148,
+  `read.pdx`) reads `tty_input_next` directly: bytes handed back by
+  `tty_raw_give_back` first, then the ring. The cooked drain reads the
+  same source, so handed-back typeahead keeps its place.
 - **No refcount / lock / barrier.** Same SPSC-under-cli discipline
   as `_uart_rx_ring`; R17 SMP tier will add barriers if needed.
 - **No `_tty_line_tail` cursor.** The buffer is a single-line
@@ -365,63 +364,32 @@ the full check is `head >= 256`.
 
 ### 3.4 Overflow / complete-line state semantics
 
-**Chosen strategy: drop excess bytes on overflow; do NOT
-auto-terminate.**
+**Policy: slot 255 is reserved for `\n`; excess bytes are dropped until Enter** (#2756).
 
-- `head < 256, byte != '\n'`: byte accepted; head += 1; complete stays 0.
-- `head < 256, byte == '\n'`: byte accepted; head += 1; complete = 1.
-- `head >= 256, any byte`: byte dropped; head unchanged; complete unchanged; return 1.
+- `head < 255`: any byte accepted; head += 1; `\n` sets complete = 1.
+- `head == 255`: only `\n` accepted (head = 256, complete = 1); any other byte returns 1.
+- `head == 256`: every byte returns 1.
 
-**State machine**:
-
-```
-    (empty)              append (any byte b, b != '\n')              (accumulating, k bytes)
-    head=0,complete=0  ────────────────────────────────────────────► head=k, complete=0
-       ▲                                                                   │
-       │                                                                   │
-       │ reset                                            append (b == '\n', head < 256)
-       │                                                                   │
-       │                                                                   ▼
-    (empty)                                                       (complete-line, k+1 bytes)
-    head=0,complete=0  ◄────────────────────────────────────────  head=k+1, complete=1
-                                    reset
-```
-
-Additional edge: `(accumulating, head=256)` (overflow-pending).
-Reachable if 256 bytes appended without \n. Escape paths:
-- `append(any b)` → returns 1, stays in same state (byte dropped).
-- `reset()` → returns to empty.
-- **Not reachable via `append('\n')` from head=256** — the \n
-  is dropped like any other byte because full check runs BEFORE
-  the \n-check. See §3.5 sub-choice discussion for the alternative
-  we rejected.
+An overlong line therefore still completes, truncated to 255 bytes plus `\n`, which is what
+Linux `n_tty` (canonical mode keeps room for the terminator) and 4.4BSD `ttyinput`
+(MAX_INPUT, beep and drop) do. Dropping the newline too left the reader blocked forever.
+`tty_process_input` echoes only accepted bytes and rings BEL for refused ones.
+`tty_line_erase` (backspace) never removes a committed `\n` or a byte below the read cursor,
+so a delivered line cannot shrink after `complete` is set.
+`tty_stdin_drain` stops while a complete line leaves no room (head >= 255), so the next line
+waits in the RX ring. L1: `tests/kernel/tty/typeahead_synth.pdx`.
 
 ### 3.5 Alternatives considered — overflow policy
 
 | Strategy                                                | Buffer post-overflow           | Reader can consume? | Rejection rationale                                                                 |
 |---------------------------------------------------------|--------------------------------|---------------------|-------------------------------------------------------------------------------------|
-| **Drop excess (chosen)**                                | head=256, complete=0           | No — reader waits   | Matches tactical plan §A "drop char + bell"; simplest primitive semantics.          |
+| Drop excess, newline included (original)               | head=256, complete=0           | No — reader waits   | The reader never sees the line; superseded by §3.4.                                 |
 | Auto-terminate at 256 (force complete=1 at head==256)   | head=256, complete=1           | Yes, truncated line | Silently corrupts the last byte with an implicit \n the user didn't type; hostile.  |
-| Reserve slot 255 for terminator (max 255 real bytes)    | head=255 or 256, complete=0/1  | Yes if \n arrives   | Complicates the append body (special-case when head==255 && byte=='\n'); YAGNI.     |
+| **Reserve slot 255 for terminator (chosen, §3.4)**      | head=255 or 256, complete=0/1  | Yes if \n arrives   | One extra compare in append.                                                        |
 | Accept \n even when head==256 (special case)            | head=256, complete=1 (no store)| Yes, no \n in buffer| Reader would then see head=256 with complete=1 but buffer's byte at [255] is not \n.|
 
-**Chosen: drop excess.** Rationale:
-
-1. **Tactical plan §Subsystem 15 A Failure Modes**: "Line buffer
-   overflow → drop char + bell." The `drop char` half is enforced
-   here (return 1, no state mutation). The `bell` half is layered
-   at #605 which owns TX and can emit BEL (0x07) on receiving `1`
-   from this primitive.
-2. **Cleanest semantic contract for the primitive.** `append`
-   either accepts a byte verbatim or rejects it. No silent
-   promotion of a non-\n byte to line-terminator. No implicit
-   truncation.
-3. **Composable with any future backspace primitive.** If the
-   user types 300 bytes (dropping 44), then hits backspace, the
-   backspace can decrement head from 256 to 255 — recovering
-   room for new appends. If the buffer had auto-terminated, the
-   backspace would need to also clear the complete flag, adding
-   coupling between the two state cells.
+Drop-and-bell is kept for every byte but the terminator, so the original rationale (drop char
++ bell, no implicit terminator) still holds.
 
 ### 3.6 Register discipline
 

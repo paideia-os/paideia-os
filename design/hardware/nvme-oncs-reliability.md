@@ -80,7 +80,7 @@ Decision: **three new files, one per concern-cluster**.
 
 | New file | Ownership | Approx size at M4 close |
 |:---------|:----------|:------------------------|
-| `src/kernel/core/cap/nvme_reliability.pdx` | I/O-queue-side optional ops: `nvme_io_submit_flush` (FLUSH opcode 0x00, ONCS[0] gate) and `nvme_io_submit_trim` (DSM opcode 0x09, ONCS[2] gate, 16-B range-descriptor packing).  Extends the R51.M3 submit path but stays out of `nvme_io_queues.pdx` to keep that file near 1500 lines. | ~500 lines |
+| `src/kernel/core/cap/nvme_reliability.pdx` | I/O-queue-side optional ops: `nvme_io_submit_flush` (FLUSH opcode 0x00, ungated) and `nvme_io_submit_trim` (DSM opcode 0x09, ONCS[2] gate, 16-B range-descriptor packing).  Extends the R51.M3 submit path but stays out of `nvme_io_queues.pdx` to keep that file near 1500 lines. | ~500 lines |
 | `src/kernel/core/cap/nvme_admin_events.pdx` | Admin-queue-side event surface: AER refill state machine (`nvme_aer_pool_init` / `nvme_aer_refill_one` / `nvme_aer_drain_one`) and GET_LOG_PAGE (`nvme_log_smart_fetch`, `nvme_log_error_info_fetch`).  Both live around the admin queue and share result-page infrastructure. | ~700 lines |
 | `src/kernel/core/cap/nvme_recovery.pdx` | Watchdog scanner + 3-strike escalation + queue reset (delete/re-create SQ+CQ pair) + Controller Fatal Status detection + NSSR escalation + controller re-init driver.  All lifecycle/recovery. | ~700 lines |
 
@@ -159,7 +159,7 @@ field at offset 520, u16):
 
 | Bit | Spec name | R51.M4 use |
 |:----|:----------|:-----------|
-| 0 | Compare | **Gates BDEV_OP_FLUSH** (see 2.3 note). |
+| 0 | Compare | Unused (FLUSH is mandatory, not gated). |
 | 1 | Write Uncorrectable | Unused at M4. |
 | 2 | Dataset Management | **Gates BDEV_OP_TRIM** (matches spec — DSM = TRIM). |
 | 3 | Write Zeroes | Unused at M4. |
@@ -168,31 +168,7 @@ field at offset 520, u16):
 | 6 | Timestamp | Unused at M4. |
 | 7 | Verify | Unused at M4. |
 
-**Note on the FLUSH ↔ ONCS[0] mapping.**  NVMe FLUSH (opcode 0x00) is
-strictly mandatory per §5.8 — a spec-conformant controller ALWAYS
-implements it, and ONCS[0] is Compare, not FLUSH.  The parent
-substrate doc (`nvme-and-disk-substrate.md` §7 line 846) and this
-milestone's issue #1651 nevertheless specify FLUSH as ONCS[0]-gated.
-Two consistent readings:
-
-1. **Defensive-uniform** (adopted here): treat FLUSH like every other
-   optional op behind an ONCS bit.  Since every modern SSD sets
-   Compare (bit 0), the gate is effectively vacuous on real hardware
-   and preserves shape symmetry with TRIM's gate.  A synthetic /
-   fuzzed controller that clears ONCS[0] gets `BDEV_ERR_UNSUPPORTED`
-   on FLUSH, which is defensible (the caller should have consulted
-   `BDEV_OP_QUERY_FEATURES` first).
-2. **Reinterpret ONCS[0] as "FLUSH advertised"** — a private
-   PaideiaOS reading, not spec-conformant.  Unnecessary given (1).
-
-Reading (1) needs no code change if a real controller ever clears
-ONCS[0] and refuses FLUSH — the driver will already return
-`BDEV_ERR_UNSUPPORTED`, which the FS layer's WAL discipline must
-already tolerate for AHCI (where write-cache-present is not
-universal).  The gate stays.  Any spec-strict future revision can
-drop the FLUSH gate and always-advertise the op — the API surface is
-forward-compatible either way (feature bit gets clamped, error stops
-being raised).
+**FLUSH is not gated.** FLUSH (opcode 0x00) is mandatory (NVMe Base §5.8), and ONCS[0] is Compare. The original ONCS[0] gate would have failed every unmount flush on a drive without Compare, so it was removed. `BDEV_FEATURE_FLUSH_SUPPORTED` is unconditional, as it is on AHCI.
 
 ### 2.3 Gating shape at the callsite
 
@@ -203,19 +179,16 @@ FLUSH path (in `nvme_reliability.pdx`):
     mov r11, 0xFFFFFFFFFFFFFFFF           // imm64 needs r11 (§8.5)
     cmp rax, r11
     je  nvme_rel_flush_bad_row            // → BDEV_ERR_BAD_ROW
-    and rax, 1                            // ONCS[0]
-    cmp rax, 0
-    je  nvme_rel_flush_unsup              // → BDEV_ERR_UNSUPPORTED
-    // fall through: build FLUSH SQE + submit through I/O queue
+    // build FLUSH SQE + submit through I/O queue
 ```
 
-TRIM path: same shape with `and rax, 4` (bit 2).
+TRIM path: the same, plus `and rax, 4` (ONCS[2]) → `BDEV_ERR_UNSUPPORTED`.
 
 `BDEV_OP_QUERY_FEATURES` in `cap_handler_blkdev.pdx` (currently
 hardcodes `0x8` = `WRITE_CACHE_PRESENT` only) grows to consult
 `nvme_ctrl_row_oncs` and set:
 
-- bit 0 = `BDEV_FEATURE_FLUSH_SUPPORTED` iff ONCS[0].
+- bit 0 = `BDEV_FEATURE_FLUSH_SUPPORTED`, always.
 - bit 1 = `BDEV_FEATURE_TRIM_SUPPORTED` iff ONCS[2].
 - bit 2 = `BDEV_FEATURE_WRITE_ZEROES_SUPPORTED` iff ONCS[3] (bit
   wired but no M4 body; caller sees the bit but a WRITE_ZEROES op
@@ -449,7 +422,7 @@ Claim `0xFFFFEC70..0xFFFFEC7F` (16 codes, one slot past the M3 blkdev
 band `0xFFFFEC60..0xFFFFEC6F`):
 
 ```
-    NVMEREL_FLUSH_UNSUP        0xFFFFEC70   (ONCS[0] clear)
+    NVMEREL_FLUSH_UNSUP        0xFFFFEC70   (retired; nothing returns it)
     NVMEREL_TRIM_UNSUP         0xFFFFEC71   (ONCS[2] clear)
     NVMEREL_TRIM_BAD_RANGES    0xFFFFEC72   (range_count 0 or > 256)
     NVMEREL_TRIM_BAD_FLAGS     0xFFFFEC73   (reserved flag bits set)
@@ -495,7 +468,7 @@ After M4:
 
 | Bit | Constant | Source |
 |:----|:---------|:-------|
-| 0 | `BDEV_FEATURE_FLUSH_SUPPORTED`         | ONCS[0] |
+| 0 | `BDEV_FEATURE_FLUSH_SUPPORTED`         | always |
 | 1 | `BDEV_FEATURE_TRIM_SUPPORTED`          | ONCS[2] |
 | 2 | `BDEV_FEATURE_WRITE_ZEROES_SUPPORTED`  | ONCS[3] |
 | 3 | `BDEV_FEATURE_WRITE_CACHE_PRESENT`     | unconditional at M4 |
@@ -516,7 +489,7 @@ forwarder chain (`nvme_ns_row_parent` → ctrl_row_id →
     pub let nvme_io_submit_flush :
         (u64, u64) -> u64 !{mem, sysreg} @{cap}
     // args: ctrl_row_id, ns_row_id
-    // returns: 0 on OK; NVMEREL_FLUSH_UNSUP if ONCS[0] clear;
+    // returns: 0 on OK;
     //          NVMEIO_STATE_BAD/SUBMIT_ENOROOM/SUBMIT_TIMEOUT/
     //          SUBMIT_CQE_ERR from the shared submit tail.
 ```

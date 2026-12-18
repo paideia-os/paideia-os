@@ -448,8 +448,7 @@ contract.
 | `tools/user/umount.pdxfs/`             | `src/unmount_op.pdx`                      | `PMT_OP_REMOVE_ROW` cap_invoke at step 5                            | 4              |
 | `tools/user/umount.pdxfs/`             | `src/target_resolve.pdx`                  | `PMT_OP_LIST` / `PMT_OP_READ_ROW` mount-table walk (future ops)     | 4              |
 | `tools/user/umount.pdxfs/`             | `src/elevate.pdx`                         | `elevate_request_force_unmount`, `elevate_request_system_unmount`   | 5              |
-| `tools/user/umount.pdxfs/`             | `src/handle_check.pdx`                    | `VOL_OP_QUERY_HANDLE_COUNT` cap_invoke (uses KIND_VOLUME, not        |                |
-|                                        |                                           | this convention — listed for completeness per sys-mount-abi.md §5.4) | n/a (vol cap)  |
+| `tools/user/umount.pdxfs/`             | `src/handle_check.pdx`                    | `sys_umount(…, UMOUNT_QUERY_HANDLES)`; no cap (sys-mount-abi.md §3.8) | n/a            |
 | `tools/user/libpdx-pipeline-rt/` (future) | TBD                                    | pdxfs IO path's syscall layer                                       | 4, 5           |
 
 Every one of the mount.pdxfs / umount.pdxfs sites above currently

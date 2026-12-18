@@ -338,8 +338,8 @@ rdx = a1 = mount_point_len    (u64, bytes; bounds [1..255];
                                reserves scratch[path_len] for its own
                                NUL write, so path_len must leave one
                                byte of headroom)
-rcx = a2 = flags              (u64; bit 0 = UMOUNT_LAZY = 0x1;
-                               all other bits reserved → EBADFLAGS)
+rcx = a2 = flags              (u64; 0, UMOUNT_LAZY or UMOUNT_QUERY_HANDLES;
+                               anything else → EBADFLAGS)
 ```
 
 `dispatch_umount` (dispatch.pdx L2463-L2470) marshals arg0 from
@@ -352,6 +352,7 @@ Return value in `rax`:
 
 - `0`                                 — success (lazy flag armed OR
                                         clean-unmount pipeline completed).
+- a handle count                      — `UMOUNT_QUERY_HANDLES` (§3.8).
 - `0xFFFFED68..0xFFFFED6E`            — sys_umount's own failure band
                                         (see §3.6).
 - Any other non-zero sentinel         — forwarded verbatim from
@@ -424,7 +425,8 @@ Band: `0xFFFFED68..0xFFFFED6F` (R53 band, slice allocated to
 sys_umount per the parent task brief; see `sys_umount.pdx` L29-L82).
 
 ```
-0xFFFFED68  SYS_UMOUNT_ERR_EBADFLAGS      flags & ~UMOUNT_LAZY != 0
+0xFFFFED68  SYS_UMOUNT_ERR_EBADFLAGS      flags not 0 / UMOUNT_LAZY /
+                                           UMOUNT_QUERY_HANDLES
 0xFFFFED69  SYS_UMOUNT_ERR_EBADPATH       path_ptr == 0, OR
                                            path_len == 0, OR
                                            path_len > 256 (body) /
@@ -443,7 +445,8 @@ sys_umount per the parent task brief; see `sys_umount.pdx` L29-L82).
 0xFFFFED6E  SYS_UMOUNT_ERR_EFAULT         user_ptr_ok /
                                            user_read_bytes_via_walk
                                            rejected the user path
-0xFFFFED6F  RESERVED                       future-proofing headroom
+0xFFFFED6F  SYS_UMOUNT_ERR_EBUSY          immediate unmount while the
+                                           volume has open handles
 ```
 
 **Forwarded codes** (NOT rewritten into ED68..6F):
@@ -467,6 +470,7 @@ sys_umount per the parent task brief; see `sys_umount.pdx` L29-L82).
 | `SYS_UMOUNT_ERR_EROOT`                    | `LPV_E_EPERM` (root pinned)     |
 | `SYS_UMOUNT_ERR_EPENDING`                 | `LPV_E_EBUSY` (lazy in flight)  |
 | `SYS_UMOUNT_ERR_EFAULT`                   | `LPV_E_FAULT`                   |
+| `SYS_UMOUNT_ERR_EBUSY`                    | `LPV_E_EBUSY`                   |
 | Forwarded `0xFFFFED08/09/21/27` + `0xFFFF`| `LPV_E_IO`                      |
 
 PFS-13 wires this mapping inside `umount.pdxfs/src/unmount_op.pdx`.
@@ -487,6 +491,14 @@ UMOUNT_LAZY = 0x1  (sys_umount.pdx L218)
   (`path.pdx` L119) to refuse fresh resolves anchored at this
   mount's root.  In-flight handles continue to work until closed.
   Returns `0` on first-arm, `SYS_UMOUNT_ERR_EPENDING` on re-arm.
+- The immediate branch first counts the volume's open handles
+  (`sys_umount_handle_count`: live KIND_INODE_HANDLE / KIND_PDXFS_FILE rows
+  bound to the mount's KIND_VOLUME row) and refuses with
+  `SYS_UMOUNT_ERR_EBUSY` while any remain; `--lazy` is the busy-volume path.
+- `UMOUNT_QUERY_HANDLES` resolves the path the same way and returns that
+  count without changing anything. It needs no cap: it reveals less than
+  the unmount the same caller may already request (§3.6). umount.pdxfs
+  uses it for its pre-check (paideia-os#2751).
 
 **No kernel-side finaliser:** at this landing, the lazy flag is armed
 but there is no periodic tick that polls each PENDING slot's
@@ -693,7 +705,7 @@ VOL_OP_QUERY_INODE_COUNT  = 6   (WIRED, R_VOL_INVOKE)
 VOL_OP_QUERY_FREE_BLOCKS  = 7   (WIRED, R_VOL_INVOKE)
 VOL_OP_QUERY_SIG_KEY_SLOT = 8   (WIRED, R_VOL_INVOKE)
 VOL_OP_DEBUG_PRINT        = 9   (WIRED, no rights check)
-VOL_OP_QUERY_HANDLE_COUNT = 10  (WIRED, R_VOL_INVOKE; stub body)
+VOL_OP_QUERY_HANDLE_COUNT = 10  (WIRED, R_VOL_INVOKE)
 VOL_OP_MAX                = 10
 ```
 
@@ -708,24 +720,17 @@ Source: `kind_volume.pdx` L182-L190 (declaration) and L1161-L1167
 - **Op ordinal:** 10
 - **Rights required:** `R_VOL_INVOKE` (0x008)
 - **Op args:** none beyond the op ordinal.
-- **Return:** `0` (stub body — no per-row handle-count tracking yet),
-  `INVOKE_DENIED` on authority refusal, kind-specific failure code
-  on malformed op_arg.
-- **Semantic status:** STUB body returns 0 unconditionally for every
-  well-formed call.  Real per-row handle_count tracking (increment on
-  mount-handle mint, decrement on sys_close's last-fd path) is future
-  work that depends on a tcb-side handle-cap lookup table.  **Conservative
-  behavior:** umount consumers always see `handle_count == 0` and never
-  refuse on IN_USE grounds.  The ABI edge is open; the real tracking
-  landing is a kernel-side substrate improvement, out of PFS scope.
+- **Return:** `volume_handle_count(row)` (live KIND_INODE_HANDLE /
+  KIND_PDXFS_FILE rows bound to the row; freeing a row scrubs its binding,
+  so no counter is kept), `VOL_DECODE_BAD` for a dead row, `INVOKE_DENIED`
+  on authority refusal, `VOL_TAIL_BAD_ARG` on malformed op_arg.
+- **Coverage:** only rows that record their volume count. No open path
+  stamps one yet: `sys_pdxfs_open` leaves `volume_slot` at the sentinel
+  and nothing outside tests mints KIND_INODE_HANDLE (paideia-os#2751).
 
-**For PFS-13 (umount.pdxfs rewrite):** `handle_check_query` can now
-issue a real `cap_invoke` against the volume cap with
-`op_arg = VOL_OP_QUERY_HANDLE_COUNT`, remove its hard-coded 0 stub,
-and let the kernel's own 0-stub flow naturally.  The refusal logic
-in `handle_check_refuse` (count > 0 AND !force → UO_RC_IN_USE)
-stays unreachable until the kernel-side handle tracking lands, but
-the user-space wire is complete.
+umount.pdxfs holds no per-mount volume cap (a loader sidecar cannot
+name a row allocated at mount time), so it asks `sys_umount` with
+`UMOUNT_QUERY_HANDLES` instead (§3.8).
 
 ---
 
@@ -803,10 +808,8 @@ NOT close.  Each has a follow-up ticket shape; none blocks PFS-02..17.
    stays identical from the client's view; the kernel-side resolver
    swaps.  Tracked under R107.M2 roadmap.
 
-3. **Per-row handle-count tracking** — `VOL_OP_QUERY_HANDLE_COUNT`
-   returns 0 at this landing; real counting requires a tcb-side
-   handle-cap lookup table.  Blocks IN_USE refusal from becoming
-   reachable in `umount.pdxfs`.  Out of PFS scope.
+3. **Handle binding at open** — the count is real (§5.4), but no open
+   path stamps a volume on its handle row yet, so it reads 0 in practice.
 
 4. **`cap/slab.pdx`'s `slab_alloc`** — currently stubbed; sys_mount
    block-arm linear-scans the [224..232) pool instead.  When slab lands,

@@ -54,7 +54,7 @@ cap table (one per attached TTY) can index via `shl idx, 5`.
 | ------ | ----- | --------------- | ------- |
 | 0x00   | u32   | `magic`         | 'TCAP' (0x50414354 LE) — reads as "TCAP" in a hex-dump sequential scan |
 | 0x04   | u8    | `kind`          | `RD_TERM_KITTY=0`, `RD_TERM_ANSI256=1`, `RD_TERM_ANSI16=2` |
-| 0x05   | u8    | `flags`         | bit 0 `TRUECOLOR`, bit 1 `ITALIC`, bit 2 `GRAPHICS` |
+| 0x05   | u8    | `flags`         | bit 0 `TRUECOLOR`, bit 1 `ITALIC`, bit 2 `GRAPHICS` (Kitty graphics), bit 3 `SIXEL` |
 | 0x06   | u16   | reserved        | zero at M9 |
 | 0x08   | u16   | `cols`          | terminal grid column count |
 | 0x0A   | u16   | `rows`          | terminal grid row count |
@@ -71,8 +71,9 @@ is sign-extension-safe.
 Why 32 bytes: enough for the kind + flags + grid dims + a short
 TERM name inline, and small enough that four u64 moves copy the
 whole record into `.bss`. The `term_name_inline` field is for
-diagnostic / fingerprint use only; the dispatcher routes on `kind`
-alone.
+diagnostic / fingerprint use only. Records route on `kind`; rasters
+and charts route on the GRAPHICS and SIXEL flags
+(`design/shell/render-raster-paths.md`).
 
 ## 3 Column descriptor — 16 bytes
 

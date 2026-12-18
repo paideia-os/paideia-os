@@ -339,7 +339,10 @@ graph and returns the children of `/etc`:
 The real walker is `fs_graph_walk` (§12 M7.2) over a tmpfs tree with
 `/etc/{passwd,hosts,ssl/}`; `tests/fs/test_tg_fs_walk.pdx` links the
 library with the kernel VFS at L1 and checks all three children. A
-walked fact's payload layout is `TG_FACT_*` in `typed_graph.pdx`.
+walked fact's payload layout is `TG_FACT_*` in `typed_graph.pdx`: the
+fact keeps a name prefix inline and the full name sits in the output
+buffer's tail, so names reach `TG_FACT_NAME_MAX` and the buffer, not a
+fixed count, bounds the facts per walk.
 
 With **no** walker registered, step 2 instead returns
 `TG_ERR_NO_WALKER` (0x6C06) and the caller falls back to the M3
@@ -453,7 +456,7 @@ unit-tests with no kernel present.
 |---|---|
 | **M7.1** | Lift the ground-check and inverse binding modes (§5); both fit the existing flags byte with no record change. Add `_tg_unregister_walker`. |
 | **M7.2** | Landed: `fs_graph_walk` (`src/kernel/core/fs/graph_walk.pdx`) answers `child_of` from the VFS. This library is not linked into the kernel, so FS bring-up cannot register it; whichever process links both registers it (the L1 test today). |
-| **M7.2b** | Shell-process transport: a walker stub that forwards the GraphQuery over a syscall to `fs_graph_walk`, registered at shell start. |
+| **M7.2b** | Kernel half landed: syscall 140 `sys_fs_graph_walk` (`R_SYS_FS_READ`) runs the walk on a per-call frame, resolves a relative anchor against the caller's cwd, refuses an anchor whose mode withholds other read+search (`FSGW_ERR_DENIED`), and pages by the readdir resume cursor. Open: the shell registers the `sys_fs_graph_walk` shim as its walker at start, and `FSGW_ERR_DENIED` joins the walker band. |
 | **M7.3** | Teach `_de_fire_rules_round` (R226.M3, still stubbed) to recognise a built-in graph predicate in a rule body and seed the delta pool via `_tg_walk` instead of scanning the materialised EDB. That edge is a CALL from `datalog_eval.pdx` **into** this module, never the reverse, so no cycle is created. |
 | **M7.4** | Multi-anchor queries (an anchor *set* rather than a single path) via the reserved u16 at `[query+6]` as an anchor-count field plus an out-of-line anchor vector. |
 

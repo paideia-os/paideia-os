@@ -12,6 +12,7 @@ Code:
 | `tools/user/libpdx-pds-parser/src/completion_match.pdx` (`CompletionMatch`, `_cfz_`) | scoring and rank order |
 | `tools/user/libpdx-pds-parser/src/completion_cache.pdx` (`CompletionCache`, `_cch_`) | LRU + TTL answer cache |
 | `tools/user/libpdx-pds-parser/src/line_editor.pdx` (`_le_complete`) | TAB binding |
+| `src/user/shell.pdx` (`shell_complete`), `src/user/dispatch.pdx` (`dispatch_cpl_init`) | the boot shell's TAB binding and sources |
 | `src/kernel/core/shell/completion_proto.pdx` (`CompletionProto`, `cp_`) | kernel responder for kernel-owned command modules |
 
 ## 1. Architecture: one wire format, two responders
@@ -46,7 +47,7 @@ TAB -> _le_dispatch_key -> _le_complete -> _cpl_complete_line
 | LSP `textDocument/completion` | paideia-os |
 |---|---|
 | JSON-RPC, client/server processes | fixed binary records, in-process call |
-| `CompletionItem` with 15+ optional fields | 64 B item: kind, value type, attributes, score, aux, text |
+| `CompletionItem` with 15+ optional fields | item of 64 B slots: kind, value type, attributes, score, aux, text |
 | `isIncomplete` | response `truncated` |
 | `textEdit.range` | response replace span |
 | server- or client-side filtering | engine filters and ranks; the client inserts |
@@ -88,17 +89,22 @@ The context depends on the kind (§5).
 
 The response is written on every path where `resp` holds 128 bytes. `_cpl_request` returns `(n_items << 32) | status`.
 
-### 3.3 Item (64 B)
+### 3.3 Item (64 B slots)
 
 | Off | Type | Field |
 |---|---|---|
 | 0 | u8 | kind: COMMAND 1, FILE 2, FIELD 3, PREDICATE 4, FLAG 5, DIR 6 |
-| 1 | u8 | text length, 1..56 |
+| 1 | u8 | text length, 1..255 (`CPL_ITEM_TEXT_MAX`) |
 | 2 | u8 | value type (`SS_TYPE_*`; 0 = none or a bool flag) |
 | 3 | u8 | attr: bit0 PREFIX (the text extends the typed prefix byte for byte), bit1 USER (user-defined) |
 | 4 | u16 | score (§7) |
 | 6 | u16 | aux: FLAG short char, PREDICATE arity |
-| 8 | u8[56] | text, no NUL; zero past the length |
+| 8 | u8[] | text, no NUL; zero to the end of the item's last slot |
+
+Text past `CPL_ITEM_INLINE` runs on into the following slots, so an item takes `(len + 71) / 64` slots and the next
+item starts after them. `n_items` counts items and `items_blob_len` the slots they take, in bytes. Items stay
+self-contained, so the cache and a later transport copy blobs unchanged. The kernel responder's items never pass
+one slot (`CP_ITEM_TEXT_MAX`).
 
 ## 4. Status codes
 
@@ -138,16 +144,20 @@ The source then runs `child_of(?c, "<anchor>")` through `_tg_parse_goal` and `_t
 `TG_FACT_OFF_*` layout in `typed_graph.pdx`, the same layout the kernel FS walker (`src/kernel/core/fs/graph_walk.pdx`)
 emits:
 - node type `VNODE_TYPE_DIR` gives a DIR item; any other node type gives a FILE item;
-- a name longer than `TG_FACT_NAME_INLINE` arrives truncated, so it is skipped rather than completed wrongly;
+- the name is read in full at `TG_FACT_OFF_NAME_OFF`, up to `TG_FACT_NAME_MAX` bytes; a fact whose name lies outside
+  the walk buffer is skipped;
 - with no walker installed, the source returns SOURCE_UNAVAILABLE.
 
 **SCHEMA_FIELD: fields of the incoming record stream.** The context is the upstream stages' command names joined by
 `|`. The source walks that chain right to left and uses the nearest stage with a bound output schema, so filters
 like `where` and `sort` pass their input schema through. Each field is offered with its `SS_TYPE_*`.
 
-**DATALOG_PREDICATE: every PredicateTypes record.** aux = arity, and `PT_FLAG_USER_DEFINED` sets `attr.USER`.
-PredicateTypes exports no iterator, so the source reads `_pt_predicates[0.._pt_predicate_count)` by its published
-record layout.
+**DATALOG_PREDICATE: every PredicateTypes record**, through `_pt_count` and `_pt_at`. aux = arity, and
+`PT_FLAG_USER_DEFINED` sets `attr.USER`.
+
+**The boot shell** (`/bin/sh`) links the engine as object set `pds-complete` (`tools/build/user-sat-sets.tsv`).
+`dispatch_cpl_init` registers the builtins and `/bin`'s names in CmdRegistry and installs `sys_fs_graph_walk` as the
+walker. The shell binds no flag specs or schemas, so its answers are commands and paths.
 
 ## 6. Context classification
 
@@ -181,22 +191,26 @@ Within the window:
 
 A byte-exact prefix adds 32 and sets `attr.PREFIX`. Scores floor at 1. An empty pattern scores 1 with PREFIX.
 
-V2's Smith-Waterman pass costs O(n·m) per candidate. On names of 56 bytes or less, it would rarely change the order
+V2's Smith-Waterman pass costs O(n·m) per candidate. On command and file names it would rarely change the order
 users see; V1's two scans stay O(n).
 
 Rank order is score descending, then shorter text, then source order. That makes rankings stable: `_cfz_rank_key`
 packs all three into one u64, and `_cfz_sort_desc` is an insertion sort.
 
-**TAB** (`_le_complete`) inserts the longest common extension of the PREFIX items:
+**TAB** inserts `_cpl_extension`: the longest common extension of the PREFIX items. `_le_complete` and the boot
+shell's `shell_complete` both call it:
 - if exactly one item extends the prefix, its terminator follows: `/` for DIR, `(` for PREDICATE, a space otherwise.
   The result is `LE_OK`.
 - if several do, it returns `LE_COMPLETIONS`, and the candidates stay in `_le_cpl_resp` / `_le_cpl_items` for the
   renderer.
 - an answer with only fuzzy matches inserts nothing, because guessing a rewrite of typed text surprises users.
 
+The boot shell's tty is cooked: the kernel echoes TAB and delivers the line only after Enter, so TAB there completes
+the line just before it runs. When TAB adds nothing and several items match, `shell_complete` lists them.
+
 ## 8. Cache
 
-The cache is an LRU of `CCH_SLOTS` ranked answers (the top 32 items each). Each answer is keyed by FNV-1a 64 over:
+The cache is an LRU of `CCH_SLOTS` ranked answers (`CCH_ITEMS_MAX` item slots each). Each answer is keyed by FNV-1a 64 over:
 - a salt of (session, request flags, kind);
 - the context bytes;
 - the prefix bytes.
@@ -215,9 +229,10 @@ entries never expire.
 |---|---|---|
 | items per response | `CPL_MAX_ITEMS` 32 | `truncated` = 1 |
 | candidates per request | `CPL_CAND_MAX` 128 | further offers are dropped; `truncated` = 1 |
-| item text | 56 bytes | the engine skips longer names; the kernel responder truncates them |
-| prefix | 56 bytes | no item can match, so the answer is empty |
-| path facts per walk | `CPS_FACTS_MAX` 64 | the walker's own cap |
+| items per response | `CPL_MAX_ITEMS` slots | long items take several (§3.3) |
+| item text | `CPL_ITEM_TEXT_MAX` 255 | the engine drops longer offers; the kernel responder truncates at `CP_ITEM_TEXT_MAX` |
+| prefix | 255 bytes | no item can match, so the answer is empty |
+| path facts per walk | `CPS_FACTS_BYTES` / 64 | facts and their names share the buffer, so long names mean fewer facts |
 
 ## 10. Verification
 
@@ -225,6 +240,9 @@ entries never expire.
 |---|---|---|
 | L2 (push gate) | `tools/l2/tests/shell_completion.rs` | M2–M5 fixtures through the real `_le_dispatch_key(TAB)`; M6 20-input golden plus scorer and rank differentials against a Rust reference; M7 hit with zero source work, hit/miss cost ratio, TTL edge, LRU eviction, bind flush; M8 P99 over 1000 cold queries |
 | L1 kernel | `tests/kernel/shell/completion_proto_items.pdx` | kernel item layout, truncation, unimplemented-kind response |
+| L1 kernel | `tests/kernel/fs/graph_walk_synth.pdx` | out-of-line fact names, their hash, the full-buffer boundary |
+| L2 | `shell_completion.rs` | 255-byte names through TAB, spilled items in the pool, the response and the cache |
+| QEMU | `boot_r228_shell_tab` | `hel` + TAB in the boot shell runs `help` |
 
 The issues' acceptance criteria were adapted to this repo as follows:
 
@@ -237,13 +255,14 @@ The issues' acceptance criteria were adapted to this repo as follows:
 
 ## 11. Deferred
 
-- **TAB elsewhere.** TAB still does nothing in the boot shell (`src/user/shell.pdx`), the kernel semterm line editor
-  and vi insert mode (`_vi_dispatch_key`), and no syscall exposes `_cp_request`.
+- **TAB elsewhere.** TAB still does nothing in the kernel semterm line editor and vi insert mode (`_vi_dispatch_key`),
+  and no syscall exposes `_cp_request`.
+- **TAB before Enter.** The boot shell needs a tty mode that delivers TAB at once (a raw read, or TAB as an extra
+  line terminator) to complete while the user types.
 - **Binding signatures at registration.** The command elaborator should call `_cps_bind` when it registers a command;
   today only tests bind.
 - **Cache invalidation.** CmdRegistry, PredicateTypes and the walker have no change notification, so registration
   changes surface after the TTL.
-- **Iterator.** PredicateTypes needs an iterator (`_pt_count` / `_pt_at`) to replace the direct pool read.
 - **Session awareness.** Relative paths walk `.` as the walker resolves it, not the session cwd. Cross-session
   completion is also deferred.
 - **Continuation.** There is no continuation cursor past 32 items.

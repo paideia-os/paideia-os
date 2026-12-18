@@ -3,6 +3,7 @@
 //! The encoders keep scratch state in `.bss`, so every test holds LOCK.
 use base64::Engine;
 use proptest::prelude::*;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Mutex, MutexGuard};
 
 extern "sysv64" {
@@ -17,6 +18,10 @@ extern "sysv64" {
     fn _kx_transmit(rb: *mut u64, dims: u64, ctl: u64, src: *const u8, len: u64);
     fn _kp_emit(rb: *mut u64);
     fn _kp_check(buf: *const u8, len: u64) -> u64;
+    fn _kp_ask(rb: *mut u64, id: u64);
+    fn _kp_reply(buf: *const u8, len: u64, id: u64) -> u64;
+    fn _kp_await(read: u64, clock: u64, timeout_ms: u64, buf: *mut u8, cap: u64, id: u64) -> u64;
+    fn _kp_strip(buf: *mut u8, len: u64) -> u64;
     fn _ch_sparkline(rb: *mut u64, values: *const u64, n: u64);
     fn _ch_raster(px: *mut u8, dims: u64, values: *const u64, n: u64, kind: u64);
 }
@@ -460,3 +465,314 @@ fn png_block_and_buffer_boundaries() {
         assert_eq!((st, count), (OUT_TOO_SMALL, n), "{w}x{h} cap 0");
     }
 }
+
+// ---- Terminal detection (#2755) -------------------------------------------------------------------
+
+const R_KITTY: u64 = 0x04;
+const R_SIXEL: u64 = 0x08;
+const R_DA1: u64 = 0x100;
+const R_KITTY_ERR: u64 = 0x200;
+const PENDING: u64 = 0x5D0C;
+const TIMEOUT: u64 = 0x5D0D;
+
+/// 1..=10 ASCII digits.
+fn digits(b: &[u8]) -> Option<u64> {
+    (!b.is_empty() && b.len() <= 10 && b.iter().all(u8::is_ascii_digit))
+        .then(|| b.iter().fold(0, |v, &d| v * 10 + (d - b'0') as u64))
+}
+
+/// Reference for `_kp_reply`: (bits << 32) | status over ECMA-48 APC and CSI framing.
+fn ref_reply(b: &[u8], id: u64) -> u64 {
+    let (mut i, mut caps) = (0, 0u64);
+    while i < b.len() {
+        if b[i] != 0x1B {
+            i += 1;
+            continue;
+        }
+        let Some(&c) = b.get(i + 1) else { return caps << 32 | PENDING };
+        match c {
+            b'_' => {
+                let mut j = i + 2;
+                let closed = loop {
+                    match b.get(j) {
+                        None => return caps << 32 | PENDING,
+                        Some(0x1B) => match b.get(j + 1) {
+                            None => return caps << 32 | PENDING,
+                            Some(b'\\') => break true,
+                            Some(_) => break false,
+                        },
+                        Some(_) => j += 1,
+                    }
+                };
+                if !closed {
+                    i = j;
+                    continue;
+                }
+                let body = &b[i + 2..j];
+                i = j + 2;
+                if let Some(rest) = body.strip_prefix(b"G") {
+                    let (keys, payload) = match rest.iter().position(|&x| x == b';') {
+                        Some(k) => (&rest[..k], &rest[k + 1..]),
+                        None => (rest, &rest[rest.len()..]),
+                    };
+                    if keys.split(|&x| x == b',').any(|t| t.strip_prefix(b"i=").and_then(digits) == Some(id)) {
+                        caps |= if payload == b"OK" { R_KITTY } else { R_KITTY_ERR };
+                    }
+                }
+            }
+            b'[' => {
+                let mut j = i + 2;
+                while j < b.len() && (0x20..=0x3F).contains(&b[j]) {
+                    j += 1;
+                }
+                if j >= b.len() {
+                    return caps << 32 | PENDING;
+                }
+                if !(0x40..=0x7E).contains(&b[j]) {
+                    i = j;
+                    continue;
+                }
+                let params = &b[i + 2..j];
+                i = j + 1;
+                if let (b'c', Some(p)) = (b[j], params.strip_prefix(b"?")) {
+                    if p.split(|&x| x == b';').any(|q| digits(q) == Some(4)) {
+                        caps |= R_SIXEL;
+                    }
+                    return (caps | R_DA1) << 32;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    caps << 32 | PENDING
+}
+
+static FEED: Mutex<(Vec<u8>, Vec<usize>)> = Mutex::new((Vec::new(), Vec::new()));
+static NOW: AtomicU64 = AtomicU64::new(0);
+
+/// Read seam: the next queued chunk of FEED, clipped to `room`; 0 once drained.
+extern "sysv64" fn feed_read(dst: *mut u8, room: u64) -> u64 {
+    let mut f = FEED.lock().unwrap();
+    let Some(n) = f.1.first().copied() else { return 0 };
+    let n = n.min(room as usize).min(f.0.len());
+    unsafe { std::ptr::copy_nonoverlapping(f.0.as_ptr(), dst, n) };
+    f.0.drain(..n);
+    if n == f.1[0] {
+        f.1.remove(0);
+    } else {
+        f.1[0] -= n;
+    }
+    n as u64
+}
+
+extern "sysv64" fn tick_clock() -> u64 {
+    NOW.fetch_add(1, SeqCst)
+}
+
+/// `_kp_await` for id 7 over `bytes` delivered in `chunks`, one per millisecond.
+fn await_reply(bytes: &[u8], chunks: &[usize], timeout: u64, cap: usize) -> u64 {
+    *FEED.lock().unwrap() = (bytes.to_vec(), chunks.to_vec());
+    NOW.store(0, SeqCst);
+    let mut buf = vec![0u8; cap];
+    let read = feed_read as extern "sysv64" fn(*mut u8, u64) -> u64;
+    let clock = tick_clock as extern "sysv64" fn() -> u64;
+    unsafe { _kp_await(read as u64, clock as u64, timeout, buf.as_mut_ptr(), cap as u64, 7) }
+}
+
+fn reply(b: &[u8]) -> u64 {
+    unsafe { _kp_reply(b.as_ptr(), b.len() as u64, 7) }
+}
+
+#[test]
+fn ask_leaves_the_reply_on_and_follows_with_da1() {
+    let _g = lock();
+    let s = write(|rb| unsafe { _kp_ask(rb, 7) });
+    let (apc, da1) = s.split_at(s.len() - 3);
+    assert_eq!(da1, b"\x1b[c");
+    let env = apcs(apc);
+    assert_eq!(env.len(), 1);
+    assert_eq!(env[0].0, "a=q,i=7,s=1,v=1,f=24");
+    assert!(!env[0].0.split(',').any(|k| k.starts_with("q=")), "no q key: the terminal answers");
+}
+
+#[test]
+fn reply_kitty_sixel_and_text_terminals() {
+    let _g = lock();
+    let kitty = b"\x1b_Gi=7;OK\x1b\\\x1b[?62;22c";
+    assert_eq!(reply(kitty), (R_KITTY | R_DA1) << 32);
+    assert_eq!(await_reply(kitty, &[kitty.len()], 100, 256), (R_KITTY | R_DA1) << 32);
+    let sixel = b"\x1b[?64;1;4;6c";
+    assert_eq!(reply(sixel), (R_SIXEL | R_DA1) << 32, "no _G reply before DA1: no Kitty");
+    let plain = b"\x1b[?1;2c";
+    assert_eq!(reply(plain), R_DA1 << 32);
+}
+
+#[test]
+fn reply_absent_times_out_empty() {
+    let _g = lock();
+    assert_eq!(reply(b""), PENDING);
+    assert_eq!(await_reply(b"", &[], 250, 256), TIMEOUT);
+    assert!((250..=252).contains(&NOW.load(SeqCst)), "stopped at the timeout");
+}
+
+#[test]
+fn reply_garbage_is_skipped_and_foreign_ids_ignored() {
+    let _g = lock();
+    let g = b"noise\x01\x1b[6n\x1bZ\x1b_Gi=70;OK\x1b\\\x1b_Ga=q;OK\x1b\\\x1b_Gi=7\x1b[?62;4c";
+    assert_eq!(reply(g), (R_SIXEL | R_DA1) << 32, "the cut-off _G for our id is rescanned from its ESC");
+    let err = b"\x1b_Gi=7;EINVAL:bad\x1b\\\x1b[?62c";
+    assert_eq!(reply(err), (R_KITTY_ERR | R_DA1) << 32);
+    let junk_only = b"\x1b_Gi=7;OK";
+    assert_eq!(await_reply(junk_only, &[junk_only.len()], 50, 256), TIMEOUT, "an unterminated APC never counts");
+    let long = b"\x1b_Gi=7;OK\x1b\\xxxxxxxx";
+    assert_eq!(await_reply(long, &[4, 15], 50, 16), (R_KITTY << 32) | OUT_TOO_SMALL, "a full buffer stops the wait");
+}
+
+#[test]
+fn reply_split_at_every_byte() {
+    let _g = lock();
+    let r = b"\x1b_Gi=7,p=3;OK\x1b\\\x1b[?62;4c";
+    for k in 0..r.len() {
+        assert_eq!(reply(&r[..k]) & ST_MASK, PENDING, "prefix {k}");
+        assert_eq!(await_reply(r, &[k, r.len() - k], 100, 256), (R_KITTY | R_SIXEL | R_DA1) << 32, "split at {k}");
+    }
+    assert_eq!(await_reply(r, &vec![1; r.len()], 100, 256), (R_KITTY | R_SIXEL | R_DA1) << 32, "byte by byte");
+}
+
+fn reply_bytes() -> impl Strategy<Value = Vec<u8>> {
+    let piece = prop_oneof![
+        Just(b"\x1b_Gi=7;OK\x1b\\".to_vec()),
+        Just(b"\x1b_Gi=7;ENOENT\x1b\\".to_vec()),
+        Just(b"\x1b_Gi=8;OK\x1b\\".to_vec()),
+        Just(b"\x1b[?62;4c".to_vec()),
+        Just(b"\x1b[?1;2c".to_vec()),
+        Just(b"\x1b[5n".to_vec()),
+        proptest::sample::select(b"\x1b_Gi=7;OK\\[?4c,x0\x01".to_vec()).prop_map(|b| vec![b]),
+    ];
+    proptest::collection::vec(piece, 0..12).prop_map(|v| v.concat())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    #[test]
+    fn reply_matches_reference(b in reply_bytes(), id in 6u64..9) {
+        let _g = lock();
+        prop_assert_eq!(unsafe { _kp_reply(b.as_ptr(), b.len() as u64, id) }, ref_reply(&b, id), "{:?}", String::from_utf8_lossy(&b));
+    }
+
+    #[test]
+    fn await_matches_the_whole_buffer(b in reply_bytes(), cuts in proptest::collection::vec(1usize..8, 0..40)) {
+        let _g = lock();
+        let mut chunks = Vec::new();
+        let mut left = b.len();
+        for c in cuts.iter().chain(std::iter::repeat(&8)) {
+            if left == 0 { break; }
+            let c = (*c).min(left);
+            chunks.push(c);
+            left -= c;
+        }
+        let whole = ref_reply(&b, 7);
+        let want = if whole & ST_MASK == 0 { whole } else { (whole >> 32) << 32 | TIMEOUT };
+        prop_assert_eq!(await_reply(&b, &chunks, chunks.len() as u64 + 5, 4096), want);
+    }
+}
+
+/// `_kp_strip`'s contract, written independently: drop complete APCs, DA1 replies (`CSI ? .. c`) and an
+/// APC or `CSI ?` cut off at the end; keep every other byte in order.
+fn ref_strip(b: &[u8]) -> Vec<u8> {
+    let (n, mut i, mut out) = (b.len(), 0, Vec::new());
+    while i < n {
+        if b[i] != 0x1b || i + 1 == n || (b[i + 1] != b'_' && b[i + 1] != b'[') {
+            out.push(b[i]);
+            i += 1;
+        } else if b[i + 1] == b'_' {
+            match (i + 2..n).find(|&j| b[j] == 0x1b) {
+                None => return out,
+                Some(j) if j + 1 == n => return out,
+                Some(j) => i = if b[j + 1] == b'\\' { j + 2 } else { j },
+            }
+        } else {
+            let private = b.get(i + 2) == Some(&b'?');
+            let end = (i + 2..n).find(|&j| !(0x20..=0x3f).contains(&b[j]));
+            match end {
+                None if private => return out,
+                None => { out.extend_from_slice(&b[i..]); i = n; }
+                Some(j) if (0x40..=0x7e).contains(&b[j]) => {
+                    if !(private && b[j] == b'c') { out.extend_from_slice(&b[i..=j]); }
+                    i = j + 1;
+                }
+                Some(j) => { out.extend_from_slice(&b[i..j]); i = j; }
+            }
+        }
+    }
+    out
+}
+
+fn strip(b: &[u8]) -> Vec<u8> {
+    let mut v = b.to_vec();
+    let n = unsafe { _kp_strip(v.as_mut_ptr(), v.len() as u64) } as usize;
+    v.truncate(n);
+    v
+}
+
+#[test]
+fn strip_keeps_typeahead_and_drops_answers() {
+    let _g = lock();
+    assert_eq!(strip(b"l\x1b_Gi=9;OK\x1b\\s\x1b[?62;4c\n"), b"ls\n");
+    assert_eq!(strip(b"\x1b[A\x1b[?1;2c\x1b[2~x"), b"\x1b[A\x1b[2~x", "cursor keys are typeahead");
+    assert_eq!(strip(b"e\x1b[?62;"), b"e", "a reply cut off by the deadline");
+    assert_eq!(strip(b"e\x1b_Gi=9;O"), b"e");
+    assert_eq!(strip(b"e\x1b_Gi=9\x1b[?62c"), b"e", "a cut-off APC ends at the next ESC");
+    assert_eq!(strip(b"q\x1b"), b"q\x1b", "a lone Escape key stays");
+    assert_eq!(strip(b"\x1b[5n\x1bOP"), b"\x1b[5n\x1bOP");
+    assert_eq!(strip(b""), b"");
+}
+
+fn typed_piece() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        (0x20u8..0x7f).prop_map(|b| vec![b]),
+        proptest::sample::select(b"\n\t\x7f\x08\x15".to_vec()).prop_map(|b| vec![b]),
+        Just(b"\x1b[A".to_vec()),
+        Just(b"\x1b[3~".to_vec()),
+    ]
+}
+
+fn answer_piece() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        Just(b"\x1b_Gi=9;OK\x1b\\".to_vec()),
+        Just(b"\x1b_Gi=9;EINVAL:no\x1b\\".to_vec()),
+        Just(b"\x1b[?62;4c".to_vec()),
+        Just(b"\x1b[?1;2c".to_vec()),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    #[test]
+    fn strip_matches_reference(b in proptest::collection::vec(
+            proptest::sample::select(b"\x1b\x1b_[?c\\G;4Ax\x01~".to_vec()), 0..40)) {
+        let _g = lock();
+        prop_assert_eq!(strip(&b), ref_strip(&b), "{:?}", String::from_utf8_lossy(&b));
+    }
+
+    #[test]
+    fn strip_returns_exactly_the_typeahead(
+            typed in proptest::collection::vec(typed_piece(), 0..12),
+            answers in proptest::collection::vec((answer_piece(), any::<prop::sample::Index>()), 0..4),
+            cut in proptest::option::of((answer_piece(), any::<prop::sample::Index>()))) {
+        let _g = lock();
+        let mut pieces = typed.clone();
+        for (a, at) in answers {
+            let k = at.index(pieces.len() + 1);
+            pieces.insert(k, a);
+        }
+        let mut b = pieces.concat();
+        if let Some((a, at)) = cut {
+            b.extend_from_slice(&a[..3 + at.index(a.len() - 3)]);   // `ESC [` alone could be a key
+        }
+        prop_assert_eq!(strip(&b), typed.concat(), "{:?}", String::from_utf8_lossy(&b));
+    }
+}
+

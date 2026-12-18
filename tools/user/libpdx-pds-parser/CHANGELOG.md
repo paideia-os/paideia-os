@@ -4,6 +4,18 @@ All notable changes to this library are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.56.0] -- 2026-12-18
+
+### Added
+- #2754 `_pt_count`/`_pt_at` (PredicateTypes iterator); `_cpl_extension` (TAB's insertion, shared by `LineEditor` and the boot shell); `_cch_span`.
+- #2755 `_kx_ask`, `_kp_ask`, `_kp_reply`, `_kp_await` (Kitty and Sixel detection over read and clock seams); `_rd_apply_reply`; `RD_REPLY_PENDING`, `RD_REPLY_TIMEOUT`.
+- #2755 `_kp_strip` (drops probe answers, keeps typeahead); the boot shell probes at startup over `sys_tty_mode` (SC+ 148).
+
+### Changed
+- #2754 walker facts keep full names (to `TG_FACT_NAME_MAX`) out of line at `TG_FACT_OFF_NAME_OFF`; completion items carry 255-byte text in follow-on slots; capacities count slots.
+- #2755 rasters and charts route on `RD_CAP_FLAG_GRAPHICS`, which an `RD_TERM_KITTY` record sets.
+- #2492 object set `pds-complete` links the engine into `/bin/sh`.
+
 ## [1.55.0] -- 2026-12-18
 
 ### Added

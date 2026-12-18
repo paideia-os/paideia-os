@@ -33,11 +33,12 @@ if [[ "${1:-}" == --gated ]]; then
     done
     # Shell-library tests that link the kernel or the unicode tables.
     P="${REPO_ROOT}/tools/user/libpdx-pds-parser"
-    want pds-xtree && suite --any-row --name pds-kernel --src "${P}/src" --src "${REPO_ROOT}/src/kernel" "${P}"/tests/fs/*.pdx "${REPO_ROOT}"/tests/pipeline/*.pdx
+    want pds-xtree && suite --any-row --name pds-kernel --src "${P}/src" --src "${REPO_ROOT}/src/kernel" "${P}"/tests/fs/*.pdx "${P}"/tests/term/*.pdx "${REPO_ROOT}"/tests/pipeline/*.pdx
     want pds-xtree && suite --name pds-render --src "${P}/src" --src "${REPO_ROOT}/tools/user/libpdx-unicode-tables/src" "${P}"/tests/render/*.pdx
     # Kernel-runner suites (design/testing/kernel-test-runner.md), run natively.
     want compositor && suite --src "${REPO_ROOT}/src/user/compositor" --src "${REPO_ROOT}/src/user/a11y" \
         --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx
+    want mkfs-pdxb && suite --name mkfs-pdxb --src "${REPO_ROOT}/src/tools/mkfs-pdxb" "${REPO_ROOT}"/tests/tools/mkfs_pdxb/*.pdx
     # Every kernel witness, linked against the whole kernel archive; the xfail file is a ratchet.
     want kernel && suite --any-row --xfail "${REPO_ROOT}/tools/gates/rules/l1-kernel-xfail.tsv" --src "${REPO_ROOT}/src/kernel" \
         $(find "${REPO_ROOT}/tests/kernel" -name '*.pdx' -not -path '*/drivers/elaborator/*' \
@@ -161,6 +162,10 @@ run_one() {
         local d; d=$(xargs -0 grep -lP "^\s*pub let ${f} :" <"${out}/tests.list" | head -1)
         [[ -n "${d}" && "${d}" != "${t}" ]] && { d="${out}/tobj/${d#/}"; pobj+=("${d%.pdx}.o"); }
     done
+    # `// host-test: wrap f...` redirects callers of f to __wrap_f, so a test can observe a production
+    # symbol without defining it (tests/kernel objects are linked into kernel.elf).
+    local wrap=()
+    for f in $(grep -oP '^\s*// host-test: wrap \K.*' "${t}" || true); do wrap+=("--wrap=${f}"); done
     c="${out}/tests/${slug}_main.c"
     {
         echo 'typedef unsigned long u64;'
@@ -198,7 +203,7 @@ C
     fi
     elf="${out}/tests/${slug}.elf"
     # shellcheck disable=SC2086
-    if ! ld -t -t -static -nostdlib ${ld_defsyms} -o "${elf}" "${c%.c}.o" "${obj}" ${pobj[@]+"${pobj[@]}"} "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" \
+    if ! ld -t -t -static -nostdlib ${ld_defsyms} ${wrap[@]+"${wrap[@]}"} -o "${elf}" "${c%.c}.o" "${obj}" ${pobj[@]+"${pobj[@]}"} "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" \
             >"${out}/tests/${slug}.deps" 2>"${out}/tests/${slug}.ld.log"; then
         echo "FAIL ${name}: link ($(grep -oP "undefined reference to \`\K[^']+" "${out}/tests/${slug}.ld.log" | sort -u | head -3 | tr '\n' ' ')...; see ${out#"${REPO_ROOT}"/}/tests/${slug}.ld.log)"
         echo 1 >"${out}/tests/${slug}.rc"; return

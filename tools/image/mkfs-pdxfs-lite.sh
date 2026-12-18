@@ -63,13 +63,24 @@ def checksum(ino):
         acc = (acc + HASH_MIX) & M64
     return acc & 0xFFFFFFFF
 
+def runs(lbas):
+    # read.pdx extent_translate: each slot is a {start_lba u32, len_lba u32} run.
+    out = []
+    for lba in lbas:
+        if out and out[-1][0] + out[-1][1] == lba:
+            out[-1][1] += 1
+        else:
+            out.append([lba, 1])
+    return out
+
 def inode(type_nibble, perm, size, lbas, links):
-    if len(lbas) > IN_EXTENTS:
-        sys.exit(f"mkfs-pdxfs-lite: file needs {len(lbas)} blocks; v0 inline extents hold {IN_EXTENTS}")
+    extents = runs(lbas)
+    if len(extents) > IN_EXTENTS:
+        sys.exit(f"mkfs-pdxfs-lite: file needs {len(extents)} runs; v0 inline extents hold {IN_EXTENTS}")
     ino = bytearray(IN_SIZE)
     struct.pack_into("<HHHxxQ", ino, 0, (type_nibble << 12) | perm, 0, 0, size)
-    for i, lba in enumerate(lbas):
-        struct.pack_into("<Q", ino, 40 + 8 * i, lba)
+    for i, (start, count) in enumerate(extents):
+        struct.pack_into("<II", ino, 40 + 8 * i, start, count)
     struct.pack_into("<H", ino, 112, links)
     struct.pack_into("<I", ino, 124, checksum(ino))
     return bytes(ino)

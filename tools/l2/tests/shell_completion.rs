@@ -14,23 +14,28 @@ extern "sysv64" {
     fn _cch_init();
     fn _cch_stat(which: u64) -> u64;
     fn _cch_key(salt: u64, ctx: *const u8, ctx_len: u64, pfx: *const u8, pfx_len: u64) -> u64;
-    fn _cch_lookup(key: u64, now_ms: u64, out: *mut u8, max_items: u64) -> u64;
+    fn _cch_lookup(key: u64, now_ms: u64, out: *mut u8, max_slots: u64) -> u64;
     fn _cch_insert(key: u64, now_ms: u64, items: *const u8, n: u64, truncated: u64);
+    fn _cch_span(items: *const u8, n: u64, max_slots: u64) -> u64;
     fn _cpl_init();
     fn _cpl_set_clock(f: u64);
     fn _cpl_stat(which: u64) -> u64;
     fn _cpl_offer(kind: u64, vtype: u64, aux: u64, attr: u64, text: *const u8, len: u64);
     static _cpl_cands: [u8; 8192];
     static _cpl_n_cand: u64;
+    static _cpl_cand_slots: u64;
     static _cpl_dropped: u64;
     fn _cpl_classify(line: *const u8, len: u64, cursor: u64, req: *mut u8, cap: u64) -> u64;
     fn _cpl_request(req: *const u8, resp: *mut u8, resp_cap: u64, items: *mut u8, items_cap: u64) -> u64;
     fn _cpl_complete_line(line: *const u8, len: u64, cursor: u64, resp: *mut u8, items: *mut u8, cap: u64) -> u64;
+    fn _cpl_extension(resp: *const u8, items: *const u8, out: *mut u8, out_cap: u64) -> u64;
     fn _cps_reset();
     fn _cps_bind(name: *const u8, len: u64, flags: *const u8, n_flags: u64, out_schema: *const u8) -> u64;
     fn _cmdreg_register(scope: u64, name: *const u8, len: u64, cs_body: u64, functor: u64) -> u64;
     fn _pt_init();
     fn _pt_register(name: *const u8, len: u64, arity: u64, types: *const u8, flags: u64) -> u64;
+    fn _pt_count() -> u64;
+    fn _pt_at(i: u64) -> *const u8;
     fn _tg_init();
     fn _tg_register_walker(f: u64) -> u64;
     fn _afs_parse_flag_spec_body(src: *const u8, len: u64, out: *mut u8, cap: u64) -> u64;
@@ -88,6 +93,15 @@ static mut SIGS: Option<Sigs> = None;
 const SYSTEM_COMMANDS: &[&str] = &["find", "ls", "cat", "select", "where", "sort", "mkdir", "file_info", "describe"];
 const USER_COMMANDS: &[&str] = &["lsblk"];
 
+const LONG_A: u8 = b'a';
+
+/// A 255-byte name (TG_FACT_NAME_MAX): `stem` then `fill` up to the limit.
+fn long_name(stem: &str, fill: u8) -> String {
+    let mut s = stem.to_string();
+    s.extend(std::iter::repeat(fill as char).take(255 - stem.len()));
+    s
+}
+
 /// Fixture FS for the walker, keyed by the anchor _cps_paths builds.
 fn children(anchor: &str) -> Vec<(String, u8)> {
     let d = |s: &str| (s.to_string(), 2u8);
@@ -97,31 +111,57 @@ fn children(anchor: &str) -> Vec<(String, u8)> {
         "/etc" => vec![f("passwd"), d("pam.d"), f("hosts"), f("profile")],
         "." => vec![f("README"), d("src"), f("notes.txt")],
         "/big" => (0..64).map(|i| (format!("entry_{i:02}"), if i % 4 == 0 { 2 } else { 1 })).collect(),
+        "/long" => vec![(long_name("x", LONG_A), 2), f(&long_name("yy_one_", b'1')), f(&long_name("yy_two_", b'2'))],
+        "/wide" => (0..20).map(|i| (format!("w{i:02}_{}", "q".repeat(96)), 1)).collect(),
         _ => vec![],
     }
 }
 
-/// TypedGraph walker over `children`, emitting the TG_FACT_OFF_* payload the kernel FS walker emits.
-extern "sysv64" fn fixture_walker(q: *const u8, out: *mut u8, cap: u64) -> u64 {
-    WALKS.fetch_add(1, SeqCst);
-    let inline = unsafe { std::slice::from_raw_parts(q.add(16), 16) };
-    let end = inline.iter().position(|&b| b == 0).unwrap_or(16);
-    let anchor = std::str::from_utf8(&inline[..end]).unwrap_or("");
-    let kids = children(anchor);
-    let n = kids.len().min(cap as usize / 64);
-    for (i, (name, tag)) in kids.iter().take(n).enumerate() {
-        let fact = unsafe { std::slice::from_raw_parts_mut(out.add(i * 64), 64) };
+/// Walker output per TG_FACT_* (typed_graph.pdx), as the kernel FS walker writes it: facts from the front,
+/// full names from out_cap rounded down to a fact, downward; a fact fits only before its name.
+fn emit_facts(out: &mut [u8], kids: &[(String, u8)]) -> usize {
+    let mut low = out.len() / 64 * 64;
+    let mut n = 0;
+    for (name, tag) in kids {
+        let len = name.len().min(255);
+        if n >= out.len() / 64 || low < len || (n + 1) * 64 > low - len {
+            break;
+        }
+        low -= len;
+        out[low..low + len].copy_from_slice(&name.as_bytes()[..len]);
+        let fact = &mut out[n * 64..n * 64 + 64];
         fact.fill(0);
         fact[0..4].copy_from_slice(&0x5443_4644u32.to_le_bytes());
         fact[4..8].copy_from_slice(&0x0002_FFF0u32.to_le_bytes());
         fact[16] = SS_PATH;
         fact[17] = *tag;
         fact[22] = SS_PATH;
-        fact[23] = name.len() as u8;
-        let inline = name.len().min(36);
+        fact[23] = len as u8;
+        let inline = len.min(32);
         fact[28..28 + inline].copy_from_slice(&name.as_bytes()[..inline]);
+        fact[60..64].copy_from_slice(&(low as u32).to_le_bytes());
+        n += 1;
     }
-    (n as u64) << 32
+    n
+}
+
+/// TypedGraph walker over `children`. Anchor "/bad" points one fact's name past the buffer.
+extern "sysv64" fn fixture_walker(q: *const u8, out: *mut u8, cap: u64) -> u64 {
+    WALKS.fetch_add(1, SeqCst);
+    let inline = unsafe { std::slice::from_raw_parts(q.add(16), 16) };
+    let end = inline.iter().position(|&b| b == 0).unwrap_or(16);
+    let anchor = std::str::from_utf8(&inline[..end]).unwrap_or("");
+    let out = unsafe { std::slice::from_raw_parts_mut(out, cap as usize) };
+    if anchor == "/bad" {
+        let n = emit_facts(out, &[("bad_far".into(), 1), ("bad_edge".into(), 1), ("bad_ok".into(), 1), ("bad_old".into(), 1)]);
+        out[252..256].copy_from_slice(&0u32.to_le_bytes()); // a name that points at the fact array
+        // One byte past the buffer is refused; a name ending exactly at its end is kept.
+        out[60..64].copy_from_slice(&(cap as u32 - 6).to_le_bytes());
+        out[124..128].copy_from_slice(&(cap as u32 - 8).to_le_bytes());
+        out[cap as usize - 8..].copy_from_slice(b"bad_edge");
+        return (n as u64) << 32;
+    }
+    (emit_facts(out, &children(anchor)) as u64) << 32
 }
 
 extern "sysv64" fn fixture_clock() -> u64 {
@@ -207,10 +247,17 @@ struct Item {
     text: String,
 }
 
+/// Slots an item of `len` text bytes spans (CPL_ITEM_*).
+fn slots(len: usize) -> usize {
+    (len + 71) / 64
+}
+
 fn decode(items: &[u8], n: usize) -> Vec<Item> {
+    let mut at = 0;
     (0..n)
-        .map(|i| {
-            let it = &items[i * 64..i * 64 + 64];
+        .map(|_| {
+            let it = &items[at..];
+            at += slots(it[1] as usize) * 64;
             Item {
                 kind: it[0],
                 vtype: it[2],
@@ -228,6 +275,7 @@ struct Answer {
     items: Vec<Item>,
     truncated: u16,
     replace: (u16, u16),
+    blob_len: u32,
 }
 
 impl Answer {
@@ -246,11 +294,15 @@ fn complete(line: &str) -> Answer {
     let n = (r >> 32) as usize;
     assert_eq!(u32::from_le_bytes(resp[16..20].try_into().unwrap()) as u64, status, "{line:?}");
     assert_eq!(u16::from_le_bytes([resp[4], resp[5]]) as usize, n, "{line:?}");
+    let items = decode(&items, n);
+    let blob_len = u32::from_le_bytes(resp[12..16].try_into().unwrap());
+    assert_eq!(blob_len as usize, items.iter().map(|i| slots(i.text.len()) * 64).sum::<usize>(), "{line:?}");
     Answer {
         status,
-        items: decode(&items, n),
+        items,
         truncated: u16::from_le_bytes([resp[6], resp[7]]),
         replace: (u16::from_le_bytes([resp[20], resp[21]]), u16::from_le_bytes([resp[22], resp[23]])),
+        blob_len,
     }
 }
 
@@ -264,6 +316,18 @@ fn request(line: &str, flags: u16) -> (u64, Vec<Item>) {
     let mut items = vec![0u8; 2048];
     let r = unsafe { _cpl_request(req.as_ptr(), resp.as_mut_ptr(), 128, items.as_mut_ptr(), 2048) };
     (r & 0xFFFF_FFFF, decode(&items, (r >> 32) as usize))
+}
+
+/// `_cpl_request` into an items buffer of `cap` bytes: (status, items, truncated).
+fn request_cap(line: &str, cap: usize, flags: u16) -> (u64, Vec<Item>, u16) {
+    let mut req = vec![0u8; 640];
+    let st = unsafe { _cpl_classify(line.as_ptr(), line.len() as u64, line.len() as u64, req.as_mut_ptr(), 640) };
+    assert_eq!(st, CP_OK, "{line:?}");
+    req[24..26].copy_from_slice(&flags.to_le_bytes());
+    let mut resp = [0u8; 128];
+    let mut items = vec![0u8; cap];
+    let r = unsafe { _cpl_request(req.as_ptr(), resp.as_mut_ptr(), 128, items.as_mut_ptr(), cap as u64) };
+    (r & 0xFFFF_FFFF, decode(&items, (r >> 32) as usize), u16::from_le_bytes([resp[6], resp[7]]))
 }
 
 /// Types `line` into the line editor, presses TAB, returns (status, buffer).
@@ -343,7 +407,8 @@ fn m2_user_scope_and_empty_prefix() {
 fn m3_paths_distinguish_dirs() {
     let _g = setup();
     let a = complete("ls /et");
-    assert_eq!(a.texts(), ["etc"]);
+    assert_eq!(a.texts(), ["etc", "a_name_longer_than_the_36_byte_inline_prefix"]);
+    assert_eq!(a.items[1].attr & ATTR_PREFIX, 0, "a fuzzy hit on a long name");
     assert_eq!((a.items[0].kind, a.items[0].vtype), (ITEM_DIR, SS_PATH));
     assert_eq!(a.replace, (4, 2));
     let b = complete("ls /etc/pas");
@@ -351,7 +416,7 @@ fn m3_paths_distinguish_dirs() {
     assert_eq!(b.items[0].kind, ITEM_FILE);
     assert_eq!(b.replace, (8, 3));
     assert_eq!(complete("cat ./RE").texts(), ["README"]);
-    assert_eq!(complete("ls /a_").items.len(), 0, "a name past the inline prefix cannot be completed");
+    assert_eq!(complete("ls /a_").texts(), ["a_name_longer_than_the_36_byte_inline_prefix"]);
     let cwd = complete("cat ");
     assert_eq!(cwd.texts(), ["src", "README", "notes.txt"]);
 }
@@ -361,6 +426,40 @@ fn m3_tab_walks_down_the_tree() {
     let _g = setup();
     assert_eq!(tab("ls /et"), (LE_OK, "ls /etc/".to_string()));
     assert_eq!(tab("ls /etc/pas"), (LE_OK, "ls /etc/passwd ".to_string()));
+}
+
+#[test]
+fn m3_names_up_to_255_bytes_complete() {
+    let _g = setup();
+    let x = long_name("x", LONG_A);
+    let a = complete("ls /long/x");
+    assert_eq!(a.texts(), [x.as_str()]);
+    assert_eq!((a.items[0].kind, a.blob_len), (ITEM_DIR, 5 * 64));
+    assert_eq!(tab("ls /long/x"), (LE_OK, format!("ls /long/{x}/")));
+    let common = "ls /long/yy_".to_string();
+    assert_eq!(tab(&common), (LE_COMPLETIONS, common.clone()), "yy_one_ and yy_two_ split after yy_");
+    let one = long_name("yy_one_", b'1');
+    assert_eq!(tab("ls /long/yy_o"), (LE_OK, format!("ls /long/{one} ")));
+}
+
+#[test]
+fn m3_a_name_outside_the_walk_buffer_is_skipped() {
+    let _g = setup();
+    let a = complete("ls /bad/");
+    let mut t = a.texts();
+    t.sort();
+    assert_eq!(t, ["bad_edge", "bad_ok"]);
+}
+
+#[test]
+fn m3_spilled_items_count_slots_against_the_response() {
+    let _g = setup();
+    let a = complete("ls /wide/");
+    assert_eq!((a.items.len(), a.truncated, a.blob_len), (16, 1, 32 * 64), "20 two-slot items, 32 slots");
+    for flags in [0, REQ_NO_CACHE] {
+        let small = request_cap("ls /wide/", 5 * 64, flags);
+        assert_eq!((small.0, small.1.len(), small.2), (CP_OK, 2, 1), "two items fit five slots, flags {flags}");
+    }
 }
 
 #[test]
@@ -416,6 +515,23 @@ fn m5_tab_extends_common_prefix() {
     assert_eq!(tab("find --"), (LE_COMPLETIONS, "find --".to_string()));
     assert_eq!(tab("zzz"), (LE_NO_COMPLETION, "zzz".to_string()));
     assert_eq!(tab("datalog { anc"), (LE_OK, "datalog { ancestor(".to_string()));
+}
+
+#[test]
+fn m5_iterator_walks_every_registered_predicate() {
+    let _g = setup();
+    let n = unsafe { _pt_count() };
+    let names: Vec<String> = (0..n)
+        .map(|i| {
+            let rec = unsafe { std::slice::from_raw_parts(_pt_at(i), 64) };
+            assert_eq!(u32::from_le_bytes(rec[0..4].try_into().unwrap()), 0x5954_5250, "PT_RECORD_MAGIC");
+            let end = rec[16..32].iter().position(|&b| b == 0).unwrap_or(16);
+            String::from_utf8_lossy(&rec[16..16 + end]).into_owned()
+        })
+        .collect();
+    assert_eq!(names, ["file", "filter", "parent", "child_of", "has_type", "ancestor"]);
+    assert!(unsafe { _pt_at(n) }.is_null());
+    assert!(unsafe { _pt_at(u64::MAX) }.is_null());
 }
 
 #[test]
@@ -754,27 +870,75 @@ fn oversize_and_deep_inputs_are_refused_without_overrun() {
 }
 
 #[test]
-fn offer_fills_the_item_slot_exactly_and_drops_overlong_text() {
+fn offer_spills_long_text_and_drops_past_255() {
     let _g = setup();
     complete("");
-    let n0 = unsafe { _cpl_n_cand } as usize;
-    let name: Vec<u8> = (0..56).map(|i| b'a' + (i % 26) as u8).collect();
+    let (n0, s0) = unsafe { (_cpl_n_cand as usize, _cpl_cand_slots as usize) };
+    let name: Vec<u8> = (0..256).map(|i| b'a' + (i % 26) as u8).collect();
     unsafe {
-        std::ptr::write_bytes((std::ptr::addr_of!(_cpl_cands) as *mut u8).add((n0 + 1) * 64), 0xEE, 64);
+        let pool = std::ptr::addr_of!(_cpl_cands) as *mut u8;
+        std::ptr::write_bytes(pool.add(s0 * 64), 0xEE, 8 * 64);
         _cpl_offer(1, 0, 0, 0, name.as_ptr(), 56);
         _cpl_offer(1, 0, 0, 0, name.as_ptr(), 57);
-        assert_eq!(_cpl_n_cand as usize, n0 + 1, "57 bytes is dropped, 56 kept");
+        _cpl_offer(1, 0, 0, 0, name.as_ptr(), 255);
+        _cpl_offer(1, 0, 0, 0, name.as_ptr(), 256);
+        assert_eq!((_cpl_n_cand as usize, _cpl_cand_slots as usize), (n0 + 3, s0 + 1 + 2 + 5), "256 bytes is dropped");
         assert!(_cpl_dropped >= 1);
-        let it = &_cpl_cands[n0 * 64..n0 * 64 + 64];
+        let it = &_cpl_cands[s0 * 64..s0 * 64 + 64];
         assert_eq!((it[0], it[1]), (1, 56));
-        assert_eq!(&it[8..64], &name[..]);
-        assert!(_cpl_cands[(n0 + 1) * 64..(n0 + 2) * 64].iter().all(|&b| b == 0xEE), "no spill past the slot");
+        assert_eq!(&it[8..64], &name[..56]);
+        let it = &_cpl_cands[(s0 + 1) * 64..(s0 + 3) * 64];
+        assert_eq!((it[1], &it[8..65]), (57, &name[..57]));
+        assert!(it[65..].iter().all(|&b| b == 0), "the spill is zero past the text");
+        let it = &_cpl_cands[(s0 + 3) * 64..(s0 + 8) * 64];
+        assert_eq!((it[1], &it[8..263]), (255, &name[..255]));
+        assert!(it[263..].iter().all(|&b| b == 0), "263 bytes need a fifth slot");
+        assert_eq!(_cch_span(pool.add(s0 * 64), 3, 64), (3 << 32) | 8);
+        assert_eq!(_cch_span(pool.add(s0 * 64), 3, 7), (2 << 32) | 3, "the third needs five slots");
         for i in 0..200 {
             let t = format!("zz{i}");
             _cpl_offer(1, 0, 0, 0, t.as_ptr(), t.len() as u64);
         }
-        assert_eq!(_cpl_n_cand, 128, "CPL_CAND_MAX");
+        assert_eq!(_cpl_cand_slots, 128, "CPL_CAND_MAX slots");
     }
+}
+
+#[test]
+fn extension_clips_to_the_output_and_drops_the_terminator() {
+    let _g = setup();
+    let x = long_name("x", LONG_A);
+    let line = "ls /long/x";
+    let (mut resp, mut items) = ([0u8; 128], vec![0u8; 2048]);
+    unsafe { _cpl_complete_line(line.as_ptr(), 10, 10, resp.as_mut_ptr(), items.as_mut_ptr(), 2048) };
+    let mut out = [0u8; 256];
+    let r = unsafe { _cpl_extension(resp.as_ptr(), items.as_ptr(), out.as_mut_ptr(), 256) };
+    assert_eq!(r, (1 << 32) | 255, "254 bytes past the typed x, then '/'");
+    assert_eq!(&out[..254], &x.as_bytes()[1..]);
+    assert_eq!(out[254], b'/');
+    let r = unsafe { _cpl_extension(resp.as_ptr(), items.as_ptr(), out.as_mut_ptr(), 254) };
+    assert_eq!(r, (1 << 32) | 254, "no room for the terminator");
+    let r = unsafe { _cpl_extension(resp.as_ptr(), items.as_ptr(), out.as_mut_ptr(), 10) };
+    assert_eq!(r, (1 << 32) | 10);
+}
+
+#[test]
+fn cache_round_trips_spilled_items() {
+    let _g = setup();
+    let first = complete("ls /long/yy_");
+    assert_eq!(first.items.len(), 2);
+    let second = complete("ls /long/yy_");
+    assert_eq!(first.items, second.items);
+    let mut out = vec![0u8; 2048];
+    let key = unsafe { _cch_key(3, std::ptr::null(), 0, std::ptr::null(), 0) };
+    let mut blob = vec![0u8; 2048];
+    for (i, n) in [(0usize, 200u8), (4, 10), (5, 120)] {
+        blob[i * 64] = 2;
+        blob[i * 64 + 1] = n;
+    }
+    unsafe { _cch_insert(key, 0, blob.as_ptr(), 3, 0) };
+    assert_eq!(unsafe { _cch_lookup(key, 0, out.as_mut_ptr(), 32) }, (3 << 32) | 1);
+    assert_eq!(&out[..7 * 64], &blob[..7 * 64]);
+    assert_eq!(unsafe { _cch_lookup(key, 0, out.as_mut_ptr(), 6) }, (2 << 32) | 2 | 1, "the third item needs two more slots");
 }
 
 #[test]

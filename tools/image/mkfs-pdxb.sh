@@ -62,9 +62,4 @@ mkdir -p -- "$(dirname -- "$IMAGE_PATH")"
 MKFS_ARGS=(--file "$IMAGE_PATH" --size-mib "$SIZE_MIB" --uuid "$UUID_HEX")
 [[ -n "${PDXB_SIG_KEY:-}" ]] && MKFS_ARGS+=(--sig-key "$PDXB_SIG_KEY")
 "$MKFS_BIN" "${MKFS_ARGS[@]}"
-# mkfs-pdxb still ignores --uuid (a stub in its argument parser): stamp the field while it is zero.
-# The superblock is unsigned, so no signature covers it yet.
-if [[ "$(od -An -tx1 -j8 -N16 -- "$IMAGE_PATH" | tr -d ' \n')" =~ ^0+$ ]]; then
-  printf '%b' "$(sed 's/../\\x&/g' <<<"$UUID_HEX")" | dd of="$IMAGE_PATH" bs=1 seek=8 conv=notrunc status=none
-fi
 echo "MKFS PDXB WRAPPER OK"

@@ -6,6 +6,10 @@ v0.37.0). This document is the **adoption contract** between the
 intrinsic and its userspace consumer `tools/user/libpdx-volume`.
 Parent paideia-os ticket: `paideia-os/paideia-os#2571` (PFS-04).
 
+**Status: Adopted at libpdx-volume v1.4.0** (paideia-os#2750). The verify band is `LPV_E_VER_*` in
+`lpv_errors.pdx`, not the §4.5 sketch. The kernel's `sb_sig_check` calls the same thunk. The satellite
+runtime's thunk still answers -6 (no verifier), so both fail closed until it carries ml-dsa verify.
+
 **Wave:** PFS-W2 (pdxfs tools AISSUE wave).
 
 **Doc-only landing.** No code changes in this landing — the real

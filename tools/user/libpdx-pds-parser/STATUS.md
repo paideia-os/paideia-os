@@ -2086,6 +2086,8 @@ finalised; the line-editor primitive is the standing M6 commitment).
 ### R228.M2-M8 -- Tab completion engine (paideia-os#2712..#2718, landed)
 
 - [x] completion_{engine,sources,match,cache}.pdx + TAB in line_editor.pdx; design/shell/completion-protocol.md.
+- [x] #2754: item text to 255 bytes (spilled slots), out-of-line walker names, `_pt_count`/`_pt_at`; #2492: TAB in the boot shell.
+- [x] #2755: Kitty detection, `_kp_ask`/`_kp_reply`/`_kp_await` and `_rd_apply_reply`, `_kp_strip`; `/bin/sh` probes at startup (raw tty, 200 ms) and returns typeahead.
 
 ### M7 -- Line editor: vi mode bindings (paideia-os#2725, landed)
 
@@ -2941,7 +2943,7 @@ finalised; the line-editor primitive is the standing M6 commitment).
 | load_check       | 0x5C00..0x5C08   | R227.M4   | landed |
 | load_check-M4.1+ | 0x5C09..0x5CFF   | R227.M4.1+ | reserved |
 | renderer         | 0x5D00..0x5D08   | R229.M9   | landed |
-| renderer-M9.1+   | 0x5D09..0x5DFF   | R229.M9.1+ | reserved |
+| renderer-M9.1+   | 0x5D09..0x5DFF   | R229.M9.1+ | 0x5D09..0x5D0D landed (R129, #2755); rest reserved |
 | lsp_hover        | 0x5E00..0x5E06   | R225.M8   | landed |
 | lsp_hover-M8.1+  | 0x5E07..0x5EFF   | R225.M8.1+ | reserved |
 | turn_fingerprint | 0x6000..0x6009   | R229.M10  | landed |
