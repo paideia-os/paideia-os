@@ -21,6 +21,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - `bash tools/build.sh`: full build and all gates. A no-op build takes under 1 s.
   When nothing is cached, expect about 30 s. Objects are also kept in a content-addressed store shared by
   worktrees and compiler switches (`~/.cache/paideia/cas`; `PAIDEIA_CAS=off` disables).
+  `NO_INCREMENTAL=1` recompiles everything; `PARALLEL_JOBS` overrides `nproc`.
 - `bash tools/run-qemu.sh`: interactive boot.
 - Compiler fixes: `(cd tools/paideia-as && cargo build --profile dev-opt -p paideia-as)` rebuilds in seconds;
   `find-paideia-as.sh` uses whichever of dev-opt/release is newer (identical output).
@@ -35,7 +36,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
   `--list` lists them, `--print-cmd <mode>` shows the QEMU command without booting.
 - `bash .githooks/pre-push </dev/null`: push gate, a few minutes (it reads refs on stdin; without the redirect it waits).
   It runs the build, then the checks that need the pushed range, cargo or QEMU. Enable it once with `bash tools/setup-dev.sh`.
-- Gate data lives in `tools/gates/rules/`: source and object rules (`verify-rules.py`), artifact canaries (`canary.py`),
+- Gate data lives in `tools/gates/rules/`: source, object and compiler-diagnostic rules (`verify-rules.py`), artifact canaries (`canary.py`),
   fingerprint exemptions. Add a row, not a script; `design/infrastructure/tools-layout.md` says where things go.
 - Capture exit codes with `cmd >log 2>&1; echo $?` or `set -o pipefail`.
   A pipe to `tail` hides the status.

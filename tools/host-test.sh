@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # L1 host tests: run a library's pure test functions natively on the host.
-#
 #   tools/host-test.sh <lib-dir> [tests/foo.pdx ...]
-#   tools/host-test.sh --src <dir> [--src <dir>...] tests/kernel/<subsystem>/test_*.pdx
-#
-# A test is `pub let <name> : () -> u64 !{} @{}` or `!{mem} @{}` named
-# `*_run_all` (suite driver), else `*_case_*`, else `test_*`, else `*_witness`
-# (design/testing/kernel-test-runner.md).
-# 0 = pass. Other effect rows need a kernel and belong in L3.
+#   tools/host-test.sh [--any-row] [--xfail FILE] --src <dir> [--src <dir>...] test.pdx...
+#   tools/host-test.sh --gated [suite...]          the suites the push gate and build.sh run
+# A test is `pub let <name> : () -> u64 !{} @{}` or `!{mem} @{}` returning 0 on pass, named `*_run_all`,
+# else `*_case_*`, else `test_*`, else `*_witness` (design/testing/kernel-test-runner.md).
 set -euo pipefail
 REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 PAIDEIA_AS="${PAIDEIA_AS:-$("${REPO_ROOT}/tools/lib/find-paideia-as.sh")}"
@@ -109,7 +106,6 @@ fi
 
 # Test objects are cached like library objects, under their absolute source path.
 mapfile -d '' -t tests < <(printf '%s\0' "${tests[@]}" | xargs -0 -r realpath -z)
-tobj() { echo "${out}/tobj/${1#/}"; }
 printf '%s\0' "${tests[@]}" \
   | BUILD_DIR="${out}/tobj" python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "" \
   | BUILD_DIR="${out}/tobj" xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "" >/dev/null || true
@@ -192,7 +188,7 @@ C
     echo "${rc}" >"${out}/tests/${slug}.rc"
 }
 printf '%s\0' "${tests[@]}" >"${out}/tests.list"
-export -f run_one tobj
+export -f run_one
 export out sig klog_fns RUNTIME_A REPO_ROOT ld_defsyms
 declare -A xfail=()
 if [[ -n "${xfail_file}" ]]; then

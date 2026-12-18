@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Effect/capability closure across asm calls: in src/, a `call f` inside an unsafe body
-must sit in a function whose signature rows include f's (custom-assembler.md Q-A8).
-paideia-as checks rows within a function, not across `call`. Existing gaps are
-tools/gates/rules/effect-rows-baseline.tsv, which may only shrink.
+"""Effect/capability closure across asm calls. paideia-as checks rows within a function, not across
+`call`, so in src/ a `call f` inside an unsafe body must sit in a function whose signature rows
+include f's (custom-assembler.md Q-A8). Existing gaps are tools/gates/rules/effect-rows-baseline.tsv,
+which may only shrink.
 
 Usage: verify-effect-rows.py <repo-root> [--update] [--cache FILE]
 """

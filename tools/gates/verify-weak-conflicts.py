@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Weak-constant conflicts: one `pub let NAME` defined with different values
-in two kernel objects. ld silently keeps one, so a reader through the symbol
-gets whichever object linked first. Fails on any conflict not in KNOWN, and
-on any conflicting symbol that is relocated against. Also fails when a weak data
-symbol shares its name with a function: every data access resolves to the code
-(paideia-as#1612).
+"""Weak-constant conflicts: ld silently keeps one of two weak definitions of a `pub let NAME` with
+different values, so a reader through the symbol gets whichever object linked first. Fails on any
+conflict not in KNOWN and on any conflicting symbol that is relocated against; also when a weak data
+symbol shares its name with a function, since every data access then resolves to the code.
 
 Usage: verify-weak-conflicts.py [--cache <file>] <obj>...
 """

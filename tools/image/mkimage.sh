@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the UEFI boot images. Run by hand, by tools/smoke/run-uefi-ovmf.sh and by tools/hw scripts.
+# Builds the UEFI boot images. Run by hand, by tools/run-smoke.sh (uefi profile) and per tools/hw/README.md.
 #   esp     build/uefi/paideia-esp.img: signed stub + kernel, for the OVMF boot smoke.
 #   build   build/mvp/T14G4.img (+ .gz, .sha256): the image flashed for real hardware
 #           (tools/hw/README.md). Adds the PdxFS-lite rootfs and the firmware manifest.

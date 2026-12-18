@@ -1,29 +1,13 @@
 #!/usr/bin/env bash
-# tools/lib/compile-one.sh — one paideia-as invocation, safe under xargs -P.
-#
-# Called by tools/build.sh's parallel compile loop (perf #3). Arguments:
-#   $1  absolute path to source .pdx
-#   $2  path prefix to strip when computing the .o location
-#       (KERNEL_SRC for kernel .pdx, REPO_ROOT for tests/kernel .pdx)
-#
-# Environment (inherited from parent build.sh):
-#   PAIDEIA_AS       — compiler binary
-#   BUILD_DIR        — build output root
-#   NO_INCREMENTAL   — if non-empty, always compile
-#   PAIDEIA_CAS      — object store shared by worktrees (default ~/.cache/paideia/cas; "off" disables)
-#
-# Rebuild key: source, compiler binary, and this script (which holds the
-# compile flags). Files compile standalone (no imports), so that is complete.
-# Exit non-zero on any failure; parent xargs propagates that.
+# compile-one.sh SRC PREFIX: compile SRC to ${BUILD_DIR}/<SRC below PREFIX>.o; safe under xargs -P.
+# Env: PAIDEIA_AS, BUILD_DIR, PAIDEIA_AS_ID, NO_INCREMENTAL (recompile), PAIDEIA_CAS (store; "off").
+# Files compile standalone, so source, compiler and this script (it holds the flags) are the whole key.
 
 set -euo pipefail
 
 pdx="$1"
-strip_prefix="$2"
-
-rel="${pdx#"${strip_prefix}"/}"
+rel="${pdx#"$2"/}"
 obj="${BUILD_DIR}/${rel%.pdx}.o"
-
 mkdir -p "$(dirname "${obj}")"
 
 # An object is reused only if the same compiler binary built it: switching to an

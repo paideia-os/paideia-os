@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Filter a NUL-separated .pdx list (stdin) to those compile-one.sh would rebuild, so
-cached files cost one stat instead of one bash process. Same conditions as compile-one.sh.
-
-Stale files found in compile-one.sh's content-addressed store are restored here (same key and
-layout), so only real misses reach the compiler.
+"""Filter a NUL-separated .pdx list (stdin) to the files compile-one.sh would compile, so a current
+file costs a stat rather than a bash process. Same conditions and object-store key as compile-one.sh;
+a stale file found in the store is restored here, so only real misses reach the compiler.
 
 Usage: stale-pdx.py <strip-prefix>   (env: BUILD_DIR, PAIDEIA_AS, PAIDEIA_AS_ID, NO_INCREMENTAL, PAIDEIA_CAS)
 """
@@ -33,9 +31,13 @@ if cas != "off" and cc_id and os.environ.get("PAIDEIA_AS") and not os.environ.ge
         with open(memo_path + ".tmp%d" % os.getpid(), "wb") as f:
             f.write(memo)
         os.replace(memo_path + ".tmp%d" % os.getpid(), memo_path)
-    if memo is not None:
-        with open(script, "rb") as f:
-            script_bytes = f.read()
+    with open(script, "rb") as f:
+        script_bytes = f.read()
+
+
+def obj_of(pdx):
+    rel = pdx[len(prefix):] if pdx.startswith(prefix) else pdx
+    return os.path.join(build, rel[:-4] + ".o")
 
 
 def same_bytes(a, b):
@@ -57,9 +59,8 @@ def restore(pdx, obj):
     if not (os.path.isfile(ent + ".o") and os.path.isfile(ent + ".diag")):
         return False
     os.makedirs(os.path.dirname(obj), exist_ok=True)
-    for stale in (obj + ".cc",):
-        if os.path.exists(stale):
-            os.remove(stale)
+    if os.path.exists(obj + ".cc"):
+        os.remove(obj + ".cc")
     if not same_bytes(ent + ".o", obj):  # early cutoff: unchanged bytes keep the old mtime
         shutil.copyfile(ent + ".o", obj + ".tmp")
         os.replace(obj + ".tmp", obj)
@@ -73,11 +74,9 @@ def restore(pdx, obj):
     return True
 
 
-def stale(pdx):
+def stale(pdx, obj):
     if os.environ.get("NO_INCREMENTAL") or not cc_id:
         return True
-    rel = pdx[len(prefix):] if pdx.startswith(prefix) else pdx
-    obj = os.path.join(build, rel[:-4] + ".o")
     try:
         os.stat(obj)
         o = os.stat(obj + ".cc").st_mtime_ns  # verified-at stamp (compile-one.sh early cutoff)
@@ -89,11 +88,6 @@ def stale(pdx):
         return True
 
 
-def obj_of(pdx):
-    rel = pdx[len(prefix):] if pdx.startswith(prefix) else pdx
-    return os.path.join(build, rel[:-4] + ".o")
-
-
 out = [p for p in sys.stdin.buffer.read().decode().split("\0")
-       if p and stale(p) and not (memo is not None and restore(p, obj_of(p)))]
+       if p and stale(p, obj_of(p)) and not (memo is not None and restore(p, obj_of(p)))]
 sys.stdout.write("".join(p + "\0" for p in out))

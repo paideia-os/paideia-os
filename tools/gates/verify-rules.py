@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Check the rules in tools/gates/rules/; each file's header gives its format.
 
-Source rules (pins, forbid, require, bounds, asm) read only the tree. Object rules (confine,
-relocs, opcodes) read the build. Every violation is printed; exit 1 if there is any.
-build.sh runs both forms and the push hook runs the source form.
+Source rules (pins, forbid, require, bounds, asm, diagnostics) read the tree and the compiler;
+object rules (confine, relocs, opcodes) read the build. Every violation is printed; exit 1 if any.
+A source run starts with the self-test, so a rule kind that can no longer fail fails the gate.
 
-Usage: verify-rules.py [--rules DIR] [<repo-root>]                     source rules
+Usage: verify-rules.py [--rules DIR] [<repo-root>]                     self-test, then source rules
        verify-rules.py [--rules DIR] <repo-root> <build-dir> <obj>...   object rules
        verify-rules.py --self-test        seeded violations in tools/gates/tests/rules/
 """
 import ast
+import collections
 import concurrent.futures
 import fnmatch
 import multiprocessing
@@ -22,7 +23,7 @@ import sys
 import tempfile
 
 SHT_RELA, SHT_REL, STT_SECTION = 4, 9, 3
-SOURCE_KINDS = ("forbid", "pins", "require", "bounds", "asm")
+SOURCE_KINDS = ("forbid", "pins", "require", "bounds", "asm", "diagnostics")
 OBJECT_KINDS = ("confine", "relocs", "opcodes")
 
 
@@ -32,15 +33,16 @@ class RuleError(Exception):
 
 # ---------------------------------------------------------------------------- objects
 
-def relocated_names(path):
-    """Names this ELF64 LE object relocates against, as `objdump -r` prints them."""
+def relocations(path):
+    """{name: relocation count} of this ELF64 LE object, names as `objdump -r` prints them."""
+    counts = collections.Counter()
     try:
         with open(path, "rb") as f:
             data = f.read()
     except OSError:
-        return set()
+        return counts
     if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
-        return set()
+        return counts
     mv = memoryview(data)
     shoff, = struct.unpack_from("<Q", data, 0x28)
     shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 0x3A)
@@ -50,28 +52,36 @@ def relocated_names(path):
         return data[off:data.index(b"\0", off)].decode("utf-8", "replace")
 
     shstr_off = secs[shstrndx][4]
-    names = set()
     for _name, typ, _fl, _addr, off, size, link, _info, _al, _es in secs:
         if typ not in (SHT_RELA, SHT_REL) or size == 0:
             continue
         step = 3 if typ == SHT_RELA else 2
         symtab = secs[link]
         str_off = secs[symtab[6]][4]
-        for idx in {i >> 32 for i in mv[off:off + size].cast("Q")[1::step]}:
+        for idx, n in collections.Counter(i >> 32 for i in mv[off:off + size].cast("Q")[1::step]).items():
             if idx == 0:
-                names.add("*ABS*")
+                counts["*ABS*"] += n
                 continue
             st_name, st_info, _o, st_shndx = struct.unpack_from("<IBBH", data, symtab[4] + idx * 24)
             if st_info & 0xF == STT_SECTION:
-                names.add(cstr(shstr_off + secs[st_shndx][0]) if st_shndx < shnum else "")
+                counts[cstr(shstr_off + secs[st_shndx][0]) if st_shndx < shnum else ""] += n
             else:
-                names.add(cstr(str_off + st_name))
-    return names
+                counts[cstr(str_off + st_name)] += n
+    return counts
 
 
-def disassembly(path):
+FN_HEAD = re.compile(r"^[0-9a-f]+ <(.+)>:$", re.M)
+
+
+def functions(path):
+    """{function: its `objdump -d` lines}; lines before the first symbol go under ""."""
     r = subprocess.run(["objdump", "-d", path], capture_output=True, text=True, errors="replace")
-    return r.stdout if r.returncode == 0 else ""
+    dis = r.stdout if r.returncode == 0 else ""
+    heads = list(FN_HEAD.finditer(dis))
+    out = {"": dis[:heads[0].start()] if heads else dis}
+    for m, nxt in zip(heads, heads[1:] + [None]):
+        out[m.group(1)] = out.get(m.group(1), "") + dis[m.end():nxt.start() if nxt else len(dis)]
+    return out
 
 
 # ---------------------------------------------------------------------------- tree
@@ -88,6 +98,8 @@ class Tree:
     `*` crosses `/`, `{a,b}` alternates, `!glob` excludes (and prunes a directory it ends in)."""
 
     CONST = r"pub\s+let\s+(?:{})\s*:\s*u64\s*=\s*(?P<v>0x[0-9A-Fa-f]+|\d+)"
+    # pub or not; the lookbehind follows the literal so re keeps its fast prefix scan.
+    ANY_CONST = r"let(?<!\wlet)\s+(?:{})\s*:\s*u64\s*=\s*(?P<v>0x[0-9A-Fa-f]+|\d+)"
 
     def __init__(self, root):
         self.root = root
@@ -144,6 +156,19 @@ class Tree:
             raise RuleError(f"{name} is {'ambiguous' if vals else 'not declared'} in {' '.join(files)}")
         return vals.pop()
 
+    def array_values(self, files, name):
+        rx = (r"let\s+(?:mut\s+)?" + re.escape(name)
+              + r"\s*:\s*\[\s*u64\s*;\s*\d+\s*\]\s*=\s*\[([^\]]*)\]")
+        found = [m.group(1) for f in files for m in re.finditer(rx, self._must(f))]
+        if len(found) != 1:
+            raise RuleError(f"[u64; N] {name} = [...] is {'ambiguous' if found else 'not declared'} "
+                            f"in {' '.join(files)}")
+        toks = [t.strip() for t in re.sub(r"//[^\n]*", "", found[0]).split(",")]
+        try:
+            return [num(t) for t in toks if t]
+        except ValueError:
+            raise RuleError(f"{name} has an element that is not an integer literal") from None
+
     def array_len(self, files, name):
         rx = r"let\s+(?:mut\s+)?" + re.escape(name) + r"\s*:\s*\[\s*u64\s*;\s*(\d+)\s*\]"
         vals = {int(m.group(1)) for f in files for m in re.finditer(rx, self._must(f))}
@@ -154,7 +179,7 @@ class Tree:
 
     def consts(self, scope, name_rx):
         return [num(m.group("v")) for f in self.scoped(scope)
-                for m in re.finditer(self.CONST.format(name_rx), self._must(f))]
+                for m in re.finditer(self.ANY_CONST.format(name_rx), self._must(f))]
 
     def arrays(self, scope, n):
         rx = r"let\s+mut\s+([A-Za-z_]\w*)\s*:\s*\[\s*u64\s*;\s*" + str(n) + r"\s*\]"
@@ -214,7 +239,7 @@ class Ctx:
 
     def relocs(self, obj):
         if obj not in self._relocs:
-            self._relocs[obj] = relocated_names(os.path.join(self.build, obj))
+            self._relocs[obj] = relocations(os.path.join(self.build, obj))
         return self._relocs[obj]
 
     def rows(self, kind, arity=None):
@@ -264,7 +289,8 @@ def k_relocs(ctx):
         if not os.path.isfile(os.path.join(ctx.build, obj)):
             ctx.fail(group, f"{obj} not built", where)
             continue
-        names, want = ctx.relocs(obj), syms.split()
+        counts, want = ctx.relocs(obj), syms.split()
+        names = set(counts)
         if mode == "only":
             extra = sorted(names - set(want))
             if not names:
@@ -275,25 +301,37 @@ def k_relocs(ctx):
             missing = [s for s in want if s not in names]
             if missing:
                 ctx.fail(group, f"{obj} does not reference {' '.join(missing)}", where)
+        elif mode == "once":
+            off = [f"{s} x{counts[s]}" for s in want if counts[s] != 1]
+            if off:
+                ctx.fail(group, f"{obj} must relocate against each exactly once: {', '.join(off)}", where)
         else:
-            ctx.fail(group, f"mode must be only or all, not {mode}", where)
+            ctx.fail(group, f"mode must be only, all or once, not {mode}", where)
 
 
 def k_opcodes(ctx):
     for where, group, (scope, rx, owners) in ctx.rows("opcodes", (3,)):
         own = owners.split()
         objs = [o for o in ctx.objs if o.startswith(scope)]
-        todo = [o for o in objs if ("dis", o) not in ctx.cache]
+        todo = [o for o in objs if ("fns", o) not in ctx.cache]
         with concurrent.futures.ThreadPoolExecutor() as pool:
-            for o, d in zip(todo, pool.map(lambda o: disassembly(os.path.join(ctx.build, o)), todo)):
-                ctx.cache[("dis", o)] = d
-        hits = [o for o in objs if re.search(rx, ctx.cache[("dis", o)], re.M)]
-        if not own or own[0] not in hits:
-            ctx.fail(group, f"owner {own[0] if own else '-'} has no instruction matching /{rx}/; "
-                            f"the rule is vacuous", where)
-        strays = [o for o in hits if o not in own]
+            for o, fns in zip(todo, pool.map(lambda o: functions(os.path.join(ctx.build, o)), todo)):
+                ctx.cache[("fns", o)] = fns
+        hits = [(o, f) for o in objs for f, body in ctx.cache[("fns", o)].items() if re.search(rx, body, re.M)]
+
+        def owned(tok, hit):
+            return tok in (hit[0], f"{hit[0]}:{hit[1]}")
+        if own == ["-"]:
+            if not objs:
+                ctx.fail(group, f"no object under {scope}; the rule is vacuous", where)
+            strays = hits
+        else:
+            if not own or not any(owned(own[0], h) for h in hits):
+                ctx.fail(group, f"owner {own[0] if own else '-'} has no instruction matching /{rx}/; "
+                                f"the rule is vacuous", where)
+            strays = [h for h in hits if not any(owned(t, h) for t in own)]
         if strays:
-            ctx.fail(group, f"/{rx}/ outside {owners}: {' '.join(strays)}", where)
+            ctx.fail(group, f"/{rx}/ outside {owners}: {' '.join(f'{o}:{f}' for o, f in strays)}", where)
 
 
 # ---------------------------------------------------------------------------- source kinds
@@ -344,6 +382,12 @@ def k_forbid(ctx):
         files = ctx.tree.files(scope)
         if not files:
             ctx.fail(group, f"scope matches no file: {scope}", where)
+        if "p" in flags:  # the pattern judges the path, not the content
+            rx = re.compile(pat, re.I if "i" in flags else 0)
+            for rel in files:
+                if rx.search(rel):
+                    ctx.fail(group, f"{rel}: path matches /{pat}/", where)
+            continue
         for rel in files:
             per_file.setdefault(rel, []).append(len(rules))
         rules.append((pat, flags))
@@ -441,8 +485,11 @@ class Bound:
             if f == "len" and len(args) == 1 and isinstance(args[0], ast.Name):
                 key = f"len({args[0].id})"
                 return self.seen.setdefault(key, self.tree.array_len(self.use, args[0].id))
+            if f == "values" and len(args) == 1 and isinstance(args[0], ast.Name):
+                key = f"values({args[0].id})"
+                return self.seen.setdefault(key, self.tree.array_values(self.use, args[0].id))
             vals = [self.ev(a) for a in args]
-            fns = {"len": len, "max": max, "min": min,
+            fns = {"len": len, "max": max, "min": min, "set": set,
                    "consts": self.tree.consts, "arrays": self.tree.arrays}
             if f in fns:
                 out = fns[f](*vals)
@@ -749,6 +796,16 @@ def k_asm(ctx):
                 for s in shifts:
                     if int(s) != c:
                         ctx.fail(group, f"{fn} shifts by {s}, not {name}({c})", where)
+            elif check == "annotated" and len(args) == 2:
+                src, name = args
+                c, text = ctx.tree.const([src], name), ctx.tree._must(src)
+                rx = r"^[^/\n]*?,\s*(0x[0-9A-Fa-f]+|\d+)\s*;\s*//\s*" + re.escape(name) + r"\b"
+                imms = [(line_at(text, m.start())[0], num(m.group(1))) for m in re.finditer(rx, text, re.M)]
+                if not imms:
+                    ctx.fail(group, f"no immediate in {src} is annotated // {name}; the rule is vacuous", where)
+                for n, v in imms:
+                    if v != c:
+                        ctx.fail(group, f"{src}:{n}: immediate {v} is annotated {name}({c})", where)
             elif check == "fill" and len(args) == 2:
                 src, name = args
                 c = ctx.tree.const([src], name)
@@ -774,14 +831,61 @@ def k_asm(ctx):
             ctx.fail(group, str(e), where)
 
 
+# ---------------------------------------------------------------------------- compiler kinds
+
+def compiler():
+    """paideia-as as the build resolves it, from this script's checkout."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    r = subprocess.run(["bash", os.path.join(here, "..", "lib", "find-paideia-as.sh")],
+                       cwd=here, capture_output=True, text=True)
+    if r.returncode or not r.stdout.strip():
+        raise RuleError(f"cannot locate paideia-as: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def k_diagnostics(ctx):
+    rows = list(ctx.rows("diagnostics", (3,)))
+    if not rows:
+        return
+    pas = compiler()
+    with tempfile.TemporaryDirectory() as tmp:
+        for where, group, (src, verdict, codes) in rows:
+            path = os.path.join(ctx.root, src)
+            if not os.path.isfile(path):
+                ctx.fail(group, f"{src} not found", where)
+                continue
+            r = subprocess.run([pas, "build", "--emit", "elf64", path, "-o", os.path.join(tmp, "out.o")],
+                               capture_output=True, text=True, env={**os.environ, "NO_COLOR": "1"})
+            want = [] if codes == "-" else codes.split()
+            seen = [c for c in want if re.search(r"\b" + re.escape(c) + r"\b", r.stderr)]
+            first = next((l for l in r.stderr.splitlines() if l.startswith("error")), "no error line")
+            if verdict == "reject":
+                if r.returncode == 0:
+                    ctx.fail(group, f"paideia-as accepted {src}", where)
+                elif len(seen) != len(want):
+                    ctx.fail(group, f"{src} rejected without {' '.join(c for c in want if c not in seen)}: "
+                                    f"{first}", where)
+            elif verdict == "accept":
+                if r.returncode != 0:
+                    ctx.fail(group, f"paideia-as rejected {src}: {first}", where)
+                elif seen:
+                    ctx.fail(group, f"{src} accepted but reported {' '.join(seen)}", where)
+            else:
+                ctx.fail(group, f"verdict must be accept or reject, not {verdict}", where)
+
+
 # ---------------------------------------------------------------------------- driver
 
 KINDS = {"pins": k_pins, "forbid": k_forbid, "require": k_require, "bounds": k_bounds,
-         "asm": k_asm, "confine": k_confine, "relocs": k_relocs, "opcodes": k_opcodes}
+         "asm": k_asm, "diagnostics": k_diagnostics,
+         "confine": k_confine, "relocs": k_relocs, "opcodes": k_opcodes}
 
 
 def run(root, rules, build=None, objs=()):
     ctx = Ctx(root, rules, build, objs)
+    for obj in objs:
+        if not os.path.isfile(obj):
+            ctx.fail("objects", f"{obj} does not exist", "command line")
     for kind in (OBJECT_KINDS if build else SOURCE_KINDS):
         try:
             KINDS[kind](ctx)
@@ -806,16 +910,41 @@ def self_test():
             subprocess.run(["as", "--64", "-o", out, os.path.join(root, rel)], check=True)
             objs.append(out)
         ctxs = [run(root, rules), run(root, rules, build, objs)]
+        # Fail-closed paths no fixture group can express.
+        hollow = os.path.join(build, "hollow-rules")
+        os.makedirs(hollow)
+        for kind in KINDS:
+            with open(os.path.join(hollow, kind + ".tsv"), "w") as f:
+                f.write("# no rules\n")
+        saved = os.environ.get("PAIDEIA_AS_BIN")
+        os.environ["PAIDEIA_AS_BIN"] = os.path.join(build, "no-such-paideia-as")
+        try:
+            no_compiler = run(root, rules)
+        finally:
+            if saved is None:
+                del os.environ["PAIDEIA_AS_BIN"]
+            else:
+                os.environ["PAIDEIA_AS_BIN"] = saved
+        probes = {
+            "a kind that no run executes": set(KINDS) - {k for c in ctxs for k in c.counts},
+            "an emptied rule file that passes": (set(SOURCE_KINDS) - {g for g, _ in run(root, hollow).bad})
+                                                 | (set(OBJECT_KINDS) - {g for g, _ in run(root, hollow, build, objs).bad}),
+            "a missing object that passes": {"objects"} - {g for g, _ in run(root, rules, build, objs + [build + "/none.o"]).bad},
+            "a missing compiler that passes": {"diagnostics"} - {g for g, m in no_compiler.bad if "cannot locate" in m},
+        }
     groups = set().union(*(c.groups for c in ctxs))
     failed = {g for c in ctxs for g, _ in c.bad}
-    wrong = sorted(g for g in groups if g.startswith("bad-") != (g in failed))
+    wrong = sorted(g for g in groups | failed if g.startswith("bad-") != (g in failed))
     for c in ctxs:
         for g, msg in c.bad:
             if g in wrong or not g.startswith("bad-"):
                 print(msg, file=sys.stderr)
     for g in wrong:
         print(f"[rules self-test] {g}: {'not caught' if g.startswith('bad-') else 'flagged'}", file=sys.stderr)
-    if wrong or not groups:
+    for what, names in probes.items():
+        if names:
+            print(f"[rules self-test] {what}: {' '.join(sorted(names))}", file=sys.stderr)
+    if wrong or not groups or any(probes.values()):
         return 1
     print(f"[rules self-test] {len(failed)} seeded violations caught, "
           f"{len(groups) - len(failed)} clean fixtures pass")
@@ -837,6 +966,8 @@ def main(argv):
         return 2
     root = argv[0]
     rules = rules or os.path.join(root, "tools", "gates", "rules")
+    if len(argv) == 1 and self_test():
+        return 1
     ctx = run(root, rules, argv[1], argv[2:]) if len(argv) > 2 else run(root, rules)
     for _, msg in ctx.bad:
         print(msg, file=sys.stderr)

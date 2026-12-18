@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Call-clobber gate: a caller-saved register read after `call F` (before any
-rewrite, straight-line code only) where F transitively writes it.
+"""Call clobbers: paideia-as does not track registers across `call`, so a caller-saved register
+read after `call F` (before any rewrite, straight-line code only) where F transitively writes it
+reads F's garbage.
 
-Heuristic: no CFG; a label ends the scan; push/pop pairs in a callee count as
-preserved; rdx is exempt (rax:rdx pair returns). Silence a reviewed read with
-`// clobber-ok: <reason>` on the reading line.
+Heuristic: no CFG; a label ends the scan; push/pop pairs in a callee count as preserved; rdx is
+exempt (rax:rdx pair returns). `// clobber-ok: <reason>` on the reading line silences a reviewed read.
 
 Usage: verify-call-clobber.py [--cache <file>] <dir-or-file>...   (exit 1 on any hit)
 """

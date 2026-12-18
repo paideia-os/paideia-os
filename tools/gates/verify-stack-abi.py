@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Stack-ABI ratchet: paideia-as B1709 (misaligned call) / B1710 (unbalanced ret) /
-B1711 (callee-saved register not restored)
-warnings in src/ and tests/, read from the per-object `.diag` files compile-one.sh
-writes, must be a subset of tools/gates/rules/stack-abi-baseline.tsv. Fixed entries must be removed.
---satellites: tools/user instead, from verify-user-satellites.sh's objects,
-against tools/gates/rules/stack-abi-satellites.tsv.
+"""Stack-ABI ratchet: paideia-as only warns (B1709, B1710, B1711), so without this the warnings grow.
+Those in src/ and tests/, read from the `.diag` files compile-one.sh keeps beside each object, must be
+a subset of tools/gates/rules/stack-abi-baseline.tsv, and fixed entries must leave it.
+--satellites: tools/user instead (verify-user-satellites.sh's objects), against stack-abi-satellites.tsv.
 
 Usage: verify-stack-abi.py <repo-root> <build-dir> [--update] [--satellites]
 """

@@ -1,177 +1,118 @@
 #!/usr/bin/env bash
-# Build the PaideiaOS kernel.
-#
-# Invokes paideia-as on every .pdx file under src/kernel/, links the
-# resulting objects via src/kernel/link.ld, produces build/kernel.elf.
-
+# Build build/kernel.elf and the user images it embeds, running every gate that needs only the tree.
+# Phases: no-op check, gate launch, satellites, boot assembly, compile, link, post-link gates.
+# Usage: tools/build.sh [--compositor-tests]
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 PAIDEIA_AS="$("${REPO_ROOT}/tools/lib/find-paideia-as.sh")"
-# The runtime archive ships beside the compiler (release build or binary cache); a dev-opt build has none.
-SAT_RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
-[[ -f "${SAT_RUNTIME_A}" ]] || SAT_RUNTIME_A="${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
 # Compiler identity; stamps and per-object .cc sidecars must match it to be reused.
 PAIDEIA_AS_ID="$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")"
 export PAIDEIA_AS_ID
+# The runtime archive ships beside the compiler (release build or binary cache); a dev-opt build has none.
+SAT_RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
+[[ -f "${SAT_RUNTIME_A}" ]] || SAT_RUNTIME_A="${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
 BUILD_DIR="${REPO_ROOT}/build"
 KERNEL_SRC="${REPO_ROOT}/src/kernel"
 LINK_SCRIPT="${KERNEL_SRC}/link.ld"
+STAMP="${BUILD_DIR}/.verified-stamp"
+BUILD_MODE_FILE="${KERNEL_SRC}/core/config/build_mode.pdx"
+# Satellites (tools/user submodules) the kernel embeds: libraries, then the tools linked against them.
+SAT_DIR="${REPO_ROOT}/tools/user"
+SAT_LIBS=(libpdx-volume libpdx-audit libpdx-elevate libpdx-argv)
+SAT_APPS=(mkfs.pdxfs mount.pdxfs umount.pdxfs)
 
-if [[ ! -f "${LINK_SCRIPT}" ]]; then
-    echo "linker script missing: ${LINK_SCRIPT}" >&2
-    exit 1
-fi
-
+COMPOSITOR_TESTS=0
+for arg in "$@"; do
+    case "${arg}" in
+        --compositor-tests) COMPOSITOR_TESTS=1 ;;
+        *) echo "usage: tools/build.sh [--compositor-tests]" >&2; exit 2 ;;
+    esac
+done
+case "${PAIDEIA_BUILD_MODE:-test}" in
+    release|RELEASE|1) BUILD_MODE=release BUILD_MODE_VALUE=1 ;;
+    test|TEST|debug|DEBUG|0) BUILD_MODE=test BUILD_MODE_VALUE=0 ;;
+    *) echo "PAIDEIA_BUILD_MODE=${PAIDEIA_BUILD_MODE} not recognised (want test|release)" >&2; exit 1 ;;
+esac
 mkdir -p "${BUILD_DIR}"
 
-# ---------------------------------------------------------------------------
-# --compositor-tests (Wave π / π-02): opt-in build of the standalone
-# compositor kernel-linked test-runner ELF (design/testing/compositor-
-# test-runner.md). Runs unconditionally whenever the flag is present,
-# BEFORE the kernel's own no-op fast-path stamp check below, so it is
-# never skipped by a fresh kernel.elf stamp. Independent build: its own
-# object set, its own `ld` invocation, its own output directory
-# (build/tests/); it never touches build/kernel.elf or the fast-path
-# STAMP file.
-# ---------------------------------------------------------------------------
-COMPOSITOR_TESTS=0
-for __arg in "$@"; do
-    if [[ "${__arg}" == "--compositor-tests" ]]; then
-        COMPOSITOR_TESTS=1
-    fi
-done
+# stamp_fresh FILE: FILE names this compiler and NO_INCREMENTAL is unset.
+stamp_fresh() {
+    local id=""
+    [[ -f "$1" ]] && read -r id <"$1" || true
+    [[ -z "${NO_INCREMENTAL:-}" && "${id}" == "${PAIDEIA_AS_ID}" ]]
+}
 
-if [[ "${COMPOSITOR_TESTS}" -eq 1 ]]; then
-    echo "[compositor-tests] building build/tests/compositor-runner.elf"
-
-    CT_SRC_COMPOSITOR="${REPO_ROOT}/src/user/compositor"
-    CT_SRC_TESTS="${REPO_ROOT}/tests/kernel/compositor"
-    CT_HARNESS_DIR="${CT_SRC_TESTS}/test_harness"
-    CT_LINK_SCRIPT="${CT_HARNESS_DIR}/test.ld"
-    CT_MAIN_PDX="${CT_HARNESS_DIR}/main.pdx"
-    CT_BUILD_DIR="${BUILD_DIR}/tests"
-
-    if [[ ! -f "${CT_LINK_SCRIPT}" ]]; then
-        echo "compositor test-runner linker script missing: ${CT_LINK_SCRIPT}" >&2
-        exit 1
-    fi
-    if [[ ! -f "${CT_MAIN_PDX}" ]]; then
-        echo "compositor test-runner main.pdx missing: ${CT_MAIN_PDX}" >&2
-        exit 1
-    fi
-
-    rm -rf "${CT_BUILD_DIR}"
-    mkdir -p "${CT_BUILD_DIR}"
-
-    CT_OBJECTS=()
-
-    # src/user/compositor/*.pdx -- EXCLUDING selftest.pdx, which owns
-    # its own competing `_start` for the separate Wave β β-01
-    # compositor_selftest.elf (tools/build/build-user.sh) and must never share
-    # a link unit with this harness's `_start` (test_harness/main.pdx).
-    while IFS= read -r -d '' pdx; do
-        rel="${pdx#"${REPO_ROOT}"/}"
-        obj="${CT_BUILD_DIR}/$(basename "${pdx%.pdx}").o"
-        echo "[compositor-tests] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
+# The compositor test runner (design/testing/compositor-test-runner.md). It runs before the no-op
+# check, so a fresh stamp never skips it, and it writes only build/tests/.
+compositor_tests() {
+    local out="${BUILD_DIR}/tests" harness="${REPO_ROOT}/tests/kernel/compositor/test_harness"
+    local srcs=() objs=() pdx obj
+    # selftest.pdx has its own _start (compositor_selftest.elf).
+    mapfile -d '' -t srcs < <(find "${REPO_ROOT}/src/user/compositor" -maxdepth 1 -name '*.pdx' ! -name selftest.pdx -print0 | sort -z)
+    mapfile -d '' -t -O "${#srcs[@]}" srcs < <(find "${REPO_ROOT}/tests/kernel/compositor" -maxdepth 1 -name 'test_*.pdx' -print0 | sort -z)
+    # Modules outside the compositor that the tests call.
+    srcs+=("${REPO_ROOT}/src/user/a11y/tree_kind.pdx" "${REPO_ROOT}/src/user/input_server/focus_router.pdx"
+           "${REPO_ROOT}/src/user/input_server/seat_kind.pdx" "${REPO_ROOT}/src/user/input_server/route_kind.pdx")
+    mkdir -p "${out}"
+    for pdx in "${srcs[@]}"; do
+        obj="${out}/$(basename "${pdx%.pdx}").o"
         "${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}"
-        CT_OBJECTS+=("${obj}")
-    done < <(find "${CT_SRC_COMPOSITOR}" -maxdepth 1 -name '*.pdx' ! -name 'selftest.pdx' -print0 | sort -z)
-
-    # tests/kernel/compositor/test_*.pdx -- the witnesses under test.
-    while IFS= read -r -d '' pdx; do
-        rel="${pdx#"${REPO_ROOT}"/}"
-        obj="${CT_BUILD_DIR}/$(basename "${pdx%.pdx}").o"
-        echo "[compositor-tests] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
-        "${PAIDEIA_AS}" build --emit elf64 "${pdx}" -o "${obj}"
-        CT_OBJECTS+=("${obj}")
-    done < <(find "${CT_SRC_TESTS}" -maxdepth 1 -name 'test_*.pdx' -print0 | sort -z)
-
-    # Non-compositor modules the tests call (a11y tree, input-server seat/focus/route).
-    for rel in src/user/a11y/tree_kind.pdx src/user/input_server/focus_router.pdx \
-               src/user/input_server/seat_kind.pdx src/user/input_server/route_kind.pdx; do
-        obj="${CT_BUILD_DIR}/$(basename "${rel%.pdx}").o"
-        echo "[compositor-tests] paideia-as ${rel} -> ${obj#"${BUILD_DIR}"/}"
-        "${PAIDEIA_AS}" build --emit elf64 "${REPO_ROOT}/${rel}" -o "${obj}"
-        CT_OBJECTS+=("${obj}")
+        objs+=("${obj}")
     done
-
-    # test_harness/main.pdx -- the runner's own _start + dispatch table.
-    CT_MAIN_OBJ="${CT_BUILD_DIR}/compositor_test_harness_main.o"
-    echo "[compositor-tests] paideia-as tests/kernel/compositor/test_harness/main.pdx -> ${CT_MAIN_OBJ#"${BUILD_DIR}"/}"
-    "${PAIDEIA_AS}" build --emit elf64 "${CT_MAIN_PDX}" -o "${CT_MAIN_OBJ}"
-    CT_OBJECTS+=("${CT_MAIN_OBJ}")
-
-    echo "[compositor-tests] ld -T test.ld -> compositor-runner.elf"
-    ld -nostdlib --warn-common --fatal-warnings \
-        -T "${CT_LINK_SCRIPT}" \
-        -o "${CT_BUILD_DIR}/compositor-runner.elf" \
-        "${CT_OBJECTS[@]}"
-
-    echo "[ok] ${CT_BUILD_DIR}/compositor-runner.elf"
-fi
+    "${PAIDEIA_AS}" build --emit elf64 "${harness}/main.pdx" -o "${out}/compositor_test_harness_main.o"
+    ld -nostdlib --warn-common --fatal-warnings -T "${harness}/test.ld" -o "${out}/compositor-runner.elf" \
+        "${objs[@]}" "${out}/compositor_test_harness_main.o"
+    echo "[ok] ${out}/compositor-runner.elf"
+}
+if [[ ${COMPOSITOR_TESTS} -eq 1 ]]; then compositor_tests; fi
 
 if [[ "$(git -C "${REPO_ROOT}" config --get core.hooksPath 2>/dev/null)" != ".githooks" ]]; then
     echo "[warn] push gate inactive; run tools/setup-dev.sh" >&2
 fi
 
 # ---------------------------------------------------------------------------
-# Whole-build no-op fast-path.
-#
-# A successful full run touches "${BUILD_DIR}/.verified-stamp" as its final
-# act (added at end of script). On next invocation, if kernel.elf exists
-# and every dependency that could invalidate any gate is older than the
-# stamp, print [ok] and exit. The stamp being written *only* after every
-# gate passed means the "no green build without every gate passing"
-# invariant carries across runs.
-#
-# Force a full run via NO_INCREMENTAL=1.
-STAMP="${BUILD_DIR}/.verified-stamp"
-# The stamp covers one build mode; a mode switch must not be reported as a no-op.
-case "${PAIDEIA_BUILD_MODE:-test}" in release|RELEASE|1) __WANT_MODE=release ;; *) __WANT_MODE=test ;; esac
-__MODE_SAME=0
-grep -q "PAIDEIA_BUILD_MODE=${__WANT_MODE}\$" "${KERNEL_SRC}/core/config/build_mode.pdx" 2>/dev/null && __MODE_SAME=1
-__STAMP_CC=""; [[ -f "${STAMP}" ]] && read -r __STAMP_CC <"${STAMP}" || true
-if [[ -z "${NO_INCREMENTAL:-}" && ${__MODE_SAME} -eq 1 && "${__STAMP_CC}" == "${PAIDEIA_AS_ID}" && -f "${BUILD_DIR}/kernel.elf" ]]; then
-    # Every input a build gate reads: src/ is embedded in kernel.elf, and the gates also scan
-    # tests/ goldens and tools/, so an edit to either must not be reported as a no-op.
-    NEWEST_DEP=$(find \
-        "${REPO_ROOT}/src" \
-        "${REPO_ROOT}/tests" \
-        "${REPO_ROOT}"/tools/*.sh \
-        "${REPO_ROOT}/tools/lib" \
-        "${REPO_ROOT}/tools/build" \
-        "${REPO_ROOT}/tools/image" \
-        "${REPO_ROOT}/tools/gates" \
-        "${REPO_ROOT}/tools/smoke" \
-        "${REPO_ROOT}/tools/hw" \
-        "${REPO_ROOT}/tools/dev" \
-        "${LINK_SCRIPT}" \
-        "${PAIDEIA_AS}" \
-        -type f -newer "${STAMP}" -print -quit 2>/dev/null)
-    # Satellites the kernel links (r64v2 block below) need the full build;
-    # any other satellite edit only needs its own compile + host tests.
-    KERNEL_SATS=" libpdx-volume libpdx-audit libpdx-elevate libpdx-argv mkfs.pdxfs mount.pdxfs umount.pdxfs "
-    CHANGED_SATS=$(find "${REPO_ROOT}/tools/user" -type f -newer "${STAMP}" -not -path '*/build-out/*' -print 2>/dev/null \
-        | sed -E "s|^${REPO_ROOT}/tools/user/([^/]+)/.*|\1|" | sort -u)
-    KERNEL_SAT_CHANGED=0
-    for sat in ${CHANGED_SATS}; do
-        [[ "${KERNEL_SATS}" == *" ${sat} "* ]] && KERNEL_SAT_CHANGED=1
+# No-op check. The stamp is written only after every gate passed, so while no gate input is newer
+# the verdict still holds. It covers one build mode.
+if stamp_fresh "${STAMP}" && [[ -f "${BUILD_DIR}/kernel.elf" ]] \
+   && grep -q "PAIDEIA_BUILD_MODE=${BUILD_MODE}\$" "${BUILD_MODE_FILE}" 2>/dev/null; then
+    # Gates read src/, tests/ and tools/, not only what the kernel links.
+    newest=$(find "${REPO_ROOT}/src" "${REPO_ROOT}/tests" "${REPO_ROOT}"/tools/*.sh \
+        "${REPO_ROOT}"/tools/{lib,build,image,gates,smoke,hw,dev} -type f -newer "${STAMP}" -print -quit 2>/dev/null)
+    # A satellite the kernel does not embed needs only its own compile and host tests.
+    changed_sats=$(find "${SAT_DIR}" -type f -newer "${STAMP}" -not -path '*/build-out/*' -print 2>/dev/null \
+        | sed -E "s|^${SAT_DIR}/([^/]+)/.*|\1|" | sort -u)
+    kernel_sat_changed=0
+    for sat in ${changed_sats}; do
+        [[ " ${SAT_LIBS[*]} ${SAT_APPS[*]} " == *" ${sat} "* ]] && kernel_sat_changed=1
     done
-    if [[ -z "${NEWEST_DEP}" && -z "${CHANGED_SATS}" ]]; then
+    if [[ -z "${newest}" && -z "${changed_sats}" ]]; then
         echo "[ok] ${BUILD_DIR}/kernel.elf (no-op, stamp fresh)"
         exit 0
     fi
-    if [[ -z "${NEWEST_DEP}" && "${KERNEL_SAT_CHANGED}" -eq 0 ]]; then
-        echo "[satellite-only] changed: ${CHANGED_SATS//$'\n'/ }"
+    if [[ -z "${newest}" && ${kernel_sat_changed} -eq 0 ]]; then
+        echo "[satellite-only] changed: ${changed_sats//$'\n'/ }"
         "${REPO_ROOT}/tools/gates/verify-user-satellites.sh"
         # shellcheck disable=SC2086
-        "${REPO_ROOT}/tools/host-test.sh" --gated ${CHANGED_SATS}
+        "${REPO_ROOT}/tools/host-test.sh" --gated ${changed_sats}
         printf '%s\n' "${PAIDEIA_AS_ID}" >"${STAMP}"
         echo "[ok] ${BUILD_DIR}/kernel.elf (kernel unaffected)"
         exit 0
     fi
 fi
+
+# Klog and uart emit paths gate on _kernel_build_mode (design/kernel/boot-presentation.md).
+# Rewritten only on change, so its object stays current; the no-op check reads the mode line.
+cat >"${BUILD_MODE_FILE}.tmp" <<EOF
+// Generated by tools/build.sh from PAIDEIA_BUILD_MODE; do not edit.
+// PAIDEIA_BUILD_MODE=${BUILD_MODE}
+
+module BuildMode = structure {
+  pub let mut _kernel_build_mode : u64 = ${BUILD_MODE_VALUE}
+}
+EOF
+cmp -s "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}" && rm -f "${BUILD_MODE_FILE}.tmp" || mv "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}"
+echo "[build-mode] ${BUILD_MODE}"
 
 # ---------------------------------------------------------------------------
 # Pre-compile gates read only the tree: they overlap the compile and are awaited before the link.
@@ -182,6 +123,8 @@ __PRE_GATE_LABEL[user-satellites]="satellite module under tools/user/ does not a
 __PRE_GATE_LABEL[call-clobber]="caller-saved register read after a clobbering call"
 __PRE_GATE_LABEL[build-user]="tools/build/build-user.sh failed"
 __PRE_GATE_LABEL[effect-rows]="asm call outside the caller's effect/capability rows"
+__PRE_GATE_LABEL[smoke-lint]="tools/smoke/modes.tsv does not lint (build/smoke-lint.log)"
+__PRE_GATE_LABEL[aml]="AML interpreter behaviour (build/aml.log)"
 
 declare -A __PRE_GATE_PID
 python3 -I "${REPO_ROOT}/tools/gates/verify-rules.py" "${REPO_ROOT}" & __PRE_GATE_PID[source-rules]=$!
@@ -189,6 +132,12 @@ python3 -I "${REPO_ROOT}/tools/gates/verify-fingerprint-coverage.py" & __PRE_GAT
 "${REPO_ROOT}/tools/gates/verify-user-satellites.sh" & __PRE_GATE_PID[user-satellites]=$!
 python3 -I "${REPO_ROOT}/tools/gates/verify-call-clobber.py" --cache "${BUILD_DIR}/.call-clobber.pickle" "${REPO_ROOT}/src" "${REPO_ROOT}/tests/kernel" & __PRE_GATE_PID[call-clobber]=$!
 python3 -I "${REPO_ROOT}/tools/gates/verify-effect-rows.py" "${REPO_ROOT}" --cache "${BUILD_DIR}/.effect-rows.pickle" & __PRE_GATE_PID[effect-rows]=$!
+# The lint self-test re-lints the table once per planted row; it runs when the lint or the table changed.
+smoke_lint=(--lint)
+[[ ! -f "${STAMP}" || -n "$(find "${REPO_ROOT}/tools/run-smoke.sh" "${REPO_ROOT}/tools/smoke" -newer "${STAMP}" -print -quit)" ]] \
+    && smoke_lint+=(--self-test)
+{ bash "${REPO_ROOT}/tools/run-smoke.sh" "${smoke_lint[@]}" >"${BUILD_DIR}/smoke-lint.log" 2>&1 \
+    || { cat "${BUILD_DIR}/smoke-lint.log" >&2; false; }; } & __PRE_GATE_PID[smoke-lint]=$!
 # Not a gate, but independent of them: build the userland (build/user) alongside.
 "${REPO_ROOT}/tools/build/build-user.sh"             & __PRE_GATE_PID[build-user]=$!
 
@@ -201,314 +150,103 @@ if ! wait "${__PRE_GATE_PID[build-user]}"; then
     exit 1
 fi
 unset '__PRE_GATE_PID[build-user]'
+# The AML harnesses link build-user's objects.
+{ bash "${REPO_ROOT}/tools/gates/verify-aml.sh" >"${BUILD_DIR}/aml.log" 2>&1 \
+    || { tail -n 30 "${BUILD_DIR}/aml.log" >&2; false; }; } & __PRE_GATE_PID[aml]=$!
 
-# R49.M1-002 (#1572): (re)generate the build-mode flag file that the
-# klog + uart emit paths gate on. Default is TEST (0), keeping the 14-
-# mode witness matrix + goldens byte-identical to the pre-R49 tree.
-# Callers opt in to a curated human-readable boot with
-# PAIDEIA_BUILD_MODE=release. See design/kernel/boot-presentation.md §3
-# for the mechanism and the trade-off write-up.
-BUILD_MODE_FILE="${KERNEL_SRC}/core/config/build_mode.pdx"
-case "${PAIDEIA_BUILD_MODE:-test}" in
-    release|RELEASE|1)
-        PAIDEIA_BUILD_MODE_VALUE=1
-        PAIDEIA_BUILD_MODE_LABEL=release
-        ;;
-    test|TEST|debug|DEBUG|0|"")
-        PAIDEIA_BUILD_MODE_VALUE=0
-        PAIDEIA_BUILD_MODE_LABEL=test
-        ;;
-    *)
-        echo "[build-mode] FAIL: PAIDEIA_BUILD_MODE=${PAIDEIA_BUILD_MODE} not recognised (want test|release)" >&2
-        exit 1
-        ;;
-esac
-echo "[build-mode] PAIDEIA_BUILD_MODE=${PAIDEIA_BUILD_MODE_LABEL} -> _kernel_build_mode = ${PAIDEIA_BUILD_MODE_VALUE}"
-cat > "${BUILD_MODE_FILE}.tmp" <<EOF
-// src/kernel/core/config/build_mode.pdx — R49.M1-002 (#1572)
-//
-// GENERATED FILE. Do NOT edit. Regenerated by tools/build.sh from
-// \$PAIDEIA_BUILD_MODE (default: test).
-//
-// Current build: PAIDEIA_BUILD_MODE=${PAIDEIA_BUILD_MODE_LABEL}
-//
-// See src/kernel/core/config/build_mode.pdx.template header for the full
-// contract, and design/kernel/boot-presentation.md §3 for the trade-off.
-
-module BuildMode = structure {
-  pub let mut _kernel_build_mode : u64 = ${PAIDEIA_BUILD_MODE_VALUE}
-}
-EOF
-# Rewrite only on change, so the object stays current.
-cmp -s "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}" && rm -f "${BUILD_MODE_FILE}.tmp" || mv "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}"
-
-# R64v2 (#1976/#1977): sibling-lib + satellite-tool ELF pipeline.
-#
-# Three tool repos (mkfs.pdxfs, mount.pdxfs, umount.pdxfs) live as git
-# submodules under tools/user/ and link against lib-only sibling
-# submodules (libpdx-volume, libpdx-audit, libpdx-elevate) whose own
-# tools/build.sh only ever emits build-out/*.o -- design decision:
-# linker-only, no /lib artifact of their own. Build order:
-#   1. all three libs, sequentially (cheap -- a handful of .pdx each) --
-#      built regardless of link-time use, so a symbol-drift break in any
-#      of them is caught on every push, not just the day a tool starts
-#      calling it.
-#   2. the three tools, in PARALLEL, each pointed at libpdx-volume's and
-#      libpdx-audit's build-out/ dirs via --extra-obj-dir. libpdx-elevate
-#      is DELIBERATELY EXCLUDED from the tools' link line: none of
-#      mkfs.pdxfs/mount.pdxfs/umount.pdxfs calls any real
-#      elevate_client_* symbol at this landing (every elevate path is a
-#      hardcoded DENY stub -- see each tool's src/elevate*.pdx header:
-#      "no real elevate_client_acquire call can be honestly constructed
-#      yet"), and unlike a `.a` archive, `ld` fully links every raw .o
-#      passed positionally regardless of whether anything references it.
-#      libpdx-elevate's client-side objects (elevate_client.pdx,
-#      elevate_client_cap.pdx, elevate_client_send.pdx,
-#      elevate_client_retry.pdx, elevate_client_journal.pdx) call
-#      kernel/broker-only symbols (hpet_now_ns, svc_lookup,
-#      endpoint_take_pending/write_pending,
-#      elevate_channel_cap_mint_inner/revoke, uej_append) that exist in
-#      none of libpdx-volume, libpdx-audit, or the tools themselves --
-#      pulling those objects in unconditionally would hard-fail the link
-#      with undefined references for code no tool ever calls. Revisit
-#      this exclusion the day a tool's elevate path stops being a stub.
-#   3. copy each tool's build-out/<name>.elf into build/user/<name>.elf
-#      so tools/build/userbin_embed.S's .incbin lines below can find them.
-# Hard-fails the whole build.sh on any of the six sub-builds failing.
-# Mirrors this script's own STAMP no-op discipline (lines 22-54 above),
-# scoped to just these six submodule trees.
-SAT_TOOLS_DIR="${REPO_ROOT}/tools/user"
-SAT_LIBS=(libpdx-volume libpdx-audit libpdx-elevate libpdx-argv)
-SAT_APPS=(mkfs.pdxfs mount.pdxfs umount.pdxfs)
-SAT_STAMP="${BUILD_DIR}/user/.r64v2-tools-stamp"
-
-# libpdx-argv (paideia-os/libpdx-argv v1.1.0, submoduled at tools/user/
-# libpdx-argv, issue #2346) provides the ten argv-parsing symbols the three
-# r64v2 tools reference (flag_spec_reset, flag_spec_register, parsed_args_
-# reset, parse_argv, parse_int_u64, plus flag_count/flag_ids/flag_values/
-# pos_count/pos_ptrs .bss storage). The pre-#2346 workaround here staged
-# 512B zero-filled stub ELFs whenever tools/user/libpdx-argv/src was absent;
-# the submodule now guarantees presence, so any absence is a submodule-
-# init failure that must hard-fail the build rather than paper over.
-SAT_NEEDS_BUILD=1
-__SAT_CC=""; [[ -f "${SAT_STAMP}" ]] && read -r __SAT_CC <"${SAT_STAMP}" || true
-if [[ -z "${NO_INCREMENTAL:-}" && "${__SAT_CC}" == "${PAIDEIA_AS_ID}" ]]; then
-    SAT_NEWEST=$(find \
-        "${SAT_TOOLS_DIR}/libpdx-volume" \
-        "${SAT_TOOLS_DIR}/libpdx-audit" \
-        "${SAT_TOOLS_DIR}/libpdx-elevate" \
-        "${SAT_TOOLS_DIR}/libpdx-argv" \
-        "${SAT_TOOLS_DIR}/mkfs.pdxfs" \
-        "${SAT_TOOLS_DIR}/mount.pdxfs" \
-        "${SAT_TOOLS_DIR}/umount.pdxfs" \
+# ---------------------------------------------------------------------------
+# Satellites, staged into build/user for userbin_embed.S. Every library builds, linked or not, so
+# symbol drift fails here. No tool links libpdx-elevate: its client objects call kernel-only symbols.
+SAT_LINK_LIBS=(libpdx-volume libpdx-audit libpdx-argv)
+SAT_STAMP="${BUILD_DIR}/user/.satellites-stamp"
+# A tool that fails to link is fatal unless listed here; mkfs.pdxfs exceeds the user page budget.
+SAT_STUB_OK=" mkfs.pdxfs "
+sat_stale=1
+if stamp_fresh "${SAT_STAMP}"; then
+    sat_newest=$(find "${SAT_LIBS[@]/#/${SAT_DIR}/}" "${SAT_APPS[@]/#/${SAT_DIR}/}" "${REPO_ROOT}/tools/build/user-sign-stub.pdx" \
         -type f -newer "${SAT_STAMP}" -print -quit 2>/dev/null)
-    SAT_ALL_ELFS_PRESENT=1
-    for app in "${SAT_APPS[@]}"; do
-        [[ -f "${BUILD_DIR}/user/${app}.elf" ]] || SAT_ALL_ELFS_PRESENT=0
-    done
-    if [[ -z "${SAT_NEWEST}" && "${SAT_ALL_ELFS_PRESENT}" -eq 1 ]]; then
-        SAT_NEEDS_BUILD=0
+    if [[ -z "${sat_newest}" ]]; then
+        sat_stale=0
+        for app in "${SAT_APPS[@]}"; do [[ -f "${BUILD_DIR}/user/${app}.elf" ]] || sat_stale=1; done
     fi
 fi
 
 # Satellite stack-ABI warnings (B1709/B1710) are not ratcheted yet; keep them out of the log.
 sat_run() { "$@" 2> >(awk '/^(warning|error)\[/ { skip = ($0 ~ /^warning\[B17(09|10|11)\]/) } !skip' >&2); }
-if [[ "${SAT_NEEDS_BUILD}" -eq 1 ]]; then
-    echo "[r64v2-tools] building sibling libs: ${SAT_LIBS[*]}"
+if [[ ${sat_stale} -eq 1 ]]; then
     for lib in "${SAT_LIBS[@]}"; do
-        echo "[r64v2-tools] lib ${lib}"
-        sat_run "${SAT_TOOLS_DIR}/${lib}/tools/build.sh"
+        echo "[satellites] ${lib}"
+        sat_run "${SAT_DIR}/${lib}/tools/build.sh"
     done
-
-    # Stage filtered lib obj dirs — the raw build-out/ carries
-    # tests-*.o (duplicate `run` symbols) and libpdx-volume's pdxb_sign.o
-    # (references mldsa65_sign_runtime_entry, an extern-C thunk that
-    # exists only in the paideia-as Rust runtime and has no user-space
-    # host). Both classes need to be excluded from the tool link. A
-    # userspace stub for the three signing entry points is compiled
-    # from tools/build/user-sign-stub.pdx and dropped into libpdx-volume-link
-    # in place of pdxb_sign.o so downstream tools still get definitions
-    # for pdxb_sign_superblock / pdxb_sign_inode_tail / pdxb_verify_
-    # inode_tail (they route to STUB result_codes at runtime).
-    for lib in libpdx-volume libpdx-audit libpdx-argv; do
-        FILTERED="${BUILD_DIR}/user/${lib}-link"
-        mkdir -p "${FILTERED}"
-        rm -f "${FILTERED}"/*.o
+    sat_link_args=()
+    for lib in "${SAT_LINK_LIBS[@]}"; do
+        dir="${BUILD_DIR}/user/${lib}-link"
+        mkdir -p "${dir}"
+        rm -f "${dir}"/*.o
         shopt -s nullglob
-        for obj in "${SAT_TOOLS_DIR}/${lib}/build-out"/*.o; do
-            base="$(basename "${obj}")"
-            case "${base}" in
-                tests-*.o) continue ;;
-                pdxb_sign.o) continue ;;  # calls mldsa65_sign_runtime_entry
-                *_satellite.o) continue ;;  # duplicates primary broker/shim symbols; belongs only in libpdx-audit-satellite.a
+        for obj in "${SAT_DIR}/${lib}/build-out"/*.o; do
+            case "${obj##*/}" in
+                tests-*.o) continue ;;      # each defines `run`
+                *_satellite.o) continue ;;  # duplicate the broker symbols; libpdx-audit-satellite.a only
+                pdxb_sign.o) continue ;;    # calls an ML-DSA thunk only the Rust runtime has; see user-sign-stub.pdx
             esac
-            ln -sf "${obj}" "${FILTERED}/${base}"
+            ln -sf "${obj}" "${dir}/${obj##*/}"
         done
         shopt -u nullglob
+        sat_link_args+=(--extra-obj-dir "${dir}")
     done
-    # Compile the user-space sign stub and stage it into libpdx-volume-link.
-    SIGN_STUB_SRC="${REPO_ROOT}/tools/build/user-sign-stub.pdx"
-    SIGN_STUB_OBJ="${BUILD_DIR}/user/libpdx-volume-link/user-sign-stub.o"
-    "${PAIDEIA_AS}" build --emit elf64 "${SIGN_STUB_SRC}" -o "${SIGN_STUB_OBJ}"
+    "${PAIDEIA_AS}" build --emit elf64 "${REPO_ROOT}/tools/build/user-sign-stub.pdx" -o "${BUILD_DIR}/user/libpdx-volume-link/user-sign-stub.o"
 
-    echo "[r64v2-tools] building tool ELFs in parallel: ${SAT_APPS[*]}"
-    declare -A SAT_APP_PID
+    declare -A sat_pid
     for app in "${SAT_APPS[@]}"; do
-        (
-            sat_run "${SAT_TOOLS_DIR}/${app}/tools/build.sh" \
-                --extra-obj-dir "${BUILD_DIR}/user/libpdx-volume-link" \
-                --extra-obj-dir "${BUILD_DIR}/user/libpdx-audit-link" \
-                --extra-obj-dir "${BUILD_DIR}/user/libpdx-argv-link" \
-                --extra-archive "${SAT_RUNTIME_A}"
-        ) & SAT_APP_PID[${app}]=$!
+        echo "[satellites] ${app}"
+        sat_run "${SAT_DIR}/${app}/tools/build.sh" "${sat_link_args[@]}" --extra-archive "${SAT_RUNTIME_A}" & sat_pid[${app}]=$!
     done
-
-    # A tool that fails to link is fatal unless listed here; a listed tool gets a 512 B stub so
-    # tools/build/userbin_embed.S still resolves. mkfs.pdxfs exceeds the user page budget (#2741).
-    SAT_APPS_STUB_OK=" mkfs.pdxfs "
     for app in "${SAT_APPS[@]}"; do
-        if ! wait "${SAT_APP_PID[${app}]}"; then
-            if [[ "${SAT_APPS_STUB_OK}" != *" ${app} "* ]]; then
-                echo "[r64v2-tools] FAIL: ${app} did not link" >&2
-                exit 1
-            fi
-            echo "[r64v2-tools] ${app}: stub (#2741)"
+        if ! wait "${sat_pid[${app}]}"; then
+            [[ "${SAT_STUB_OK}" == *" ${app} "* ]] || { echo "[satellites] FAIL: ${app} did not link" >&2; exit 1; }
+            echo "[satellites] ${app}: link failed; staging a 512 B stub"
         fi
     done
-
-    mkdir -p "${BUILD_DIR}/user"
     for app in "${SAT_APPS[@]}"; do
-        SAT_ELF_SRC="${SAT_TOOLS_DIR}/${app}/build-out/${app}.elf"
-        if [[ -f "${SAT_ELF_SRC}" ]]; then
-            cp "${SAT_ELF_SRC}" "${BUILD_DIR}/user/${app}.elf"
-            echo "[r64v2-tools]   ${app}.elf -> $(stat -c%s "${BUILD_DIR}/user/${app}.elf") bytes (real)"
+        elf="${SAT_DIR}/${app}/build-out/${app}.elf"
+        if [[ -f "${elf}" ]]; then
+            cp "${elf}" "${BUILD_DIR}/user/${app}.elf"
         else
             dd if=/dev/zero of="${BUILD_DIR}/user/${app}.elf" bs=512 count=1 status=none
-            echo "[r64v2-tools]   ${app}.elf -> 512 bytes (stub)"
         fi
     done
     printf '%s\n' "${PAIDEIA_AS_ID}" >"${SAT_STAMP}"
-    echo "[r64v2-tools] OK -> build/user/{mkfs,mount,umount}.pdxfs.elf staged (real or stub per tool)"
 else
-    echo "[r64v2-tools] skip (stamp fresh)"
+    echo "[satellites] up to date"
 fi
 
-# R102.MON-002 skeleton (paideia-os #2209): r102-tools sibling-lib +
-# satellite-app ELF pipeline for the R102 userland graphical-display
-# stack. Structurally mirrors the r64v2-tools block above (SAT_LIBS_R102
-# / SAT_APPS_R102 arrays, per-tool submodule invocation, incremental
-# stamp) but stays as a SKIP stub in this MON- wave because every one
-# of the nine referenced satellite repos is currently an empty scaffold
-# on github.com/paideia-os (LICENSE + README.md only -- no src/, no
-# caps.decl, no find-paideia-as.sh, no tools/build.sh). Attempting to
-# invoke a non-existent tools/build.sh in each satellite would hard-
-# fail this monorepo build with `no such file or directory` before the
-# kernel link ever runs.
-#
-# Discipline honoured by the skip:
-#   1. Names the intended satellite-repo layout in one place (both
-#      arrays) so future issues that fill in a repo know exactly which
-#      slot they slot into.
-#   2. Skips CLEANLY when a satellite dir is missing, empty, or has no
-#      tools/build.sh -- never propagates a nonzero exit up to the
-#      kernel build.
-#   3. Emits ONE lowercase fingerprint line naming why the stage
-#      degraded (`r102 build stage skip reason=no-satellite-code`) so
-#      the build log carries a positive skip record, not an ambiguous
-#      absence.
-#
-# When the R102-M1 wave lands per-satellite scaffolds (their own
-# find-paideia-as.sh submodule pin, their own tools/build.sh, their own
-# minimal src/), each satellite becomes buildable and this block flips
-# from `skip` to a full parallel invocation matching the r64v2-tools
-# shape: sibling libs first (SAT_LIBS_R102), apps in parallel with
-# --extra-obj-dir pointing at each lib's build-out/, then copy each
-# app's build-out/<name>.elf into build/user/<name>.elf so
-# tools/build/userbin_embed.S's future .incbin lines (per R102.MON-003) can
-# find them. See design/graphics/r102-user-plan.md §4.10 R102.MON-002
-# and design/round-retrospectives/r102-closure.md for the full plan.
-SAT_LIBS_R102=(libpdx-font libpdx-gfx libpdx-event)
-SAT_APPS_R102=(svc-compositor svc-wm pdxterm pdxclock pdxwatch pdxpaint)
-
-r102_tools_any_present=0
-for name in "${SAT_LIBS_R102[@]}" "${SAT_APPS_R102[@]}"; do
-    if [[ -f "${SAT_TOOLS_DIR}/${name}/tools/build.sh" ]]; then
-        r102_tools_any_present=1
-        break
-    fi
-done
-
-if [[ "${r102_tools_any_present}" -eq 0 ]]; then
-    echo "[r102-tools] r102 build stage skip reason=no-satellite-code"
-    echo "[r102-tools]   satellites empty on github.com/paideia-os -- no tools/build.sh in any of:"
-    printf '[r102-tools]     - %s\n' "${SAT_LIBS_R102[@]}" "${SAT_APPS_R102[@]}"
-    echo "[r102-tools]   see design/graphics/r102-user-plan.md §4.10 R102.MON-002"
-else
-    # At least one satellite has real code. When the full wave lands,
-    # replace this stub with the r64v2-tools-shaped body (libs then
-    # parallel apps, incremental stamp, copy build-out/*.elf into
-    # build/user/*.elf). Until then, walk every satellite that IS
-    # present and invoke it individually so partial-landings can make
-    # forward progress without triggering the empty-scaffold hard-fail.
-    echo "[r102-tools] partial: at least one r102 satellite has real code"
-    for name in "${SAT_LIBS_R102[@]}" "${SAT_APPS_R102[@]}"; do
-        satpath="${SAT_TOOLS_DIR}/${name}"
-        if [[ -f "${satpath}/tools/build.sh" ]]; then
-            echo "[r102-tools]   ${name}: invoking tools/build.sh"
-            "${satpath}/tools/build.sh"
-        else
-            echo "[r102-tools]   ${name}: skip (no tools/build.sh)"
-        fi
-    done
-    echo "[r102-tools] partial-wave OK (full r102-tools pipeline lands in R102 follow-up)"
-fi
-
-echo "[boot-stub] src/kernel/boot/boot_stub.S -> boot_stub.o (32+64-bit, as --64)"
+# ---------------------------------------------------------------------------
+# Boot assembly. userbin_embed.S .incbins build/user, so it runs from the repository root. The AP
+# trampoline links alone at its real-mode address and is embedded as flat bytes.
 BOOT_STUB_OBJ="${BUILD_DIR}/boot_stub.o"
-as --64 --noexecstack -o "${BOOT_STUB_OBJ}" "${REPO_ROOT}/src/kernel/boot/boot_stub.S"
-
-echo "[userbin] tools/build/userbin_embed.S -> userbin_embed.o"
 USERBIN_OBJ="${BUILD_DIR}/userbin_embed.o"
-( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${USERBIN_OBJ}" tools/build/userbin_embed.S )
-
-# R18-M1-002 (#761): AP boot trampoline. Standalone-link the trampoline
-# blob to VMA=0x8000, extract flat bytes via objcopy, then .incbin the
-# result into kernel .rodata via tools/ap_trampoline_embed.S. See
-# src/kernel/boot/ap_trampoline.S / src/kernel/boot/ap_trampoline.ld for the trampoline
-# proper.
-echo "[ap-tramp] src/kernel/boot/ap_trampoline.S -> ap_trampoline.bin (real->prot->long)"
-AP_TRAMP_OBJ="${BUILD_DIR}/ap_trampoline.o"
 AP_TRAMP_ELF="${BUILD_DIR}/ap_trampoline.elf"
-AP_TRAMP_BIN="${BUILD_DIR}/ap_trampoline.bin"
-as --64 --noexecstack -o "${AP_TRAMP_OBJ}" "${REPO_ROOT}/src/kernel/boot/ap_trampoline.S"
-ld -T "${REPO_ROOT}/src/kernel/boot/ap_trampoline.ld" -o "${AP_TRAMP_ELF}" "${AP_TRAMP_OBJ}"
-objcopy -O binary "${AP_TRAMP_ELF}" "${AP_TRAMP_BIN}"
-
-echo "[ap-tramp-embed] src/kernel/boot/ap_trampoline_embed.S -> ap_trampoline_embed.o"
 AP_TRAMP_EMBED_OBJ="${BUILD_DIR}/ap_trampoline_embed.o"
+AP_TRAMP_OFF_OBJ="${BUILD_DIR}/ap_trampoline_offsets.o"
+as --64 --noexecstack -o "${BOOT_STUB_OBJ}" "${REPO_ROOT}/src/kernel/boot/boot_stub.S"
+( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${USERBIN_OBJ}" tools/build/userbin_embed.S )
+as --64 --noexecstack -o "${BUILD_DIR}/ap_trampoline.o" "${REPO_ROOT}/src/kernel/boot/ap_trampoline.S"
+ld -T "${REPO_ROOT}/src/kernel/boot/ap_trampoline.ld" -o "${AP_TRAMP_ELF}" "${BUILD_DIR}/ap_trampoline.o"
+objcopy -O binary "${AP_TRAMP_ELF}" "${BUILD_DIR}/ap_trampoline.bin"
 ( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${AP_TRAMP_EMBED_OBJ}" src/kernel/boot/ap_trampoline_embed.S )
 
-# #761: propagate the trampoline's parameter-slot byte offsets from the
-# standalone-linked ap_trampoline.elf into kernel.elf as absolute
-# symbols. Reads the `_ap_trampoline_{pml4,stack,entry}_offset` values
-# from the standalone .set directives via nm and re-emits them via
-# `.set` into a generated ap_trampoline_offsets.o. Future issues
-# (#762/#763) patching the slots load these constants as immediates.
-AP_TRAMP_OFF_SRC="${BUILD_DIR}/ap_trampoline_offsets.S"
-AP_TRAMP_OFF_OBJ="${BUILD_DIR}/ap_trampoline_offsets.o"
-PML4_OFF=$(nm --defined-only "${AP_TRAMP_ELF}" \
-             | awk '$3 == "_ap_trampoline_pml4_offset"  {print $1; exit}')
-STACK_OFF=$(nm --defined-only "${AP_TRAMP_ELF}" \
-             | awk '$3 == "_ap_trampoline_stack_offset" {print $1; exit}')
-ENTRY_OFF=$(nm --defined-only "${AP_TRAMP_ELF}" \
-             | awk '$3 == "_ap_trampoline_entry_offset" {print $1; exit}')
+# The trampoline's parameter-slot offsets, re-exported to the kernel as absolute symbols.
+tramp_offset() { nm --defined-only "${AP_TRAMP_ELF}" | awk -v s="_ap_trampoline_$1_offset" '$3 == s {print $1; exit}'; }
+PML4_OFF=$(tramp_offset pml4)
+STACK_OFF=$(tramp_offset stack)
+ENTRY_OFF=$(tramp_offset entry)
 if [[ -z "${PML4_OFF}" || -z "${STACK_OFF}" || -z "${ENTRY_OFF}" ]]; then
-    echo "[ap-tramp] FAIL: could not locate _ap_trampoline_*_offset symbols in ${AP_TRAMP_ELF}" >&2
+    echo "[ap-tramp] FAIL: _ap_trampoline_*_offset symbols missing from ${AP_TRAMP_ELF}" >&2
     exit 1
 fi
-cat > "${AP_TRAMP_OFF_SRC}" <<EOF
-# Auto-generated by tools/build.sh from build/ap_trampoline.elf .set symbols.
-# DO NOT EDIT. See src/kernel/boot/ap_trampoline.S for the source of truth.
+cat >"${BUILD_DIR}/ap_trampoline_offsets.S" <<EOF
+# Generated by tools/build.sh from ${AP_TRAMP_ELF##*/}.
 .global _ap_trampoline_pml4_offset
 .set    _ap_trampoline_pml4_offset,  0x${PML4_OFF}
 .global _ap_trampoline_stack_offset
@@ -516,16 +254,12 @@ cat > "${AP_TRAMP_OFF_SRC}" <<EOF
 .global _ap_trampoline_entry_offset
 .set    _ap_trampoline_entry_offset, 0x${ENTRY_OFF}
 EOF
-as --64 --noexecstack -o "${AP_TRAMP_OFF_OBJ}" "${AP_TRAMP_OFF_SRC}"
+as --64 --noexecstack -o "${AP_TRAMP_OFF_OBJ}" "${BUILD_DIR}/ap_trampoline_offsets.S"
+echo "[boot] boot_stub.o userbin_embed.o ap_trampoline_embed.o ap_trampoline_offsets.o"
 
-# Parallel compile (perf #3): dispatch every .pdx → .o through
-# tools/lib/compile-one.sh under xargs -P. Each invocation does its own
-# incremental check (source, compiler, compile-one.sh). OBJECTS[] is
-# populated by a post-pass find over the (now guaranteed-current) .o
-# tree so link order is deterministic (sort -z).
-#
-# PARALLEL_JOBS overrides nproc. NO_INCREMENTAL forces full rebuild
-# (passed through to compile-one.sh via env).
+# ---------------------------------------------------------------------------
+# Compile. Each file compiles standalone, so an object depends only on its source and the compiler.
+# PARALLEL_JOBS overrides nproc; NO_INCREMENTAL=1 recompiles everything.
 export PAIDEIA_AS BUILD_DIR
 export NO_INCREMENTAL="${NO_INCREMENTAL:-}"
 PARALLEL_JOBS="${PARALLEL_JOBS:-$(nproc)}"
@@ -537,123 +271,46 @@ if [[ "${CAS}" != off && -d "${CAS}" && -z "$(find "${CAS}/.pruned" -mtime -1 2>
     (find "${CAS}" -name '*.o' -mtime +30 -exec sh -c 'rm -f "$1" "${1%.o}.diag"' _ {} \; &) >/dev/null 2>&1
 fi
 
-find "${KERNEL_SRC}" -name '*.pdx' -print0 \
-  | python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "${KERNEL_SRC}" \
-  | xargs -0 -r -n1 -P "${PARALLEL_JOBS}" -I{} \
-        "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${KERNEL_SRC}"
+# compile PREFIX OUT: compile the stale .pdx files named on stdin (NUL-separated) to OUT/<path below PREFIX>.o.
+compile() {
+    BUILD_DIR="$2" python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "$1" \
+      | BUILD_DIR="$2" xargs -0 -r -P "${PARALLEL_JOBS}" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "$1"
+}
+# kernel_tree PREFIX DIR [FIND-TESTS...]: compile DIR's .pdx files and append their objects to OBJECTS
+# in sorted order, so the link order is stable and a deleted source's object is never linked.
+OBJECTS=()
+kernel_tree() {
+    local prefix="$1" dir="$2" srcs pdx rel
+    shift 2
+    mapfile -d '' -t srcs < <(find "${dir}" -name '*.pdx' "$@" -print0 | sort -z)
+    printf '%s\0' "${srcs[@]}" | compile "${prefix}" "${BUILD_DIR}"
+    for pdx in "${srcs[@]}"; do
+        rel="${pdx#"${prefix}"/}"
+        OBJECTS+=("${BUILD_DIR}/${rel%.pdx}.o")
+    done
+}
+kernel_tree "${KERNEL_SRC}" "${KERNEL_SRC}"
+# Kernel witnesses link in too, except elaborator fixtures (paideia-as must reject them;
+# tools/gates/rules/diagnostics.tsv) and tests that call user-space symbols (--compositor-tests).
+kernel_tree "${REPO_ROOT}" "${REPO_ROOT}/tests/kernel" \
+    -not -path '*/drivers/elaborator/*' -not -path '*/compositor/*' -not -path '*/postui-desktop/*'
 
-# Host tools under src/tools (Linux ELF, used by the disk smokes): one
-# directory per tool, linked static.
-for tool_dir in "${REPO_ROOT}"/src/tools/*/; do
-    tool="$(basename "${tool_dir}")"
-    find "${tool_dir}" -name '*.pdx' -print0 \
-      | BUILD_DIR="${BUILD_DIR}/tools-obj/${tool}" \
-        xargs -0 -P "${PARALLEL_JOBS}" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${tool_dir%/}"
-    mkdir -p "${BUILD_DIR}/tools"
+# Host tools under src/tools/<tool>/: static Linux ELFs the disk smokes run.
+mkdir -p "${BUILD_DIR}/tools"
+for dir in "${REPO_ROOT}"/src/tools/*/; do
+    tool="$(basename "${dir}")"
+    find "${dir}" -name '*.pdx' -print0 | compile "${dir%/}" "${BUILD_DIR}/tools-obj/${tool}"
     ld -static -nostdlib -o "${BUILD_DIR}/tools/${tool}" "${BUILD_DIR}/tools-obj/${tool}"/*.o
 done
 
-# Derive OBJECTS[] from the .pdx list (not `find *.o`) so stale objects
-# from deleted sources don't get linked.
-OBJECTS=()
-while IFS= read -r -d '' pdx; do
-    rel="${pdx#"${KERNEL_SRC}"/}"
-    OBJECTS+=("${BUILD_DIR}/${rel%.pdx}.o")
-done < <(find "${KERNEL_SRC}" -name '*.pdx' -print0 | sort -z)
-
-# R18-M5-004 (#778): compile any .pdx fixtures under tests/kernel/ into
-# kernel objects too. These live outside src/kernel/ so they do not
-# pollute the primary source tree, but they need to be linked into
-# kernel.elf so their `pub` witness functions (e.g. tlb_shootdown_witness)
-# are callable from bring-up wire-ups. Object paths are namespaced under
-# build/tests/kernel/ to keep the build tree unambiguous.
-#
-# EXCLUSIONS:
-#   - drivers/elaborator/*  (R29-M2-002 #1024: intentional-reject fixtures)
-#   - compositor/*          (Wave π π-01 + Waves KKK-NNN: these tests
-#                            link against user-space compositor symbols
-#                            like selection_owner_replace, subsurface_
-#                            edge_new, recovery_plane_takeover_execute
-#                            from src/user/compositor/*.pdx -- none of
-#                            which the kernel links. They belong ONLY to
-#                            the --compositor-tests standalone runner
-#                            (see the block earlier in this script).
-#                            Sweeping them into kernel.elf triggered a
-#                            hard link failure that manifested as a
-#                            downstream SIGPIPE 141 through build.sh's
-#                            piped output redirection.)
-#   - postui-desktop/*      (Wave RRR: same pattern -- these tests
-#                            reference sys_cap_invoke as a bare symbol
-#                            plus other user-space postui-desktop names
-#                            not present in the kernel link.)
-TESTS_KERNEL_DIR="${REPO_ROOT}/tests/kernel"
-if [[ -d "${TESTS_KERNEL_DIR}" ]]; then
-    find "${TESTS_KERNEL_DIR}" -name '*.pdx' \
-        -not -path '*/drivers/elaborator/*' \
-        -not -path '*/compositor/*' \
-        -not -path '*/postui-desktop/*' \
-        -print0 \
-      | python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "${REPO_ROOT}" \
-      | xargs -0 -r -n1 -P "${PARALLEL_JOBS}" -I{} \
-            "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${REPO_ROOT}"
-
-    while IFS= read -r -d '' pdx; do
-        rel="${pdx#"${REPO_ROOT}"/}"
-        OBJECTS+=("${BUILD_DIR}/${rel%.pdx}.o")
-    done < <(find "${TESTS_KERNEL_DIR}" -name '*.pdx' \
-                  -not -path '*/drivers/elaborator/*' \
-                  -not -path '*/compositor/*' \
-                  -not -path '*/postui-desktop/*' \
-                  -print0 | sort -z)
-fi
-
-# (old sequential tests-kernel while-loop retired by perf #3 above)
-
-# R29-M2-002 (#1024): elaborator negatives under tests/kernel/drivers/
-# elaborator/ are INTENTIONALLY REJECTED by paideia-as. They must never
-# be swept into the kernel build — verified separately via
-# tools/gates/verify-elaborator-negatives.sh, wired into .githooks/pre-push
-# as the `elaborator-negatives` step. The `-not -path` filter above
-# excludes the whole directory; verification lives in the negatives
-# script rather than the object-emitting build path.
-
-# Object rules (confine, relocs, opcodes in tools/gates/rules/): one pass over every object.
-python3 -I "${REPO_ROOT}/tools/gates/verify-rules.py" "${REPO_ROOT}" "${BUILD_DIR}" "${OBJECTS[@]}"
+# Object rules (confine, relocs, opcodes in tools/gates/rules/): one pass over every object, AML's included.
+python3 -I "${REPO_ROOT}/tools/gates/verify-rules.py" "${REPO_ROOT}" "${BUILD_DIR}" "${OBJECTS[@]}" "${BUILD_DIR}"/user-obj/aml/*.o
 python3 -I "${REPO_ROOT}/tools/gates/verify-stack-abi.py" "${REPO_ROOT}" "${BUILD_DIR}"
 
 OBJECTS=( "${BOOT_STUB_OBJ}" "${USERBIN_OBJ}" "${AP_TRAMP_EMBED_OBJ}" "${AP_TRAMP_OFF_OBJ}" "${OBJECTS[@]}" )
 
-if [[ ${#OBJECTS[@]} -eq 0 ]]; then
-    echo "no .pdx files found under ${KERNEL_SRC}" >&2
-    exit 1
-fi
-
-# Symbol export now provides uart_init/uart_puts definitions
-# tools/stubs.S is no longer needed for linking
-# echo "[stub] tools/stubs.S — Phase-7-in-progress link stubs"
-# STUBS_OBJ="${BUILD_DIR}/stubs.o"
-# as --64 --noexecstack -o "${STUBS_OBJ}" "${REPO_ROOT}/tools/stubs.S"
-# OBJECTS+=("${STUBS_OBJ}")
-
-echo "[link] ld -T link.ld -> kernel.elf"
-# paideia-as 0.6.0 doesn't yet emit top-level let-fn bindings as named ELF
-# symbols (the encoder ships them as a synthetic `add_one` placeholder), so
-# inter-file references like `call uart_init` show up as undefined PLT32
-# relocations at link time. tools/stubs.S provides empty `ret` bodies for
-# each placeholder symbol; ld resolves the PLT32 relocs against them. The
-# kernel returns through these stubs at runtime (no UART, no init) but the
-# image links and QEMU can load it. Real symbol-export lands in a later
-# paideia-as phase.
-#
-# paideia-os #2508 (RETIRE-1): kernel .pdx call sites (schema_registry
-# sreg_fnv1a64, pdxfs_lite inode_checksum) reach the BLAKE3 extern-C
-# thunks paideia_crypto_blake3_hash / paideia_crypto_blake3_hash_keyed
-# via libpaideia_satellite_runtime.a (paideia-as B6-002 split shipped
-# with v0.36.54; #1545 Wave 15 shipped the Blake3::hash stdlib hooks in
-# v0.36.55). The archive is self-contained under
-# `nm --defined-only` vs `nm --undefined-only` (empty diff — compiler_
-# builtins is included), so it satisfies its own transitive symbol
-# graph and cannot break the kernel's -nostdlib link.
+# ---------------------------------------------------------------------------
+# Link, once the source gates have passed.
 __PRE_GATE_FAIL=0
 for gate in "${!__PRE_GATE_PID[@]}"; do
     if ! wait "${__PRE_GATE_PID[$gate]}"; then
@@ -666,6 +323,8 @@ if [[ ${__PRE_GATE_FAIL} -ne 0 ]]; then
 fi
 echo "[pre-compile lints] all source gates passed"
 
+echo "[link] kernel.elf"
+# The runtime archive supplies the BLAKE3 thunks kernel code calls; it resolves its own symbols.
 ld -nostdlib --warn-common --fatal-warnings -T "${LINK_SCRIPT}" -o "${BUILD_DIR}/kernel.elf" "${OBJECTS[@]}" "${SAT_RUNTIME_A}"
 
 echo "[audit] R_X86_64_32 relocations must not target high-VA (>= 0xffff800000000000) symbols"
@@ -673,8 +332,8 @@ echo "[audit] R_X86_64_32 relocations must not target high-VA (>= 0xffff80000000
 NM_MAP="${BUILD_DIR}/.nm.map"
 SEC_MAP="${BUILD_DIR}/.sec.map"
 
-nm build/kernel.elf | awk 'NF>=3 {print $3, $1}' > "${NM_MAP}"
-readelf -SW build/kernel.elf \
+nm "${BUILD_DIR}/kernel.elf" | awk 'NF>=3 {print $3, $1}' > "${NM_MAP}"
+readelf -SW "${BUILD_DIR}/kernel.elf" \
     | awk '$2 ~ /^[0-9]+\]$/ && $3 != "NULL" {print $3, $5}' > "${SEC_MAP}"
 
 # One readelf pass over all objects, one awk join against the two maps.
@@ -703,19 +362,23 @@ if [[ ${AUDIT_FAIL} -ne 0 ]]; then
 fi
 echo "[audit] R_X86_64_32 relocations clean (all targets low-VA)"
 
-# Post-link verify (perf #4): all 3 read only build/kernel.elf. Independent
-# — run in parallel; the whole batch fails if any single gate fails.
+# Post-link gates read the linked kernel and the staged user images; they are independent.
 echo "[post-link verify] gates in parallel"
 declare -A __POST_GATE_LABEL
 __POST_GATE_LABEL[canary]="kernel canaries failed (tools/gates/rules/canaries.tsv)"
 __POST_GATE_LABEL[weak-conflicts]="weak symbol conflicts with another definition"
 __POST_GATE_LABEL[l1-kernel]="L1 kernel witnesses failed (build/l1-kernel.log)"
+__POST_GATE_LABEL[user-images]="a user image or src/user/*.ld breaks a loader policy"
+__POST_GATE_LABEL[uefi-stub]="UEFI stub does not build (build/uefi-stub.log)"
 
 declare -A __POST_GATE_PID
 python3 -I "${REPO_ROOT}/tools/gates/canary.py" kernel & __POST_GATE_PID[canary]=$!
 python3 -I "${REPO_ROOT}/tools/gates/verify-weak-conflicts.py" --cache "${BUILD_DIR}/.weak-conflicts.pickle" "${OBJECTS[@]}" & __POST_GATE_PID[weak-conflicts]=$!
 { HOST_TEST_QUICK=1 "${REPO_ROOT}/tools/host-test.sh" --gated kernel >"${BUILD_DIR}/l1-kernel.log" 2>&1 \
     || { grep -E '^(FAIL|XPASS)' "${BUILD_DIR}/l1-kernel.log" >&2; false; }; } & __POST_GATE_PID[l1-kernel]=$!
+python3 -I "${REPO_ROOT}/tools/gates/verify-user-images.py" --stub-ok "${SAT_STUB_OK}" & __POST_GATE_PID[user-images]=$!
+{ bash "${REPO_ROOT}/tools/build/build-uefi-stub.sh" >"${BUILD_DIR}/uefi-stub.log" 2>&1 \
+    || { tail -n 30 "${BUILD_DIR}/uefi-stub.log" >&2; false; }; } & __POST_GATE_PID[uefi-stub]=$!
 
 __POST_GATE_FAIL=0
 for gate in "${!__POST_GATE_PID[@]}"; do
@@ -728,8 +391,7 @@ if [[ ${__POST_GATE_FAIL} -ne 0 ]]; then
     exit 1
 fi
 
-# Fast-path stamp: touched only after every gate passes above. See
-# the fast-path check at the top of this script for the invariant.
+# Written last: the no-op check trusts only a run in which every gate passed.
 printf '%s\n' "${PAIDEIA_AS_ID}" >"${STAMP}"
 
 echo "[ok] ${BUILD_DIR}/kernel.elf"
