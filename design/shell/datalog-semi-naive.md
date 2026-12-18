@@ -318,7 +318,9 @@ DE_ERR_FIXPOINT_LIMIT      = 0x6709   run_fixpoint hit DE_MAX_ROUNDS.
 DE_ERR_OUT_TOO_SMALL       = 0x670A   query: out_cap < 64.
 ```
 
-Slots `0x670B..0x67FF` reserved for M3.1+ evaluator diagnostics
+`0x670B..0x670C` are DatalogStream's (`DQS_ERR_*`) and `0x6710..0x6715`
+DatalogFingerprint's (`DQF_ERR_*`); see `datalog-query-stream.md`. The
+other slots up to `0x67FF` are reserved for M3.1+ evaluator diagnostics
 (predicate-not-registered, type-mismatch at rule-firing, body-span
 re-parse syntax error, aggregator division-by-zero, etc.).
 

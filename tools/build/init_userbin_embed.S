@@ -37,3 +37,10 @@ _init_pdx_consume_bin_start:
 .incbin "build/user/pdx_consume.elf"
 .global _init_pdx_consume_bin_end
 _init_pdx_consume_bin_end:
+
+.balign 8
+.global _init_kprobe_bin_start
+_init_kprobe_bin_start:
+.incbin "build/user/kprobe.elf"
+.global _init_kprobe_bin_end
+_init_kprobe_bin_end:

@@ -4,6 +4,19 @@ All notable changes to this library are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.55.0] -- 2026-12-18
+
+### Added
+- R225.M3 (#2684) `PredSchema`: predicates typed from schema-registry descriptors; one type per variable across a query's goals (`design/shell/predicate-schema-binding.md`).
+- R226.M7 (#2698) `TG_FACT_*` walked-fact layout; the kernel walker is `fs_graph_walk`.
+- R226.M10/M11 (#2701, #2702) `DatalogStream` progress frames with cancellation; `DatalogFingerprint` `dlg.<id>.<count>` tags with `_dqf_correlate` (`design/shell/datalog-query-stream.md`).
+- R228.M2-M8 (#2712..#2718) `CompletionEngine`, `CompletionSources`, `CompletionMatch` (simplified fzf FuzzyMatchV1), `CompletionCache` (16-slot LRU, 60 s TTL); TAB in `LineEditor` (`design/shell/completion-protocol.md`).
+- R223.M8/M9 (#2673, #2674) `PipelinePacer` credit wallet over the kernel slot-cap economy; `PipelineStageFp` stage records and `_psf_verify_run` (`design/shell/pipeline-stage-runtime.md`).
+- R129.M6-M8 (#2609..#2611) `RenderBuf`, `KittyTx`, `PngEnc`, `Sixel`, `Chart`, `KittyProbe`; raster and chart routes in `renderer.pdx` (`design/shell/render-raster-paths.md`).
+
+### Tests
+- L1 suites run in `tools/host-test.sh --gated` (`libpdx-pds-parser`, `pds-kernel`, `pds-render`); L2 `shell_completion.rs`, `render_codecs.rs`.
+
 ## [1.29.0] -- 2026-10-15
 
 Wave 128: three parallel-arm landings. R223.M7 SessionType (session-

@@ -86,6 +86,13 @@ if stamp_fresh "${STAMP}" && [[ -f "${BUILD_DIR}/kernel.elf" ]] \
     for sat in ${changed_sats}; do
         [[ " ${SAT_LIBS[*]} ${SAT_APPS[*]} " == *" ${sat} "* ]] && kernel_sat_changed=1
     done
+    # Satellite modules a user image links (tools/build/user-sat-sets.tsv) reach the kernel through init.elf.
+    img_sat_srcs=$(awk -F'\t' -v d="${SAT_DIR}" '!/^#/ && NF == 3 { n = split($3, m, ",")
+        for (i = 1; i <= n; i++) print d "/" $2 "/src/" m[i] ".pdx" }' "${REPO_ROOT}/tools/build/user-sat-sets.tsv")
+    # shellcheck disable=SC2086
+    if [[ -n "${img_sat_srcs}" && -n "$(find ${img_sat_srcs} -newer "${STAMP}" -print -quit 2>/dev/null)" ]]; then
+        kernel_sat_changed=1
+    fi
     if [[ -z "${newest}" && -z "${changed_sats}" ]]; then
         echo "[ok] ${BUILD_DIR}/kernel.elf (no-op, stamp fresh)"
         exit 0

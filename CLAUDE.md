@@ -41,7 +41,7 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
 - Capture exit codes with `cmd >log 2>&1; echo $?` or `set -o pipefail`.
   A pipe to `tail` hides the status.
 - A green kernel build covers `src/` only. `tools/user` satellites are compiled by `tools/gates/verify-user-satellites.sh`.
-  Every satellite with a `src/` is covered except `libpdx-pipeline-rt`.
+  Every satellite with a `src/` is covered.
 
 ## paideia-as pitfalls (until the encoder is fixed)
 

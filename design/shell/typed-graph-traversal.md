@@ -307,7 +307,9 @@ errors. They are separate codes for that reason.
 | 0x6C08 | `TG_ERR_ANCHOR_TOO_LONG` | literal > 256 bytes |
 | 0x6C09 | `TG_ERR_GOAL_TOO_LONG` | `len` > 512 bytes |
 
-Slots 0x6C0A..0x6CFF are reserved for M7.1+ diagnostics. The band is
+0x6C10..0x6C1F are walker statuses (`FSGW_ERR_*` in
+`src/kernel/core/fs/graph_walk.pdx`), which `_tg_walk` lifts into bits
+63..32 under `TG_ERR_WALK_FAILED`. The rest is reserved. The band is
 disjoint from every sibling R226 arm (0x6700 M3, 0x6900 M4, 0x6A00
 M5, 0x6B00 M6, 0x6400 M2, 0x6D00 M8); the next free kilo-step is
 0x6E00..0x6EFF. A downstream compound-error dispatcher
@@ -333,6 +335,11 @@ graph and returns the children of `/etc`:
 4. `_tg_walk` accumulates `n` into `_tg_fact_total`, records
    `_tg_last_status = 0`, and returns the walker's packed value
    verbatim.
+
+The real walker is `fs_graph_walk` (§12 M7.2) over a tmpfs tree with
+`/etc/{passwd,hosts,ssl/}`; `tests/fs/test_tg_fs_walk.pdx` links the
+library with the kernel VFS at L1 and checks all three children. A
+walked fact's payload layout is `TG_FACT_*` in `typed_graph.pdx`.
 
 With **no** walker registered, step 2 instead returns
 `TG_ERR_NO_WALKER` (0x6C06) and the caller falls back to the M3
@@ -445,7 +452,8 @@ unit-tests with no kernel present.
 | milestone | work |
 |---|---|
 | **M7.1** | Lift the ground-check and inverse binding modes (§5); both fit the existing flags byte with no record change. Add `_tg_unregister_walker`. |
-| **M7.2** | Kernel-side walker: implement the FS `TypedGraph` effect handler and call `_tg_register_walker` from FS bring-up. No change in this tier. |
+| **M7.2** | Landed: `fs_graph_walk` (`src/kernel/core/fs/graph_walk.pdx`) answers `child_of` from the VFS. This library is not linked into the kernel, so FS bring-up cannot register it; whichever process links both registers it (the L1 test today). |
+| **M7.2b** | Shell-process transport: a walker stub that forwards the GraphQuery over a syscall to `fs_graph_walk`, registered at shell start. |
 | **M7.3** | Teach `_de_fire_rules_round` (R226.M3, still stubbed) to recognise a built-in graph predicate in a rule body and seed the delta pool via `_tg_walk` instead of scanning the materialised EDB. That edge is a CALL from `datalog_eval.pdx` **into** this module, never the reverse, so no cycle is created. |
 | **M7.4** | Multi-anchor queries (an anchor *set* rather than a single path) via the reserved u16 at `[query+6]` as an anchor-count field plus an out-of-line anchor vector. |
 

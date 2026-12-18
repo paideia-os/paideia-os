@@ -1,0 +1,385 @@
+// CompletionCache (R228.M7, #2717): LRU cache of ranked completion results keyed by
+// (kind, flags, session, context, prefix), with a 60 s TTL. Design: design/shell/completion-protocol.md §8.
+module CompletionCache = structure {
+
+  pub let CCH_SLOTS       : u64 = 16
+  pub let CCH_TTL_MS      : u64 = 60000
+  pub let CCH_ITEMS_MAX   : u64 = 32
+  pub let CCH_SLOT_ITEMS  : u64 = 2048       // CCH_ITEMS_MAX * 64-byte items
+  pub let CCH_META_BYTES  : u64 = 32
+
+  // Meta row: +0 key (0 = empty), +8 stamp_ms, +16 lru tick, +24 n_items u32, +28 truncated u32.
+  pub let CCH_OFF_KEY     : u64 = 0
+  pub let CCH_OFF_STAMP   : u64 = 8
+  pub let CCH_OFF_LRU     : u64 = 16
+  pub let CCH_OFF_N       : u64 = 24
+  pub let CCH_OFF_TRUNC   : u64 = 28
+
+  pub let CCH_ST_HITS     : u64 = 0
+  pub let CCH_ST_MISSES   : u64 = 1
+  pub let CCH_ST_INSERTS  : u64 = 2
+  pub let CCH_ST_EVICTS   : u64 = 3
+  pub let CCH_ST_EXPIRES  : u64 = 4
+
+  pub let mut _cch_meta  : [u8; 512]   = uninit @align(64)
+  pub let mut _cch_items : [u8; 32768] = uninit @align(64)
+  pub let mut _cch_tick  : u64         = uninit @align(8)
+  pub let mut _cch_stats : [u64; 8]    = uninit @align(64)
+
+  // Empties every slot and clears the counters; also the flush a source change calls.
+  pub let _cch_init : () -> () !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Zeroes the meta rows, LRU tick and counters; item bytes are read only under a live key.",
+      block: {
+        xor rax, rax;
+        lea r10, [rip + _cch_meta];
+        xor rcx, rcx;
+      cch_in_meta:
+        mov [r10 + rcx * 8], rax;
+        add rcx, 1;
+        cmp rcx, 64;
+        jb  cch_in_meta;
+        lea r10, [rip + _cch_stats];
+        xor rcx, rcx;
+      cch_in_stats:
+        mov [r10 + rcx * 8], rax;
+        add rcx, 1;
+        cmp rcx, 8;
+        jb  cch_in_stats;
+        lea r10, [rip + _cch_tick];
+        mov [r10], rax;
+        ret;
+      }
+    }
+
+  pub let _cch_stat : (u64) -> u64 !{mem} @{} =
+    fn (which: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Bounded counter read.",
+      block: {
+        xor rax, rax;
+        cmp rdi, 8;
+        jae cch_st_out;
+        lea r10, [rip + _cch_stats];
+        mov rax, [r10 + rdi * 8];
+      cch_st_out:
+        ret;
+      }
+    }
+
+  pub let _cch_note : (u64) -> () !{mem} @{} =
+    fn (which: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Bounded counter increment.",
+      block: {
+        cmp rdi, 8;
+        jae cch_nt_out;
+        lea r10, [rip + _cch_stats];
+        mov rax, [r10 + rdi * 8];
+        add rax, 1;
+        mov [r10 + rdi * 8], rax;
+      cch_nt_out:
+        ret;
+      }
+    }
+
+  // FNV-1a 64 over salt (8 bytes LE), ctx, a 0xFF separator, then pfx; 0 is remapped to 1 because
+  // key 0 marks an empty slot. The separator keeps ("ab","c") and ("a","bc") apart.
+  pub let _cch_key : (u64, u64, u64, u64, u64) -> u64 !{mem} @{} =
+    fn (salt: u64) (ctx: u64) (ctx_len: u64) (pfx: u64) (pfx_len: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Pure leaf hash of the cache key fields.",
+      block: {
+        push rbx;
+        mov r10, rdx;                    // r10 = ctx_len (mul clobbers rdx)
+        mov rax, 0xCBF29CE484222325;
+        mov r9, 0x100000001B3;
+
+        xor rbx, rbx;
+      cch_ky_salt:
+        cmp rbx, 8;
+        jae cch_ky_ctx0;
+        mov r11, rdi;
+        shl r11, 56;
+        shr r11, 56;
+        xor rax, r11;
+        mul r9;
+        shr rdi, 8;
+        add rbx, 1;
+        jmp cch_ky_salt;
+
+      cch_ky_ctx0:
+        xor rbx, rbx;
+      cch_ky_ctx:
+        cmp rbx, r10;
+        jae cch_ky_sep;
+        xor r11, r11;
+        mov_b r11, [rsi + rbx * 1];
+        xor rax, r11;
+        mul r9;
+        add rbx, 1;
+        jmp cch_ky_ctx;
+
+      cch_ky_sep:
+        mov r11, 0xFF;
+        xor rax, r11;
+        mul r9;
+
+        xor rbx, rbx;
+      cch_ky_pfx:
+        cmp rbx, r8;
+        jae cch_ky_done;
+        xor r11, r11;
+        mov_b r11, [rcx + rbx * 1];
+        xor rax, r11;
+        mul r9;
+        add rbx, 1;
+        jmp cch_ky_pfx;
+
+      cch_ky_done:
+        cmp rax, 0;
+        jne cch_ky_out;
+        mov rax, 1;
+      cch_ky_out:
+        pop rbx;
+        ret;
+      }
+    }
+
+  // Hit: copies min(n, max_items) items to out and returns (n_out << 32) | (truncated << 1) | 1.
+  // Miss (absent or older than CCH_TTL_MS): returns 0. A clock that went backwards reads as fresh.
+  pub let _cch_lookup : (u64, u64, u64, u64) -> u64 !{mem} @{} =
+    fn (key: u64) (now_ms: u64) (out: u64) (max_items: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Linear probe of 16 meta rows; refreshes the LRU tick on a hit, expires stale rows.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 16;
+
+        mov rbx, rdi;                    // key
+        mov r12, rsi;                    // now_ms
+        mov r13, rdx;                    // out
+        mov r14, rcx;                    // max_items
+
+        cmp rbx, 0;
+        je  cch_lk_miss;
+        xor r15, r15;                    // slot
+      cch_lk_scan:
+        cmp r15, 16;                     // CCH_SLOTS
+        jae cch_lk_miss;
+        mov r9, r15;
+        shl r9, 5;
+        lea r10, [rip + _cch_meta];
+        add r9, r10;                     // r9 = meta row
+        mov rax, [r9 + 0];
+        cmp rax, rbx;
+        je  cch_lk_found;
+        add r15, 1;
+        jmp cch_lk_scan;
+
+      cch_lk_found:
+        mov rax, r12;
+        mov r10, [r9 + 8];               // stamp
+        cmp rax, r10;
+        jb  cch_lk_fresh;
+        sub rax, r10;
+        cmp rax, 60000;                  // CCH_TTL_MS
+        jb  cch_lk_fresh;
+        xor rax, rax;
+        mov [r9 + 0], rax;
+        mov rdi, 4;                      // CCH_ST_EXPIRES
+        call _cch_note;
+        jmp cch_lk_miss;
+
+      cch_lk_fresh:
+        lea r10, [rip + _cch_tick];
+        mov rax, [r10];
+        add rax, 1;
+        mov [r10], rax;
+        mov [r9 + 16], rax;
+
+        xor rcx, rcx;
+        mov_d rcx, [r9 + 24];            // n
+        xor rdx, rdx;
+        mov_d rdx, [r9 + 28];            // truncated
+        cmp rcx, r14;
+        jbe cch_lk_fit;
+        mov rcx, r14;
+        mov rdx, 1;
+      cch_lk_fit:
+        mov [rsp + 0], rcx;              // n_out
+        mov [rsp + 8], rdx;              // truncated
+
+        // Copy n_out * 64 bytes as qwords from the slot's item area.
+        mov r10, r15;
+        shl r10, 11;                     // CCH_SLOT_ITEMS stride
+        lea r11, [rip + _cch_items];
+        add r10, r11;                    // src
+        shl rcx, 3;                      // qword count = n_out * 8
+        xor r8, r8;
+      cch_lk_copy:
+        cmp r8, rcx;
+        jae cch_lk_copied;
+        mov rax, [r10 + r8 * 8];
+        mov [r13 + r8 * 8], rax;
+        add r8, 1;
+        jmp cch_lk_copy;
+      cch_lk_copied:
+        mov rdi, 0;                      // CCH_ST_HITS
+        call _cch_note;
+        mov rax, [rsp + 0];
+        shl rax, 32;
+        mov r10, [rsp + 8];
+        shl r10, 1;
+        or  rax, r10;
+        or  rax, 1;
+        jmp cch_lk_out;
+
+      cch_lk_miss:
+        mov rdi, 1;                      // CCH_ST_MISSES
+        call _cch_note;
+        xor rax, rax;
+
+      cch_lk_out:
+        add rsp, 16;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret;
+      }
+    }
+
+  // Stores up to CCH_ITEMS_MAX items under key: same key overwrites, else an empty slot, else the
+  // least recently used slot is evicted.
+  pub let _cch_insert : (u64, u64, u64, u64, u64) -> () !{mem} @{} =
+    fn (key: u64) (now_ms: u64) (items: u64) (n: u64) (truncated: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Slot choice by key, then empty, then minimum LRU tick; copies the item bytes.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+
+        mov rbx, rdi;                    // key
+        mov r12, rsi;                    // now_ms
+        mov r13, rdx;                    // items
+        mov r14, rcx;                    // n
+        mov r15, r8;                     // truncated
+        cmp rbx, 0;
+        je  cch_is_out;
+        cmp r14, 32;                     // CCH_ITEMS_MAX
+        jbe cch_is_n_ok;
+        mov r14, 32;
+        mov r15, 1;
+      cch_is_n_ok:
+
+        // Pass 1: same key.
+        lea r10, [rip + _cch_meta];
+        xor r8, r8;
+      cch_is_same:
+        cmp r8, 16;
+        jae cch_is_empty0;
+        mov r9, r8;
+        shl r9, 5;
+        add r9, r10;
+        mov rax, [r9 + 0];
+        cmp rax, rbx;
+        je  cch_is_write;
+        add r8, 1;
+        jmp cch_is_same;
+
+        // Pass 2: empty slot.
+      cch_is_empty0:
+        xor r8, r8;
+      cch_is_empty:
+        cmp r8, 16;
+        jae cch_is_lru0;
+        mov r9, r8;
+        shl r9, 5;
+        add r9, r10;
+        mov rax, [r9 + 0];
+        cmp rax, 0;
+        je  cch_is_write;
+        add r8, 1;
+        jmp cch_is_empty;
+
+        // Pass 3: evict the minimum LRU tick (r11 = best slot, rcx = best tick).
+      cch_is_lru0:
+        xor r8, r8;
+        xor r11, r11;
+        mov rcx, -1;
+      cch_is_lru:
+        cmp r8, 16;
+        jae cch_is_evict;
+        mov r9, r8;
+        shl r9, 5;
+        add r9, r10;
+        mov rax, [r9 + 16];
+        cmp rax, rcx;
+        jae cch_is_lru_next;
+        mov rcx, rax;
+        mov r11, r8;
+      cch_is_lru_next:
+        add r8, 1;
+        jmp cch_is_lru;
+      cch_is_evict:
+        push r11;
+        sub rsp, 8;
+        mov rdi, 3;                      // CCH_ST_EVICTS
+        call _cch_note;
+        add rsp, 8;
+        pop r8;
+        lea r10, [rip + _cch_meta];
+        mov r9, r8;
+        shl r9, 5;
+        add r9, r10;
+
+      cch_is_write:
+        // r8 = slot, r9 = meta row.
+        mov [r9 + 0], rbx;
+        mov [r9 + 8], r12;
+        lea r10, [rip + _cch_tick];
+        mov rax, [r10];
+        add rax, 1;
+        mov [r10], rax;
+        mov [r9 + 16], rax;
+        mov_d [r9 + 24], r14;
+        mov_d [r9 + 28], r15;
+
+        mov r10, r8;
+        shl r10, 11;
+        lea r11, [rip + _cch_items];
+        add r10, r11;                    // dst
+        mov rcx, r14;
+        shl rcx, 3;
+        xor r8, r8;
+      cch_is_copy:
+        cmp r8, rcx;
+        jae cch_is_copied;
+        mov rax, [r13 + r8 * 8];
+        mov [r10 + r8 * 8], rax;
+        add r8, 1;
+        jmp cch_is_copy;
+      cch_is_copied:
+        mov rdi, 2;                      // CCH_ST_INSERTS
+        call _cch_note;
+
+      cch_is_out:
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret;
+      }
+    }
+}

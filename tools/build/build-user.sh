@@ -13,6 +13,7 @@ OBJ_DIR="${REPO_ROOT}/build/user-obj"
 # Linked in this order; init follows the images init_userbin_embed.S embeds. A top-level
 # <image>.pdx belongs to its image; classify() places every other source.
 #   image               link script               also links: object set, or .S in tools/build/   after link
+# An object set is classify()'s, or a row of tools/build/user-sat-sets.tsv (satellite modules).
 IMAGES=(
     "shell                  link.ld                   -                      canary=libc,shell strip"
     "child_hello            child_hello.ld            -                      canary=child-hello"
@@ -29,6 +30,7 @@ IMAGES=(
     "ls                     ls.ld                     libc                   -"
     "pdx_produce            pdx_produce.ld            -                      -"
     "pdx_consume            pdx_consume.ld            -                      -"
+    "kprobe                 kprobe.ld                 pds-render             -"
     "init                   init.ld                   init_userbin_embed.S   canary=init"
     "rm                     rm.ld                     -                      -"
     "mv                     mv.ld                     -                      -"
@@ -45,6 +47,18 @@ for row in "${IMAGES[@]}"; do
     IS_IMAGE[${img}]=1
     [[ -f "${USER_SRC}/${ld_script}" ]] || { echo "[build-user] ${img}: ${ld_script} missing" >&2; exit 1; }
 done
+
+# Satellite object sets: set -> its tools/user/<library>/src/<module>.pdx paths, one per line.
+declare -A SAT_SRCS=()
+while IFS=$'\t' read -r sset lib mods; do
+    [[ -z "${sset}" || "${sset}" == \#* ]] && continue
+    for m in ${mods//,/ }; do
+        f="${REPO_ROOT}/tools/user/${lib}/src/${m}.pdx"
+        [[ -f "${f}" ]] || { echo "[build-user] ${sset}: ${f#"${REPO_ROOT}"/} missing" >&2; exit 1; }
+        SAT_SRCS[${sset}]+="${f}"$'\n'
+    done
+done <"${REPO_ROOT}/tools/build/user-sat-sets.tsv"
+mapfile -t SAT_FILES < <(printf '%s' ${SAT_SRCS[@]+"${SAT_SRCS[@]}"})
 
 # classify REL: set SETS to the object sets the source src/user/REL joins. First match wins.
 classify() {
@@ -74,7 +88,7 @@ aml_objects_present() {
 }
 if [[ -z "${NO_INCREMENTAL:-}" && "${stamp_id}" == "${CC_ID}" ]] && aml_objects_present; then
     # Of the gates, only canary.py and its table run here (the canary= steps).
-    newer=$(find "${USER_SRC}" "${PAIDEIA_AS}" "${REPO_ROOT}"/tools/{lib,build} \
+    newer=$(find "${USER_SRC}" ${SAT_FILES[@]+"${SAT_FILES[@]}"} "${PAIDEIA_AS}" "${REPO_ROOT}"/tools/{lib,build} \
                  "${REPO_ROOT}/tools/gates/canary.py" "${REPO_ROOT}/tools/gates/rules/canaries.tsv" \
                  -newer "${USER_STAMP}" -print -quit 2>/dev/null)
     if [[ -z "${newer}" ]]; then
@@ -98,6 +112,12 @@ find "${USER_SRC}" -name '*.pdx' -print0 \
   | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${OBJ_DIR}" NO_INCREMENTAL="${NO_INCREMENTAL:-}" \
     xargs -0 -P "${PARALLEL_JOBS:-$(nproc)}" -I{} \
         "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${USER_SRC}"
+if [[ ${#SAT_FILES[@]} -gt 0 ]]; then
+    printf '%s\0' "${SAT_FILES[@]}" \
+      | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${OBJ_DIR}/sat" NO_INCREMENTAL="${NO_INCREMENTAL:-}" \
+        xargs -0 -P "${PARALLEL_JOBS:-$(nproc)}" -I{} \
+            "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${REPO_ROOT}/tools/user"
+fi
 
 # Object sets, newline-separated, each in sorted source order.
 declare -A OBJS=()
@@ -106,6 +126,12 @@ while IFS= read -r -d '' pdx; do
     classify "${rel}"
     for s in "${SETS[@]}"; do OBJS[${s}]+="${OBJ_DIR}/${rel%.pdx}.o"$'\n'; done
 done < <(find "${USER_SRC}" -name '*.pdx' -print0 | sort -z)
+for sset in "${!SAT_SRCS[@]}"; do
+    while IFS= read -r f; do
+        rel="${f#"${REPO_ROOT}"/tools/user/}"
+        OBJS[${sset}]+="${OBJ_DIR}/sat/${rel%.pdx}.o"$'\n'
+    done <<<"${SAT_SRCS[${sset}]%$'\n'}"
+done
 objs_of() { printf '%s' "${OBJS[$1]:-}"; }
 
 # link_image IMAGE LINK-SCRIPT ALSO AFTER: one row of IMAGES.

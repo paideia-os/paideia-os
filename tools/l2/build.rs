@@ -2,7 +2,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const LIBS: &[&str] = &["libpdx-unicode-tables"];
+// Link order: a library precedes the libraries it calls (libpdx-pds-parser calls libpdx-unicode-tables).
+const LIBS: &[&str] = &["libpdx-pds-parser", "libpdx-unicode-tables", "libpdx-pipeline-rt"];
 
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();

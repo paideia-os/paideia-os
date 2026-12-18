@@ -2083,6 +2083,10 @@ finalised; the line-editor primitive is the standing M6 commitment).
 - [ ] **R229.M6.7** (deferred) -- undo substrate snapshot ring
       (C-_ / C-x C-u).
 
+### R228.M2-M8 -- Tab completion engine (paideia-os#2712..#2718, landed)
+
+- [x] completion_{engine,sources,match,cache}.pdx + TAB in line_editor.pdx; design/shell/completion-protocol.md.
+
 ### M7 -- Line editor: vi mode bindings (paideia-os#2725, landed)
 
 - [x] **R229.M7-001** -- `src/vi_mode.pdx` module `ViMode` landed:
@@ -2919,8 +2923,9 @@ finalised; the line-editor primitive is the standing M6 commitment).
 | job_control-M4.1+ | 0x4E07..0x4EFF  | R229.M4.1+ | reserved |
 | history          | 0x5100..0x5105   | R229.M5   | landed |
 | history-M5.1+    | 0x5106..0x51FF   | R229.M5.1+ | reserved |
-| line_editor      | 0x5400..0x5406   | R229.M6   | landed |
-| line_editor-M6.1+ | 0x5407..0x54FF  | R229.M6.1+ | reserved |
+| line_editor      | 0x5400..0x5408   | R229.M6, R228 TAB | landed |
+| line_editor-M6.1+ | 0x5409..0x54FF  | R229.M6.1+ | reserved |
+| completion       | 0x2F00..0x2F11   | R228.M1-M8 | landed (0x2F00..0x2F05 shared with the kernel responder) |
 | hostname_annot   | 0x5300..0x5305   | R223.M6   | landed |
 | hostname_annot-M6.1+ | 0x5306..0x53FF | R223.M6.1+ | reserved |
 | wire_sink        | 0x5200..0x5207   | R223.M5   | landed |

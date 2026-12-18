@@ -1,0 +1,576 @@
+// Slot-cap economy (design/ipc/wait-free-dataflow.md §8) layered over the R121 pipe-edge rings.
+// A credit is a linear token: the producer spends one per send, and the consumer's dequeue
+// re-mints it at the next generation onto the ring's return channel, so a replayed token fails.
+
+module SlotCap = structure {
+
+  pub let SCAP_RING_MAX  : u64 = 16      // one economy per pipeline_edge_transport ring
+  pub let SCAP_CAP_MAX   : u64 = 16      // credits never exceed the ring depth
+  pub let SCAP_TOKEN_TAG : u64 = 0x5C
+
+  // Credit state is the low byte of _scap_credit[ring * 16 + credit]; the generation sits above it.
+  pub let SCAP_CR_RETURNING : u64 = 1
+  pub let SCAP_CR_HELD      : u64 = 2
+  pub let SCAP_CR_SPENT     : u64 = 3
+
+  pub let SCAP_BAD_ROW      : u64 = 0xFFFFEBD0
+  pub let SCAP_BAD_CAPACITY : u64 = 0xFFFFEBD1
+  pub let SCAP_ARMED        : u64 = 0xFFFFEBD2
+  pub let SCAP_NOT_ARMED    : u64 = 0xFFFFEBD3
+  pub let SCAP_BAD_TOKEN    : u64 = 0xFFFFEBD4
+  pub let SCAP_RING_BUSY    : u64 = 0xFFFFEBD5
+  pub let SCAP_DESYNC       : u64 = 0xFFFFEBD6
+  pub let SCAP_EAGAIN       : u64 = 0xFFFFFFFFFFFFFFF5   // equals PET_EAGAIN: wait for the consumer
+
+  pub let SCAP_STAT_ARMS      : u64 = 0
+  pub let SCAP_STAT_ACQUIRES  : u64 = 1
+  pub let SCAP_STAT_PAUSES    : u64 = 2   // acquire found the return channel empty
+  pub let SCAP_STAT_SENDS     : u64 = 3
+  pub let SCAP_STAT_MINTS     : u64 = 4
+  pub let SCAP_STAT_REFUSED   : u64 = 5
+  pub let SCAP_STAT_UNMATCHED : u64 = 6   // a dequeue with no spent credit: the sender bypassed the economy
+
+  pub let mut _scap_capacity  : [u64; 16]  = uninit @align(64)
+  pub let mut _scap_credit    : [u64; 256] = uninit @align(64)
+  pub let mut _scap_ret_head  : [u64; 16]  = uninit @align(64)
+  pub let mut _scap_ret_tail  : [u64; 16]  = uninit @align(64)
+  pub let mut _scap_ret_slots : [u64; 256] = uninit @align(64)
+  pub let mut _scap_stats     : [u64; 8]   = uninit @align(64)
+
+  pub let slot_cap_init : () -> () !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Scrub every economy. An unarmed ring has capacity 0, so the raw pipe-edge path keeps its bounded-buffer behaviour.",
+      block: {
+        xor rax, rax;
+        xor rcx, rcx;
+      scap_in_small:
+        lea r10, [rip + _scap_capacity];
+        mov [r10 + rcx * 8], rax;
+        lea r10, [rip + _scap_ret_head];
+        mov [r10 + rcx * 8], rax;
+        lea r10, [rip + _scap_ret_tail];
+        mov [r10 + rcx * 8], rax;
+        add rcx, 1;
+        cmp rcx, 16;
+        jb  scap_in_small;
+        xor rcx, rcx;
+      scap_in_big:
+        lea r10, [rip + _scap_credit];
+        mov [r10 + rcx * 8], rax;
+        lea r10, [rip + _scap_ret_slots];
+        mov [r10 + rcx * 8], rax;
+        add rcx, 1;
+        cmp rcx, 256;
+        jb  scap_in_big;
+        xor rcx, rcx;
+      scap_in_stats:
+        lea r10, [rip + _scap_stats];
+        mov [r10 + rcx * 8], rax;
+        add rcx, 1;
+        cmp rcx, 8;
+        jb  scap_in_stats;
+        ret
+      }
+    }
+
+  pub let scap_note : (u64) -> () !{mem} @{} =
+    fn (which: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Bounded stats increment.",
+      block: {
+        cmp rdi, 8;
+        jae scap_nt_out;
+        lea r10, [rip + _scap_stats];
+        mov rax, [r10 + rdi * 8];
+        add rax, 1;
+        mov [r10 + rdi * 8], rax;
+      scap_nt_out:
+        ret
+      }
+    }
+
+  // Token: tag in bits 56..63, ring 48..55, generation 8..47, credit 0..7.
+  pub let scap_token : (u64, u64, u64) -> u64 !{} @{} =
+    fn (ring: u64) (credit: u64) (gen: u64) -> unsafe {
+      effects: {}, capabilities: {},
+      justification: "Pack a slot-cap token; the generation is truncated to its 40-bit field.",
+      block: {
+        mov rax, 0x5C;                    // SCAP_TOKEN_TAG
+        shl rax, 8;
+        or  rax, rdi;
+        shl rax, 40;
+        mov r10, rdx;
+        shl r10, 24;
+        shr r10, 24;
+        or  rax, r10;
+        shl rax, 8;
+        or  rax, rsi;
+        ret
+      }
+    }
+
+  pub let scap_ring_of : (u64, u64) -> u64 !{mem} @{} =
+    fn (row: u64) (role: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Resolve an edge row to its bound transport ring, refusing a dead row, the wrong endpoint role or an unbound row.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        mov r12, rsi;
+        call pe_row_valid;
+        cmp rax, 0;
+        je  scap_ro_bad;
+        mov rdi, rbx;
+        call pe_row_role;
+        cmp rax, r12;
+        jne scap_ro_bad;
+        mov rdi, rbx;
+        call pet_row_read_ring_id;
+        cmp rax, 16;                      // SCAP_RING_MAX; unbound reads 0xFF
+        jae scap_ro_bad;
+        jmp scap_ro_out;
+      scap_ro_bad:
+        mov rax, 0xFFFFEBD0;              // SCAP_BAD_ROW
+      scap_ro_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // Construction mints every credit onto the return channel, so the producer acquires its
+  // initial allowance through the same path as every replenishment.
+  pub let slot_cap_arm : (u64, u64) -> u64 !{mem} @{} =
+    fn (prod_row: u64) (capacity: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Arm the economy on a bound, empty ring: mint capacity credits at generation 1 onto its return channel. Returns capacity.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        mov rbx, rdi;
+        mov r12, rsi;
+        cmp r12, 0;
+        je  scap_ar_bad_cap;
+        cmp r12, 16;                      // SCAP_CAP_MAX
+        ja  scap_ar_bad_cap;
+
+        mov rdi, rbx;
+        xor rsi, rsi;                     // PE_ROLE_PROD
+        call scap_ring_of;
+        cmp rax, 16;
+        jae scap_ar_out;
+        mov r13, rax;                     // ring
+
+        lea r10, [rip + _scap_capacity];
+        mov rax, [r10 + r13 * 8];
+        cmp rax, 0;
+        jne scap_ar_armed;
+
+        // Records already in the ring were sent without credits; conservation would break.
+        lea r10, [rip + _pet_ring_head];
+        mov rax, [r10 + r13 * 8];
+        lea r10, [rip + _pet_ring_tail];
+        mov rcx, [r10 + r13 * 8];
+        cmp rax, rcx;
+        jne scap_ar_busy;
+
+        xor r14, r14;                     // credit
+      scap_ar_mint:
+        cmp r14, r12;
+        jae scap_ar_minted;
+        mov r15, r13;
+        shl r15, 4;
+        add r15, r14;                     // ring * 16 + credit
+        lea r10, [rip + _scap_credit];
+        mov rax, 0x101;                   // generation 1, SCAP_CR_RETURNING
+        mov [r10 + r15 * 8], rax;
+        mov rdi, r13;
+        mov rsi, r14;
+        mov rdx, 1;
+        call scap_token;
+        lea r10, [rip + _scap_ret_slots];
+        mov [r10 + r15 * 8], rax;         // return-channel slot == credit while head starts at 0
+        add r14, 1;
+        jmp scap_ar_mint;
+
+      scap_ar_minted:
+        lea r10, [rip + _scap_ret_head];
+        mov [r10 + r13 * 8], r12;
+        lea r10, [rip + _scap_ret_tail];
+        xor rax, rax;
+        mov [r10 + r13 * 8], rax;
+        lea r10, [rip + _scap_capacity];
+        mov [r10 + r13 * 8], r12;
+        xor rdi, rdi;                     // SCAP_STAT_ARMS
+        call scap_note;
+        mov rax, r12;
+        jmp scap_ar_out;
+
+      scap_ar_bad_cap:
+        mov rax, 0xFFFFEBD1;              // SCAP_BAD_CAPACITY
+        jmp scap_ar_out;
+      scap_ar_armed:
+        mov rax, 0xFFFFEBD2;              // SCAP_ARMED
+        jmp scap_ar_out;
+      scap_ar_busy:
+        mov rax, 0xFFFFEBD5;              // SCAP_RING_BUSY
+      scap_ar_out:
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let slot_cap_disarm : (u64) -> u64 !{mem} @{} =
+    fn (prod_row: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Tear down a ring's economy (channel death, rebind). Outstanding tokens die with it; later dequeues mint nothing.",
+      block: {
+        push rbx;
+        xor rsi, rsi;                     // PE_ROLE_PROD
+        call scap_ring_of;
+        cmp rax, 16;
+        jae scap_da_out;
+        xor rdx, rdx;
+        lea r10, [rip + _scap_capacity];
+        mov [r10 + rax * 8], rdx;
+        lea r10, [rip + _scap_ret_head];
+        mov [r10 + rax * 8], rdx;
+        lea r10, [rip + _scap_ret_tail];
+        mov [r10 + rax * 8], rdx;
+        mov rcx, rax;
+        shl rcx, 4;
+        mov r8, rcx;
+        add r8, 16;
+      scap_da_scrub:
+        cmp rcx, r8;
+        jae scap_da_done;
+        lea r10, [rip + _scap_credit];
+        mov [r10 + rcx * 8], rdx;
+        lea r10, [rip + _scap_ret_slots];
+        mov [r10 + rcx * 8], rdx;
+        add rcx, 1;
+        jmp scap_da_scrub;
+      scap_da_done:
+        xor rax, rax;
+      scap_da_out:
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let slot_cap_acquire : (u64) -> u64 !{mem} @{} =
+    fn (prod_row: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Producer drains one credit from the return channel into its hand. SCAP_EAGAIN is the pause point: the producer waits on the consumer.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        xor rsi, rsi;                     // PE_ROLE_PROD
+        call scap_ring_of;
+        cmp rax, 16;
+        jae scap_aq_out;
+        mov r12, rax;                     // ring
+
+        lea r10, [rip + _scap_capacity];
+        mov rax, [r10 + r12 * 8];
+        cmp rax, 0;
+        je  scap_aq_not_armed;
+
+        lea r10, [rip + _scap_ret_head];
+        mov rax, [r10 + r12 * 8];
+        lea r10, [rip + _scap_ret_tail];
+        mov rcx, [r10 + r12 * 8];
+        cmp rax, rcx;
+        je  scap_aq_empty;
+
+        mov rdx, rcx;
+        and rdx, 15;
+        mov r8, r12;
+        shl r8, 4;
+        add rdx, r8;
+        lea r10, [rip + _scap_ret_slots];
+        mov r13, [r10 + rdx * 8];         // token
+        add rcx, 1;
+        lea r10, [rip + _scap_ret_tail];
+        mov [r10 + r12 * 8], rcx;
+
+        mov rdx, r13;
+        and rdx, 0xFF;                    // credit
+        add rdx, r8;
+        lea r10, [rip + _scap_credit];
+        mov rax, [r10 + rdx * 8];
+        mov rcx, rax;
+        and rcx, 0xFF;
+        cmp rcx, 1;                       // SCAP_CR_RETURNING
+        jne scap_aq_desync;
+        add rax, 1;                       // -> SCAP_CR_HELD
+        mov [r10 + rdx * 8], rax;
+        mov rdi, 1;                       // SCAP_STAT_ACQUIRES
+        call scap_note;
+        mov rax, r13;
+        jmp scap_aq_out;
+
+      scap_aq_empty:
+        mov rdi, 2;                       // SCAP_STAT_PAUSES
+        call scap_note;
+        mov rax, 0xFFFFFFFFFFFFFFF5;      // SCAP_EAGAIN
+        jmp scap_aq_out;
+      scap_aq_not_armed:
+        mov rax, 0xFFFFEBD3;              // SCAP_NOT_ARMED
+        jmp scap_aq_out;
+      scap_aq_desync:
+        mov rax, 0xFFFFEBD6;              // SCAP_DESYNC
+      scap_aq_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let slot_cap_send : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (prod_row: u64) (token: u64) (handle: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Spend one held credit, then enqueue. A forged, replayed or already-spent token is refused before the ring is touched.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        mov rbx, rdi;
+        mov r12, rsi;
+        mov r13, rdx;
+        xor rsi, rsi;                     // PE_ROLE_PROD
+        call scap_ring_of;
+        cmp rax, 16;
+        jae scap_sd_out;
+        mov r14, rax;                     // ring
+
+        lea r10, [rip + _scap_capacity];
+        mov r8, [r10 + r14 * 8];
+        cmp r8, 0;
+        je  scap_sd_not_armed;
+
+        mov rax, r12;
+        shr rax, 56;
+        cmp rax, 0x5C;                    // SCAP_TOKEN_TAG
+        jne scap_sd_bad_token;
+        mov rax, r12;
+        shr rax, 48;
+        and rax, 0xFF;
+        cmp rax, r14;
+        jne scap_sd_bad_token;
+        mov rax, r12;
+        and rax, 0xFF;
+        cmp rax, r8;
+        jae scap_sd_bad_token;
+        mov r15, r14;
+        shl r15, 4;
+        add r15, rax;                     // ring * 16 + credit
+
+        lea r10, [rip + _scap_credit];
+        mov rax, [r10 + r15 * 8];
+        mov rcx, rax;
+        and rcx, 0xFF;
+        cmp rcx, 2;                       // SCAP_CR_HELD
+        jne scap_sd_bad_token;
+        mov rcx, rax;
+        shr rcx, 8;
+        mov rdx, r12;
+        shl rdx, 16;
+        shr rdx, 24;                      // token generation
+        cmp rcx, rdx;
+        jne scap_sd_bad_token;
+        add rax, 1;                       // -> SCAP_CR_SPENT
+        mov [r10 + r15 * 8], rax;
+
+        mov rdi, rbx;
+        mov rsi, r13;
+        call pipe_edge_send_byrow;
+        cmp rax, 0;
+        jne scap_sd_rollback;
+        mov rdi, 3;                       // SCAP_STAT_SENDS
+        call scap_note;
+        xor rax, rax;
+        jmp scap_sd_out;
+
+      // A held credit always has a free ring slot unless a raw send bypassed the economy.
+      scap_sd_rollback:
+        lea r10, [rip + _scap_credit];
+        mov rax, [r10 + r15 * 8];
+        sub rax, 1;                       // back to SCAP_CR_HELD
+        mov [r10 + r15 * 8], rax;
+        mov rdi, 5;                       // SCAP_STAT_REFUSED
+        call scap_note;
+        mov rax, 0xFFFFEBD6;              // SCAP_DESYNC
+        jmp scap_sd_out;
+      scap_sd_bad_token:
+        mov rdi, 5;                       // SCAP_STAT_REFUSED
+        call scap_note;
+        mov rax, 0xFFFFEBD4;              // SCAP_BAD_TOKEN
+        jmp scap_sd_out;
+      scap_sd_not_armed:
+        mov rax, 0xFFFFEBD3;              // SCAP_NOT_ARMED
+      scap_sd_out:
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let slot_cap_recv : (u64) -> u64 !{mem} @{} =
+    fn (cons_row: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Dequeue, then re-mint one spent credit at its next generation onto the return channel. An unarmed ring behaves as pipe_edge_recv_byrow.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        mov rbx, rdi;
+        call pipe_edge_recv_byrow;
+        mov r10, 0xFFFFFFFFFFFFFFF5;      // PET_EAGAIN
+        cmp rax, r10;
+        je  scap_rv_out;
+        mov r10, 0xFFFFFFFFFFFFFFF7;      // PET_EBADF
+        cmp rax, r10;
+        je  scap_rv_out;
+        mov r12, rax;                     // handle
+
+        mov rdi, rbx;
+        call pet_row_read_ring_id;
+        cmp rax, 16;
+        jae scap_rv_handle;
+        mov r13, rax;                     // ring
+        lea r10, [rip + _scap_capacity];
+        mov r8, [r10 + r13 * 8];
+        cmp r8, 0;
+        je  scap_rv_handle;
+
+        // Credits are fungible, so the lowest spent one is re-minted.
+        xor r14, r14;
+      scap_rv_scan:
+        cmp r14, r8;
+        jae scap_rv_unmatched;
+        mov rcx, r13;
+        shl rcx, 4;
+        add rcx, r14;
+        lea r10, [rip + _scap_credit];
+        mov rax, [r10 + rcx * 8];
+        mov rdx, rax;
+        and rdx, 0xFF;
+        cmp rdx, 3;                       // SCAP_CR_SPENT
+        je  scap_rv_found;
+        add r14, 1;
+        jmp scap_rv_scan;
+
+      scap_rv_found:
+        mov r15, rax;
+        shr r15, 8;
+        add r15, 1;
+        shl r15, 24;
+        shr r15, 24;                      // next generation, 40-bit wrap
+        mov rax, r15;
+        shl rax, 8;
+        or  rax, 1;                       // SCAP_CR_RETURNING
+        mov [r10 + rcx * 8], rax;
+        mov rdi, r13;
+        mov rsi, r14;
+        mov rdx, r15;
+        call scap_token;
+        lea r10, [rip + _scap_ret_head];
+        mov rcx, [r10 + r13 * 8];
+        mov rdx, rcx;
+        and rdx, 15;
+        mov r8, r13;
+        shl r8, 4;
+        add rdx, r8;
+        lea r9, [rip + _scap_ret_slots];
+        mov [r9 + rdx * 8], rax;
+        add rcx, 1;
+        mov [r10 + r13 * 8], rcx;         // publish after the slot write
+        mov rdi, 4;                       // SCAP_STAT_MINTS
+        call scap_note;
+        jmp scap_rv_handle;
+
+      scap_rv_unmatched:
+        mov rdi, 6;                       // SCAP_STAT_UNMATCHED
+        call scap_note;
+      scap_rv_handle:
+        mov rax, r12;
+      scap_rv_out:
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // Census: returning count in bits 0..7, held 8..15, spent 16..23, capacity 24..31.
+  pub let slot_cap_census : (u64) -> u64 !{mem} @{} =
+    fn (prod_row: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Count credits by state so callers can check conservation: returning + held + spent == capacity.",
+      block: {
+        push rbx;
+        xor rsi, rsi;                     // PE_ROLE_PROD
+        call scap_ring_of;
+        cmp rax, 16;
+        jae scap_cn_out;
+        lea r10, [rip + _scap_capacity];
+        mov r8, [r10 + rax * 8];
+        mov rcx, rax;
+        shl rcx, 4;                       // first credit index
+        xor r9, r9;                       // credit cursor
+        xor rdx, rdx;                     // packed counts
+      scap_cn_walk:
+        cmp r9, r8;
+        jae scap_cn_done;
+        lea r10, [rip + _scap_credit];
+        mov rax, [r10 + rcx * 8];
+        and rax, 0xFF;
+        cmp rax, 1;
+        jne scap_cn_not_ret;
+        add rdx, 1;
+      scap_cn_not_ret:
+        cmp rax, 2;
+        jne scap_cn_not_held;
+        add rdx, 0x100;
+      scap_cn_not_held:
+        cmp rax, 3;
+        jne scap_cn_next;
+        add rdx, 0x10000;
+      scap_cn_next:
+        add rcx, 1;
+        add r9, 1;
+        jmp scap_cn_walk;
+      scap_cn_done:
+        mov rax, r8;
+        shl rax, 24;
+        or  rax, rdx;
+      scap_cn_out:
+        pop rbx;
+        ret
+      }
+    }
+}

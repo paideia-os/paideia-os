@@ -1,0 +1,61 @@
+# Pipeline stage runtime: producer pacing and stage fingerprints (R223.M8, R223.M9)
+
+Parent: paideia-os#2487. Milestones: paideia-os#2673 (M8), paideia-os#2674 (M9).
+Code: `tools/user/libpdx-pds-parser/src/pipeline_pacer.pdx`, `src/pipeline_stage_fp.pdx`.
+
+## 1. Producer pacing (M8)
+
+The kernel owns the slot-cap economy (`design/ipc/wait-free-dataflow.md` §8.7). The shell owns
+the decision of when a producer stage runs. `PipelinePacer` is the producer's credit wallet.
+It holds at most `capacity` tokens; a further deposit means a credit was duplicated and is
+refused (§8.5).
+
+Producer loop:
+
+```
+tok = _pp_withdraw(pp)
+if tok == 0:                        # paused
+    drain: while (t = slot_cap_acquire(edge)) != SCAP_EAGAIN: _pp_deposit(pp, t)
+    tok = _pp_withdraw(pp)
+    if tok == 0: yield to the consumer   # WaitOn(slot_return) once the syscall exists
+slot_cap_send(edge, tok, record)
+```
+
+The pacer has hysteresis. It pauses when its wallet empties and resumes only once `resume_mark`
+credits are banked. A slow consumer then wakes the producer once per `resume_mark` records,
+not once per record. Memory in flight is bounded by `capacity` records by construction, so there is
+no OOM path to test.
+
+## 2. Stage fingerprints (M9)
+
+Every stage emits a 64-byte record at open and at close. The close record carries `n_in`, `n_out`
+and FNV-1a folds of the record hashes it consumed and produced. The serial form uses the P9
+wrapper, as `TurnFingerprint` and `CheckFingerprint` do:
+
+```
+@fingerprint("stg.<pipeline>.<stage>.o")
+@fingerprint("stg.<pipeline>.<stage>.c.<n_out>")
+```
+
+The module also carries the static R220.M10 anchor `@fingerprint("pipeline.stage.v1")`. The anchor
+puts the record version into `.rodata` of every binary that links the module.
+
+`_psf_verify_run` is the debugger's correlation hook. It accepts a pipeline's log only if:
+
+- it has exactly 2N records, all from one pipeline;
+- the opens appear in stage order and then the closes in stage order;
+- `seq` equals each record's position;
+- every open is empty;
+- stage k's `(n_in, in_hash)` equals stage k-1's `(n_out, out_hash)`.
+
+The hash chain is the anti-fabrication property. A log that was not produced by running the
+records through the stages cannot satisfy it.
+
+## 3. Test levels
+
+| Acceptance as written | Adapted to |
+|---|---|
+| M8: 10k-record pipeline, slow consumer, no OOM, pauses observed | L1 `tests/pipeline/pacer_slot_cap_synth.pdx` (pacer + kernel economy, consumer drains 1 per 3 ticks) and `tests/kernel/ipc/slot_cap_synth.pdx` |
+| M9: 20-pipeline smoke emits 2N fingerprints, debugger correlates | L1 `tests/test_pipeline_stage_fp.pdx` (20 pipelines, 1..16 stages, 292 records, correlator plus 7 forgeries) |
+
+Neither library is linked into a boot image yet, so no QEMU smoke can observe them.

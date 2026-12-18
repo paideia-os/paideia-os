@@ -243,8 +243,9 @@ polymorphic positions. The public API is stable across that change.
 | `0x6412` | `PT_ERR_UNKNOWN_PREDICATE`   | **E0902**         |
 | `0x6413` | `PT_ERR_BAD_RECORD`          | —                 |
 
-Slots `0x6405..0x640F` reserved for M2.1+ register/lookup
-diagnostics; `0x6414..0x64FF` reserved for M2.2+ check-call
+`0x6405..0x640A` are PredSchema's binding and query statuses
+(`PSCH_ERR_*`, `predicate-schema-binding.md`); `0x640B..0x640F` are
+reserved; `0x6414..0x64FF` reserved for M2.2+ check-call
 diagnostics (per-position subsumption rule refinement,
 implicit-coercion warn-level, open-world unknown-predicate relax).
 

@@ -442,6 +442,23 @@ A producer may not enqueue more than N messages because it cannot hold more than
 
 The return channel is itself an SPSC channel (consumer → producer); the same primitive applies. This is recursive but well-founded because the return channel does not itself need a slot-cap economy in phase 1 (it carries unrestricted-class slot-caps; the kernel guarantees it has at least N slots, which equals the maximum that could be replenished). Phase 2 may revisit this.
 
+### 8.7 Landed substrate (R223.M8)
+
+`src/kernel/core/ipc/slot_cap.pdx` arms the economy on an R121 pipe-edge ring. Choices:
+
+- Construction mints all N credits onto the return channel, so the initial grant and every
+  replenishment take one path (`slot_cap_acquire`).
+- A slot-cap is a token carrying ring, credit index and a generation. The kernel holds each credit's
+  state (returning, held, spent) and generation, so a forged, double-spent or replayed token is
+  refused at runtime (§8.3). A dequeue re-mints the credit at the next generation.
+- `SCAP_EAGAIN` from `slot_cap_acquire` is the §8.4 pause point. The shell pacer
+  (`libpdx-pds-parser` `PipelinePacer`, `design/shell/pipeline-stage-runtime.md`) drives the producer
+  from it.
+
+Not yet enforced: the raw `pipe_edge_send` path does not consult the economy (a bypass shows up as
+`SCAP_STAT_UNMATCHED`). The economy has no syscall surface, and a paused producer polls instead of
+registering `WaitOn(slot_return)`.
+
 ---
 
 ## 9. Fault model and handoff (IPC-Q9)

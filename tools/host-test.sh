@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # L1 host tests: run a library's pure test functions natively on the host.
 #   tools/host-test.sh <lib-dir> [tests/foo.pdx ...]
-#   tools/host-test.sh [--any-row] [--xfail FILE] --src <dir> [--src <dir>...] test.pdx...
+#   tools/host-test.sh [--any-row] [--xfail FILE] [--name N] --src <dir> [--src <dir>...] test.pdx...
 #   tools/host-test.sh --gated [suite...]          the suites the push gate and build.sh run
 # A test is `pub let <name> : () -> u64 !{} @{}` or `!{mem} @{}` returning 0 on pass, named `*_run_all`,
 # else `*_case_*`, else `test_*`, else `*_witness` (design/testing/kernel-test-runner.md).
@@ -15,7 +15,9 @@ RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
 [[ -f "${RUNTIME_A}" ]] || RUNTIME_A="${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
 
 # Libraries whose L1 suite is green and gated (push gate, build.sh).
-L1_LIBS=(libpdx-unicode-tables cat libpdx-audit shell)
+L1_LIBS=(libpdx-unicode-tables cat libpdx-audit shell libpdx-pds-parser libpdx-pipeline-rt)
+PFS_SUITES=("libpdx-volume" "mkfs.pdxfs libpdx-volume libpdx-argv libpdx-audit"
+            "mount.pdxfs libpdx-volume libpdx-argv libpdx-audit" "umount.pdxfs libpdx-volume libpdx-argv libpdx-audit")
 # --gated [name...]: run the gated libraries (only those named, if any).
 if [[ "${1:-}" == --gated ]]; then
     shift; rc=0; logs=(); pids=()
@@ -24,6 +26,15 @@ if [[ "${1:-}" == --gated ]]; then
     suite() { local log; log="$(mktemp)"; logs+=("${log}"); "$0" "$@" >"${log}" 2>&1 & pids+=($!); }
     NAMES=$#; ARGS="$*"
     for l in "${L1_LIBS[@]}"; do want "${l}" && suite "${REPO_ROOT}/tools/user/${l}"; done
+    # PFS satellites: the first name owns the tests, the rest are the libraries its image links.
+    for row in "${PFS_SUITES[@]}"; do
+        read -ra s <<<"${row}"; want "${s[0]}" || continue
+        suite --any-row $(printf -- "--src ${REPO_ROOT}/tools/user/%s/src " "${s[@]}") "${REPO_ROOT}/tools/user/${s[0]}"/tests/*.pdx
+    done
+    # Shell-library tests that link the kernel or the unicode tables.
+    P="${REPO_ROOT}/tools/user/libpdx-pds-parser"
+    want pds-xtree && suite --any-row --name pds-kernel --src "${P}/src" --src "${REPO_ROOT}/src/kernel" "${P}"/tests/fs/*.pdx "${REPO_ROOT}"/tests/pipeline/*.pdx
+    want pds-xtree && suite --name pds-render --src "${P}/src" --src "${REPO_ROOT}/tools/user/libpdx-unicode-tables/src" "${P}"/tests/render/*.pdx
     # Kernel-runner suites (design/testing/kernel-test-runner.md), run natively.
     want compositor && suite --src "${REPO_ROOT}/src/user/compositor" --src "${REPO_ROOT}/src/user/a11y" \
         --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx
@@ -41,9 +52,14 @@ fi
 # --any-row: also run witnesses whose rows name sysreg/boot/cap; a privileged instruction faults,
 # so such a test can fail but never pass falsely. --xfail <file>: "<test path>\t<reason>" lines
 # expected to fail; one that passes must be removed from the file.
-any_row=0; xfail_file=""
-while [[ "${1:-}" == --any-row || "${1:-}" == --xfail ]]; do
-    if [[ "$1" == --any-row ]]; then any_row=1; shift; else xfail_file="$(realpath "${2:?}")"; shift 2; fi
+# --name N: the suite's name and object dir, for a second suite over the same first --src.
+any_row=0; xfail_file=""; suite_name=""
+while [[ "${1:-}" == --any-row || "${1:-}" == --xfail || "${1:-}" == --name ]]; do
+    case "$1" in
+        --any-row) any_row=1; shift ;;
+        --xfail) xfail_file="$(realpath "${2:?}")"; shift 2 ;;
+        --name) suite_name="${2:?}"; shift 2 ;;
+    esac
 done
 srcs=()
 while [[ "${1:-}" == --src ]]; do
@@ -59,19 +75,22 @@ tests=("$@")
 if [[ ${#tests[@]} -eq 0 ]]; then
     shopt -s nullglob; tests=("${lib}"/tests/*.pdx); shopt -u nullglob
 fi
-if [[ ${#tests[@]} -eq 0 ]]; then echo "[host-test] $(basename "${lib}"): no tests"; exit 0; fi
-out="${REPO_ROOT}/build/host-test/$(basename "${lib}")"
+# A satellite's sources all sit in <name>/src, so its directory names the suite and the object dir.
+tag() { local b; b="$(basename "$1")"; [[ "${b}" == src ]] && b="$(basename "$(dirname "$1")")"; echo "${b}"; }
+[[ -n "${suite_name}" ]] || suite_name="$(tag "${lib}")"
+if [[ ${#tests[@]} -eq 0 ]]; then echo "[host-test] ${suite_name}: no tests"; exit 0; fi
+out="${REPO_ROOT}/build/host-test/${suite_name}"
 mkdir -p "${out}/src" "${out}/tests"
 
 # Library objects -> archive, so each test links only what it calls.
 for src in "${srcs[@]}"; do
     find "${src}" -name '*.pdx' -print0 \
-      | BUILD_DIR="${out}/src/$(basename "${src}")" python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "${src}" \
-      | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${out}/src/$(basename "${src}")" \
+      | BUILD_DIR="${out}/src/$(tag "${src}")" python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "${src}" \
+      | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${out}/src/$(tag "${src}")" \
         xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${src}" >/dev/null
 done
 # Rebuilt only when an object is newer or the source set changed.
-lib_objs() { for src in "${srcs[@]}"; do find "${out}/src/$(basename "${src}")" -name '*.o' "$@"; done; }
+lib_objs() { for src in "${srcs[@]}"; do find "${out}/src/$(tag "${src}")" -name '*.o' "$@"; done; }
 prev_srcs="$(cat "${out}/lib.srcs" 2>/dev/null || true)"
 if [[ ! -f "${out}/lib.a" ]] || [[ "${prev_srcs}" != "${srcs[*]}" ]] \
    || [[ -n "$(lib_objs -newer "${out}/lib.a" -print -quit)" ]]; then
@@ -226,5 +245,5 @@ for t in "${tests[@]}"; do
     printf '%s\n' "$(<"${out}/tests/${slug}.res")"
     case "${rc}" in 0) pass=$((pass + 1)) ;; 1) fail=$((fail + 1)) ;; esac
 done
-echo "[host-test] $(basename "${lib}"): ${pass} file(s) passed, ${fail} failed${xfail_file:+, ${xf} expected failures}"
+echo "[host-test] ${suite_name}: ${pass} file(s) passed, ${fail} failed${xfail_file:+, ${xf} expected failures}"
 [[ ${fail} -eq 0 ]]
