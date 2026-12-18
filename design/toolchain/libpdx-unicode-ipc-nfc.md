@@ -296,7 +296,7 @@ ring-3 hook is composable; the kernel-side hook would be mandatory.
 
 ### Fingerprint goldens (5)
 
-Encoded at `tests/fingerprints/ipc_nfc.golden`:
+Encoded at `tools/user/libpdx-unicode-tables/tests/fingerprints/ipc_nfc.golden`:
 
 | Tag                  | Op    | Input hex   | Expected output                 |
 |----------------------|-------|-------------|----------------------------------|

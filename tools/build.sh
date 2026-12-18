@@ -159,8 +159,6 @@ unset '__PRE_GATE_PID[build-user]'
 # symbol drift fails here. No tool links libpdx-elevate: its client objects call kernel-only symbols.
 SAT_LINK_LIBS=(libpdx-volume libpdx-audit libpdx-argv)
 SAT_STAMP="${BUILD_DIR}/user/.satellites-stamp"
-# A tool that fails to link is fatal unless listed here; mkfs.pdxfs exceeds the user page budget.
-SAT_STUB_OK=" mkfs.pdxfs "
 sat_stale=1
 if stamp_fresh "${SAT_STAMP}"; then
     sat_newest=$(find "${SAT_LIBS[@]/#/${SAT_DIR}/}" "${SAT_APPS[@]/#/${SAT_DIR}/}" "${REPO_ROOT}/tools/build/user-sign-stub.pdx" \
@@ -203,18 +201,10 @@ if [[ ${sat_stale} -eq 1 ]]; then
         sat_run "${SAT_DIR}/${app}/tools/build.sh" "${sat_link_args[@]}" --extra-archive "${SAT_RUNTIME_A}" & sat_pid[${app}]=$!
     done
     for app in "${SAT_APPS[@]}"; do
-        if ! wait "${sat_pid[${app}]}"; then
-            [[ "${SAT_STUB_OK}" == *" ${app} "* ]] || { echo "[satellites] FAIL: ${app} did not link" >&2; exit 1; }
-            echo "[satellites] ${app}: link failed; staging a 512 B stub"
-        fi
+        wait "${sat_pid[${app}]}" || { echo "[satellites] FAIL: ${app} did not link" >&2; exit 1; }
     done
     for app in "${SAT_APPS[@]}"; do
-        elf="${SAT_DIR}/${app}/build-out/${app}.elf"
-        if [[ -f "${elf}" ]]; then
-            cp "${elf}" "${BUILD_DIR}/user/${app}.elf"
-        else
-            dd if=/dev/zero of="${BUILD_DIR}/user/${app}.elf" bs=512 count=1 status=none
-        fi
+        cp "${SAT_DIR}/${app}/build-out/${app}.elf" "${BUILD_DIR}/user/${app}.elf"
     done
     printf '%s\n' "${PAIDEIA_AS_ID}" >"${SAT_STAMP}"
 else
@@ -370,15 +360,17 @@ __POST_GATE_LABEL[weak-conflicts]="weak symbol conflicts with another definition
 __POST_GATE_LABEL[l1-kernel]="L1 kernel witnesses failed (build/l1-kernel.log)"
 __POST_GATE_LABEL[user-images]="a user image or src/user/*.ld breaks a loader policy"
 __POST_GATE_LABEL[uefi-stub]="UEFI stub does not build (build/uefi-stub.log)"
+__POST_GATE_LABEL[mkfs-pdxb]="tools/image/mkfs-pdxb.sh output breaks the PDXB superblock contract or is not reproducible"
 
 declare -A __POST_GATE_PID
 python3 -I "${REPO_ROOT}/tools/gates/canary.py" kernel & __POST_GATE_PID[canary]=$!
 python3 -I "${REPO_ROOT}/tools/gates/verify-weak-conflicts.py" --cache "${BUILD_DIR}/.weak-conflicts.pickle" "${OBJECTS[@]}" & __POST_GATE_PID[weak-conflicts]=$!
 { HOST_TEST_QUICK=1 "${REPO_ROOT}/tools/host-test.sh" --gated kernel >"${BUILD_DIR}/l1-kernel.log" 2>&1 \
     || { grep -E '^(FAIL|XPASS)' "${BUILD_DIR}/l1-kernel.log" >&2; false; }; } & __POST_GATE_PID[l1-kernel]=$!
-python3 -I "${REPO_ROOT}/tools/gates/verify-user-images.py" --stub-ok "${SAT_STUB_OK}" & __POST_GATE_PID[user-images]=$!
+python3 -I "${REPO_ROOT}/tools/gates/verify-user-images.py" & __POST_GATE_PID[user-images]=$!
 { bash "${REPO_ROOT}/tools/build/build-uefi-stub.sh" >"${BUILD_DIR}/uefi-stub.log" 2>&1 \
     || { tail -n 30 "${BUILD_DIR}/uefi-stub.log" >&2; false; }; } & __POST_GATE_PID[uefi-stub]=$!
+python3 -I "${REPO_ROOT}/tests/tools/test-mkfs-pdxb.py" & __POST_GATE_PID[mkfs-pdxb]=$!
 
 __POST_GATE_FAIL=0
 for gate in "${!__POST_GATE_PID[@]}"; do

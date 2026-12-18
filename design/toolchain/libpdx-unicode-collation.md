@@ -336,7 +336,7 @@ family convention for signed return paths.
 
 ### Fingerprint goldens (8 cases)
 
-See `tests/fingerprints/collation.golden`. The file header carries a
+See `tools/user/libpdx-unicode-tables/tests/fingerprints/collation.golden`. The file header carries a
 hand walk-through of each case's byte-level derivation from the CE
 triples, so a future refactor can re-verify the goldens without a
 full DUCET re-check.

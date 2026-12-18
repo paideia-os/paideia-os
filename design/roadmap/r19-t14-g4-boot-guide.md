@@ -2,7 +2,7 @@
 
 **Issue:** paideia-os#804
 **Round / Milestone:** R19 / R19.M5-004
-**Artefact:** `build/uefi/paideia-esp.img` (64 MiB FAT32 with `/EFI/BOOT/BOOTX64.EFI` + `/paideia/kernel.elf`)
+**Artefact:** `build/uefi/paideia-esp.img` (64 MiB FAT32 with `/EFI/BOOT/BOOTX64.EFI` + `/EFI/PAIDEIA/kernel.elf`)
 
 This document walks a paideia developer through booting the R19.M5
 UEFI image on a real Lenovo Thinkpad T14 Gen 4 (Raptor Lake, TPM 2.0,
@@ -62,7 +62,7 @@ sudo umount /mnt/paideia
 ```
 
 Expected: `/mnt/paideia/EFI/BOOT/BOOTX64.EFI` (~3 KiB) +
-`/mnt/paideia/paideia/kernel.elf` (~262 KiB at R19.M5).
+`/mnt/paideia/EFI/PAIDEIA/kernel.elf` (~262 KiB at R19.M5).
 
 ## 3. Thinkpad T14 G4 BIOS setup
 
@@ -144,7 +144,7 @@ After that line, one of the following happens (all correct at M5):
    endless faulted state; T14 firmware's LID / power button will
    force a shutdown.
 
-R20's ELF loader will load `/paideia/kernel.elf` from the ESP, install
+R20's ELF loader will load `/EFI/PAIDEIA/kernel.elf` from the ESP, install
 higher-half paging, then jump — end-to-end boot to the R19.M4
 `UEFI kernel_main entered` marker becomes possible then.
 

@@ -87,9 +87,8 @@ R229.M5 scheduler wire-up.
 * **R229.M4.2** — `_jc_set_tid(job_id, tid)` once R229.M5
   scheduler wire populates `slot.tid` separately from state
   transitions.
-* **R229.M4.3** — proptest harness + fingerprint goldens for the
-  10-job acceptance test (`tests/proptest_job_control.pdx`;
-  `tests/fingerprints/job_control.golden`).
+* **R229.M4.3** — proptest harness + fingerprint assertions for the
+  10-job acceptance test (`tests/proptest_job_control.pdx`).
 * **R229.M5** — KIND_JOB cap-invoke surface + kernel-side
   `_shell_jobs_set_state` reconciliation wire.
 * **R229.M6+** — compacting pool reuse; `cmd_body_ref` string
@@ -432,8 +431,8 @@ individually reviewable; a bug in one does not corrupt the other.
 * **R229.M4.2** — `_jc_set_tid(job_id, tid)` once R229.M5 wires
   the scheduler-side first-schedule callback.
 * **R229.M4.3** — `tests/proptest_job_control.pdx` with the 10-job
-  state-transition corpus; `tests/fingerprints/job_control.golden`
-  with the per-event fingerprint matrix enumerated in §8.
+  state-transition corpus, asserting the per-event fingerprint
+  matrix enumerated in §8.
 * **R229.M5** — KIND_JOB cap-invoke surface; kernel-side
   `_shell_jobs_set_state` reconciliation wire;
   R229.M5.scheduler = R107.M12 integration.

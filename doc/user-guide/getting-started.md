@@ -520,7 +520,7 @@ sudo pacman -S edk2-ovmf       # Arch
 ran under OVMF's boot services. The stub's finalizer then jumps to the
 LMA-resolved `kernel_main_uefi`, but at M5 nothing has loaded
 `kernel.elf` into memory at that physical address (the ESP carries the
-ELF at `/paideia/kernel.elf` for the *future* R20 loader to consume, not
+ELF at `/EFI/PAIDEIA/kernel.elf` for the *future* R20 loader to consume, not
 M5 itself), so the CPU runs off the rails into firmware data and OVMF's
 own exception handler eventually catches a `#UD`/`#GP`/`#PF`. That is
 the correct, fully-expected M5 outcome — not a regression. Once the R20

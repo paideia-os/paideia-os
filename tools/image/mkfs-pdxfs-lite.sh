@@ -5,11 +5,11 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: tools/image/mkfs-pdxfs-lite.sh --output <file> --shell-elf <file> [options]
+Usage: tools/image/mkfs-pdxfs-lite.sh --output <file> --shell-elf <file> --uuid <hex> [--size <mb>]
 
   --shell-elf <file>    ELF installed as /bin/sh.
+  --uuid <hex>          32 hex chars, dashes optional. A fixed UUID keeps the image reproducible.
   --size <mb>           Image size in MiB (default 128).
-  --uuid <hex>          32 hex chars, dashes optional (default random).
 USAGE
 }
 
@@ -26,9 +26,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 fail() { echo "mkfs-pdxfs-lite: $*" >&2; exit 1; }
-[[ -n "$OUT_PATH" && -n "$SHELL_ELF" ]] || fail "--output and --shell-elf are required"
+[[ -n "$OUT_PATH" && -n "$SHELL_ELF" && -n "$UUID_HEX" ]] || fail "--output, --shell-elf and --uuid are required"
 [[ "$SIZE_MB" =~ ^[0-9]+$ ]] && (( SIZE_MB >= 1 )) || fail "--size must be a positive integer (MiB)"
-[[ -n "$UUID_HEX" ]] || UUID_HEX="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 UUID_HEX="${UUID_HEX//-/}"
 [[ "$UUID_HEX" =~ ^[0-9a-fA-F]{32}$ ]] || fail "--uuid must be 32 hex chars (dashes optional)"
 [[ -d "$(dirname -- "$OUT_PATH")" ]] || fail "output directory does not exist: $(dirname -- "$OUT_PATH")"

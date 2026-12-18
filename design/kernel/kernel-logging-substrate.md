@@ -619,11 +619,11 @@ unsafe {
 ```
 
 `FILE_ID` is a compile-time-known u64 index into a per-file rodata
-symbol table (`_klog_files[]`) generated at build-time by a
-`tools/dev/gen-file-ids.sh` pass that indexes every `.pdx` under
-`src/kernel/`. Line numbers are passed as immediates by the author
-(no `__LINE__` macro; discipline: hand-write the current line at
-authorship).
+symbol table (`_klog_files[]`) that `tools/lib/gen-file-ids.sh`
+generates from every `.pdx` under `src/kernel/`; the table is checked in,
+and `tools/gates/rules/generated.tsv` fails the build while it is stale.
+Line numbers are passed as immediates by the author (no `__LINE__`
+macro; discipline: hand-write the current line at authorship).
 
 An alternative — file-string ptr passed directly, symbol per file —
 is documented in §14 as an option; the ID-table approach is chosen for

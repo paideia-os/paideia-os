@@ -107,7 +107,10 @@ Absolute slots in the single global `cap_table`, partitioned by image.
 | 8–9 | `acpi_supervisor` | 8 = RPC endpoint (ep 3, `R_IPC_ALL`); 9 = `KIND_ACPI` (`R_ACPI_READ`) |
 | 10–11 | *reserved* | |
 | 12–13 | `pci_enumerator` | 12 = RPC endpoint (ep 4, `R_IPC_ALL`); 13 = `KIND_PCI_DEV` (`R_DEV_CONFIG_READ`) |
-| 14+ | free | |
+| 14–15 | `audio_supervisor` | two `KIND_IPC_ENDPOINT` |
+| 16 | `elevate_broker_daemon` | one `KIND_IPC_ENDPOINT` |
+| 17–99 | free | |
+| 100–127 | **kernel**: `KIND_POWER` | first free slot in [`POWER_SLOT_BASE`, `POWER_SLOT_LIMIT`) at mint (`core/power/power.pdx`); sidecars stay below 100 |
 | 128–129 | **kernel boot witness** (R106.SHELL, paideia-os#2425) | 128 = synthetic `KIND_IPC_ENDPOINT` parent, 129 = live `KIND_TTY(write)` cap over the seeded row -- both stay live for the rest of the boot. Body: `src/kernel/boot/witness/r106_shell_tty_seed.pdx`. |
 
 Slot 5 is reserved rather than merely avoided: the boot witness genuinely

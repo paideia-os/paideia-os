@@ -10,7 +10,6 @@ touching:
   - src/kernel/core/driver/sig_verify.pdx        (R29.M4-001 — reused via driver_sig_verify_algo surface)
   - src/kernel/core/driver/keyring.pdx           (R29.M4-004 — reused for paideia_root_pk)
   - src/kernel/core/cap/kind.pdx                 (KIND_DRIVER = 0x15 pre-existing; KIND_ROLLBACK_TOKEN = 0x160 new, this PR §2.2)
-  - tests/fingerprints/drv_registry.golden       (new; this PR)
 prereqs:
   - "paideia-os#1032 (driver_sig_verify_algo surface) — LANDED R29.M4-001"
   - "paideia-os#1035 (SUBSYS_DRV_ klog subsystem tag) — LANDED R29.M4-004"
@@ -392,7 +391,7 @@ A `KIND_DRIVER` cap minted at version v1 is NOT valid after a rollback to v0. Th
 | `DRV ROLLBACK ABORT name=<..>` | `_abort_rollback` success | — |
 | `DRV QUARANTINE name=<..> rc=<hex>` | row-checksum mismatch quarantine | the failing rc |
 
-All go through `klog_s1(KLOG_INFO, SUBSYS_DRV_, …)`. The skeleton PR emits ONLY `drv_registry_msg` (the dispatch-chatter tag) from each stub; per-event tags land in the follow-up slice. The fingerprint golden at `tests/fingerprints/drv_registry.golden` is the shape the follow-up slice will meet; it is deliberately NOT wired into `tools/run-smoke.sh` this slice (there is nothing to produce the output yet).
+All go through `klog_s1(KLOG_INFO, SUBSYS_DRV_, …)`. The skeleton PR emits ONLY `drv_registry_msg` (the dispatch-chatter tag) from each stub; per-event tags land in the follow-up slice. The tag table above is the shape the follow-up slice will meet; its golden lands with that slice, loaded by a `tools/smoke/modes.tsv` row (a golden no mode loads asserts nothing).
 
 ---
 
@@ -456,6 +455,6 @@ The follow-up slice lands a boot witness `drv_registry_witness` in `kernel_main.
 4. Begins a rollback on `hda`; verifies the staged version in `target_ptr`; aborts.
 5. Begins a rollback on `hda`; commits with staged artifact; verifies generation bump + status cycle.
 6. Unbinds all three; verifies manifest + signature regions are zeroed.
-7. Emits the five fingerprint tags in order; the golden at `tests/fingerprints/drv_registry.golden` is the match.
+7. Emits the five fingerprint tags in order; the follow-up slice's golden asserts them.
 
-The golden shipped with this skeleton is the three-tag prefix (`DRV REG OK` + `DRV SIG OK` + `DRV ROLLBACK BEGIN`) — enough to anchor the follow-up slice's regex generation while leaving the full seven-tag sequence to that slice.
+No golden ships with this skeleton: nothing emits the tags yet, and a golden no mode loads asserts nothing.

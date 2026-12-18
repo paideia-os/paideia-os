@@ -234,9 +234,8 @@ satisfied**, and the remainder is correctly PFS-11's.
 `mkfs_format_apply_meta_region` runs on the **encoded** 4096-byte
 on-disk buffer — the three slots live in the on-disk `_reserved`
 region, which `PdxbSuperblockSummary` deliberately does not decode, so
-there is no summary slot to set. Same raw-buffer posture
-`mkfs_encrypt_apply_wrap` already uses for `wrapped_dek` / `kdf_salt`
-/ `wrap_nonce`.
+there is no summary slot to set. The v2 `wrapped_dek` / `kdf_salt` / `wrap_nonce` fields need the
+same posture; mkfs.pdxfs refuses `--encrypt` until KEK derivation has a home outside its image (#2741).
 
 It is called **after** `pdxb_encode_superblock` (whose unconditional
 4096-byte zero-fill would otherwise erase the stamps) and **before**

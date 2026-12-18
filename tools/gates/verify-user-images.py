@@ -10,8 +10,7 @@
            (one global cap_table: the loader refuses the second seed at boot).
 Every policy also runs against a seeded violation of a real image, so a policy that cannot fail fails the gate.
 
-Usage: verify-user-images.py [--stub-ok "NAME..."] [<image-dir>]
-  --stub-ok  satellite tools build.sh may stage as a 512-byte zero stub (its SAT_STUB_OK)
+Usage: verify-user-images.py [<image-dir>]
 """
 import importlib.util
 import pathlib
@@ -123,14 +122,11 @@ class Elf:
 
 # ---------------------------------------------------------------------------- image policies
 
-def check_images(images, budget, seedable, stub_ok):
+def check_images(images, budget, seedable):
     """[(tag, message)] for [(name, bytes)]; also returns a summary dict."""
     out, slot_owner = [], {}
-    info = {"images": 0, "stubs": [], "sidecars": 0, "max_pages": 0}
+    info = {"images": 0, "sidecars": 0, "max_pages": 0}
     for name, data in images:
-        if data == STUB and name[:-len(".elf")] in stub_ok:
-            info["stubs"].append(name)
-            continue
         info["images"] += 1
         try:
             elf = Elf(name, data)
@@ -187,7 +183,7 @@ def check_images(images, budget, seedable, stub_ok):
     return out, info
 
 
-def seeds(images, budget, seedable, stub_ok):
+def seeds(images, budget, seedable):
     """[(tag, needle, expected, images)]: copies of real images, each on one side of a policy's edge.
     A violation must yield `tag` with `needle` in its message; the edge's accepted side must not yield the tag."""
     def patched(data, *edits):
@@ -212,8 +208,7 @@ def seeds(images, budget, seedable, stub_ok):
     bare = next((e for e in elfs if "_init_caps" not in e.sym_at), None)
     if bare:
         out.append(("NO-SIDECARS", "", True, [(bare.name, bare.data)]))
-    if stub_ok:
-        out.append(("UNREADABLE", "not an ELF", True, [(sorted(stub_ok)[0] + ".elf", b"\1" * len(STUB))]))
+    # A zero-filled placeholder must never pass as an image.
     out.append(("UNREADABLE", "not an ELF", True, [("~seeded-stub.elf", STUB)]))
     if loaded:
         i, seg = loaded.loads()[0]
@@ -359,9 +354,6 @@ def lint_self_test(scripts, fixtures):
 # ---------------------------------------------------------------------------- driver
 
 def main(argv):
-    stub_ok = set()
-    if argv[:1] == ["--stub-ok"]:
-        stub_ok, argv = set(argv[1].split()), argv[2:]
     image_dir = pathlib.Path(argv[0]) if argv else ROOT / "build/user"
     tree, RuleError = rules_tree()
     try:
@@ -376,14 +368,14 @@ def main(argv):
 
     paths = sorted(image_dir.glob("*.elf")) if image_dir.is_dir() else []
     images = [(p.name, p.read_bytes()) for p in paths]
-    problems, info = check_images(images, budget, seedable, stub_ok)
+    problems, info = check_images(images, budget, seedable)
     scripts = sorted((ROOT / "src/user").glob("*.ld"))
     fixtures = sorted(LD_FIXTURES.glob("*.ld")) if LD_FIXTURES.is_dir() else []
     problems += lint_scripts(scripts, fixtures) + lint_self_test(scripts, fixtures)
 
-    seeded = seeds(images, budget, seedable, stub_ok)
+    seeded = seeds(images, budget, seedable)
     for tag, needle, violating, mutant in seeded:
-        if violating != any(t == tag and needle in m for t, m in check_images(mutant, budget, seedable, stub_ok)[0]):
+        if violating != any(t == tag and needle in m for t, m in check_images(mutant, budget, seedable)[0]):
             problems.append(("SEED", f"a seeded {tag} {needle!r} was {'missed' if violating else 'flagged'}: "
                                      f"the policy {'cannot fail' if violating else 'rejects what it must accept'}"))
 
@@ -392,10 +384,9 @@ def main(argv):
     if problems:
         print(f"[user-images] FAIL ({len(problems)})", file=sys.stderr)
         return 1
-    stubs = f", stubs: {' '.join(info['stubs'])}" if info["stubs"] else ""
     print(f"[user-images] {info['images']} images (largest {info['max_pages']}/{budget} pages), "
           f"{info['sidecars']} sidecars, {len(scripts)} scripts lint clean, {len(fixtures)} known-bad flagged, "
-          f"{len(seeded)} seeded edge cases hold{stubs}")
+          f"{len(seeded)} seeded edge cases hold")
     return 0
 
 

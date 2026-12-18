@@ -309,7 +309,7 @@ compile-time and are not unregisterable.
 
 ## Fingerprint goldens (5 TAG lines)
 
-See `tests/fingerprints/locale.golden` for the exact bytes. OUTPUT_HEX
+See `tools/user/libpdx-unicode-tables/tests/fingerprints/locale.golden` for the exact bytes. OUTPUT_HEX
 encodes the packed u64 return (16 nibbles big-endian). Covered cases:
 
 - **LOC_PARSE_EN** (`"en-US"` = 65 6E 2D 55 53): canonical 5-byte

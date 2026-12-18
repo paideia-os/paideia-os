@@ -418,6 +418,8 @@ capability wave — and closing it unblocks smoke-runs for the entire
   measured constraint is set; the 4 MiB BSS does not inflate the
   on-disk ELF, only the runtime footprint. Revisit only if
   satellite ELF size or RSS becomes a stated bound.
+  That bound now exists: the loader maps all of `p_memsz`, so a tool that links the bump pool exceeds
+  the user page budget; mkfs.pdxfs refuses `--encrypt` rather than link Argon2id (#2741).
 - **R6 — Satellite/kernel wire divergence in audit.** The satellite
   broker writes wire records to stderr; the kernel broker sends them
   to `svc.audit-journal`. Both use the SAME 256-byte payload shape

@@ -226,7 +226,7 @@ The 30-test proptest harness lives at `tests/proptest_effect_unify.pdx` (deferre
 
 ### 7.4 Fingerprint discipline
 
-Each test's expected output is the TRIPLE (final rax status, row's packed label set, tail flavour) which the harness renders as a stable 32-byte fingerprint. The 30-test corpus's goldens live in `tests/fingerprints/effect_unify.golden`.
+Each test's expected output is the TRIPLE (final rax status, row's packed label set, tail flavour) which the harness renders as a stable 32-byte fingerprint. The expected triples are the per-test results listed in §7.1–§7.3.
 
 ---
 

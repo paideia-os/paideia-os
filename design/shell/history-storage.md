@@ -499,9 +499,8 @@ HIST SEARCH BAD_NEEDLE      per-call     _h_search_substring needle guard
 M5 does NOT itself emit fingerprints — the module stays pure
 parser-tier, and the `klog_s1_*` wrapper lives at the R229.M5-
 dispatch kernel-side REPL layer. The eight tags above allowlist
-to retire at R229.M5.3 when the asserting smoke-mode goldens
-(`tests/fingerprints/history.golden`) land alongside the 100-turn
-proptest harness (`tests/proptest_history.pdx`).
+to retire at R229.M5.3 when a smoke mode asserting them lands
+alongside the 100-turn proptest harness (`tests/proptest_history.pdx`).
 
 ## 8 Forward path
 

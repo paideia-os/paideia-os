@@ -99,8 +99,9 @@ The tool should render nothing yet (T14 not booting). Do not close it.
 3. When the ThinkPad logo appears, tap **F12** (Startup Boot Menu).
    Select the USB HDD entry matching the paideia stick.
 4. Firmware handoff → `\EFI\BOOT\BOOTX64.EFI` → `PAIDEIA.EFI` stub →
-   loads `/paideia/kernel.elf` → `kernel_main_uefi` starts writing to
-   COM1.
+   `kernel_main_uefi` starts writing to COM1. (The ESP carries
+   `/EFI/PAIDEIA/kernel.elf`, but the stub does not load it yet; see
+   `design/boot/esp-layout.md`.)
 
 If BIOS boot-order was correctly set in §3, F12 is unnecessary; the
 USB stick boots by default. F12 is the paranoia path for one-off

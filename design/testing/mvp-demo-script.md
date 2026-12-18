@@ -297,8 +297,8 @@ promotes from `PROVISIONAL` to `CONFIRMED`.
 Every step in §2 except 1 and 5 requires post-R28 driver-attach
 ceremony wiring in `kernel_main_uefi`. The R28.M1–M3 milestones landed
 the image assembly + fingerprint harness + panic recovery; R28.M4
-lands this operator recipe + the composite fingerprint mode + the
-pre-push HW hook + this retrospective. The **live end-to-end demo
+lands this operator recipe. Fingerprint scoring is
+`tools/hw/capture-t14-boot.sh` (§3). The **live end-to-end demo
 execution** is the R28+ hardware bring-up sub-round.
 
 **Ordered discharge queue:**

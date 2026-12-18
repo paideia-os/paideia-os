@@ -18,8 +18,11 @@ Usage: tools/image/mkimage.sh <esp|build|verify> [options]
   --rootfs-size=<mb>   PdxFS-lite rootfs size (default 32).
   --img-size=<mb>      Image size (default: esp 64, build 96).
   --out=<path>         Image path (default build/uefi/paideia-esp.img or build/mvp/T14G4.img).
+  --out-dir=<dir>      Write the image and every intermediate (signed stub, rootfs, manifest) here
+                       instead of build/uefi and build/mvp.
   -v, --verbose        List the ESP after building.
-Env: NO_SIGN=1 puts the unsigned stub on the ESP.
+Env: NO_SIGN=1 puts the unsigned stub on the ESP. SOURCE_DATE_EPOCH (default: the last commit time)
+     sets every timestamp and volume ID, so a tree always gives the same image bytes.
 Exit: 1 usage, 2 missing tool, 3 missing input, 4 manifest too large, 5 verify mismatch.
 USAGE
 }
@@ -28,11 +31,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 BUILD_DIR="${REPO_ROOT}/build"
 KERNEL_ELF="${BUILD_DIR}/kernel.elf"
 STUB_EFI="${BUILD_DIR}/uefi/uefi_stub.efi"
-SIGNED_EFI="${BUILD_DIR}/uefi/uefi_stub.signed.efi"
 SHELL_ELF="${BUILD_DIR}/user/shell.elf"
-MVP_DIR="${BUILD_DIR}/mvp"
-ROOTFS_IMG="${MVP_DIR}/rootfs.pdxfs"
-MANIFEST="${MVP_DIR}/manifest.pdxsig"
 
 [[ $# -gt 0 ]] || { usage >&2; exit 1; }
 CMD="$1"; shift
@@ -42,7 +41,7 @@ case "${CMD}" in
   *) echo "mkimage: unknown subcommand: ${CMD}" >&2; usage >&2; exit 1 ;;
 esac
 
-FW_DIR="" NO_FIRMWARE=0 SKIP_BUILDS=0 ROOTFS_SIZE_MB=32 IMG_SIZE_MB="" IMG="" VERBOSE=0
+FW_DIR="" NO_FIRMWARE=0 SKIP_BUILDS=0 ROOTFS_SIZE_MB=32 IMG_SIZE_MB="" IMG="" OUT_DIR="" VERBOSE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fw-dir=*)      FW_DIR="${1#*=}"; shift ;;
@@ -55,14 +54,31 @@ while [[ $# -gt 0 ]]; do
     --img-size)      IMG_SIZE_MB="${2:?}"; shift 2 ;;
     --out=*)         IMG="${1#*=}"; shift ;;
     --out)           IMG="${2:?}"; shift 2 ;;
+    --out-dir=*)     OUT_DIR="${1#*=}"; shift ;;
+    --out-dir)       OUT_DIR="${2:?}"; shift 2 ;;
     -v|--verbose)    VERBOSE=1; shift ;;
     -h|--help)       usage; exit 0 ;;
     *) echo "mkimage: unknown argument: $1" >&2; exit 1 ;;
   esac
 done
 
+UEFI_DIR="${OUT_DIR:-${BUILD_DIR}/uefi}"
+MVP_DIR="${OUT_DIR:-${BUILD_DIR}/mvp}"
+SIGNED_EFI="${UEFI_DIR}/uefi_stub.signed.efi"
+ROOTFS_IMG="${MVP_DIR}/rootfs.pdxfs"
+MANIFEST="${MVP_DIR}/manifest.pdxsig"
+
 log() { echo "[mkimage] $*"; }
 die() { local rc=$1; shift; echo "[mkimage] FAIL: $*" >&2; exit "${rc}"; }
+
+# mtools stamps FAT entries and objcopy (sign-efi.sh) the PE header from SOURCE_DATE_EPOCH.
+# mtools converts it to local time, so TZ is pinned too.
+[[ -n "${SOURCE_DATE_EPOCH:-}" ]] || SOURCE_DATE_EPOCH="$(git -C "${REPO_ROOT}" log -1 --format=%ct)"
+[[ "${SOURCE_DATE_EPOCH}" =~ ^[0-9]+$ ]] || die 1 "SOURCE_DATE_EPOCH must be a decimal Unix time"
+export SOURCE_DATE_EPOCH TZ=UTC
+# derive_hex <kind> <name> <hex-chars>: a volume ID fixed by the source date and the artifact's name.
+derive_hex() { printf '%s\0%s\0%s' "$1" "${SOURCE_DATE_EPOCH}" "$2" | sha256sum | cut -c1-"$3"; }
+
 need() {
   local t
   for t in "$@"; do
@@ -109,7 +125,7 @@ author_esp() {
   mkdir -p "$(dirname "${img}")"
   rm -f "${img}"
   truncate -s "${size}M" "${img}"
-  mformat -F -v PAIDEIA -i "${img}" ::
+  mformat -F -N "$(derive_hex fat "$(basename "${img}")" 8)" -v PAIDEIA -i "${img}" ::
   while [[ "$1" != "--" ]]; do mmd -i "${img}" "::$1"; shift; done
   shift
   while [[ $# -gt 0 ]]; do mcopy -i "${img}" "$1" "::$2"; shift 2; done
@@ -164,14 +180,14 @@ PY
 
 cmd_esp() {
   need mformat mmd mcopy truncate file python3 objcopy
-  IMG="${IMG:-${BUILD_DIR}/uefi/paideia-esp.img}"
+  IMG="${IMG:-${UEFI_DIR}/paideia-esp.img}"
   build_components
   require_files "${KERNEL_ELF}" "${STUB_EFI}"
   sign_stub
-  author_esp "${IMG}" "${IMG_SIZE_MB:-64}" /EFI /EFI/BOOT /EFI/PAIDEIA /paideia -- \
+  author_esp "${IMG}" "${IMG_SIZE_MB:-64}" /EFI /EFI/BOOT /EFI/PAIDEIA -- \
     "${STUB}" /EFI/BOOT/BOOTX64.EFI \
     "${STUB}" /EFI/PAIDEIA/PAIDEIA.EFI \
-    "${KERNEL_ELF}" /paideia/kernel.elf
+    "${KERNEL_ELF}" /EFI/PAIDEIA/kernel.elf
   log "OK: ${IMG} ($(stat -c %s "${IMG}") bytes)"
 }
 
@@ -184,8 +200,8 @@ cmd_build() {
   build_components
   require_files "${KERNEL_ELF}" "${STUB_EFI}" "${SHELL_ELF}"
   mkdir -p "${MVP_DIR}"
-  bash "${REPO_ROOT}/tools/image/mkfs-pdxfs-lite.sh" \
-    --output "${ROOTFS_IMG}" --shell-elf "${SHELL_ELF}" --size "${ROOTFS_SIZE_MB}"
+  bash "${REPO_ROOT}/tools/image/mkfs-pdxfs-lite.sh" --output "${ROOTFS_IMG}" --shell-elf "${SHELL_ELF}" \
+    --size "${ROOTFS_SIZE_MB}" --uuid "$(derive_hex pdxl "$(basename "${ROOTFS_IMG}")" 32)"
   sign_stub
   emit_manifest
   rm -f "${IMG}.gz" "${IMG}.sha256"
@@ -200,7 +216,7 @@ cmd_build() {
     "${copies[@]}" \
     "${MANIFEST}" /paideia/firmware/manifest.pdxsig
   ( cd "$(dirname "${IMG}")" && sha256sum "$(basename "${IMG}")" > "$(basename "${IMG}").sha256" )
-  gzip -k -f "${IMG}"
+  gzip -k -f -n "${IMG}"   # -n: no name or mtime in the header
   log "OK: ${IMG} ($(stat -c %s "${IMG}") bytes), ${IMG}.gz, ${IMG}.sha256"
 }
 

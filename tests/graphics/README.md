@@ -52,8 +52,7 @@ numbers.
 |  2  |    2 (C) | 0x0014 DP     |      2 |   3 |          4 | TB4 left (DP-alt)    |
 |  3  |    3 (D) | 0x0014 DP     |      3 |   4 |          4 | TB4 right (DP-alt)   |
 
-Expected `vbt_parse` outcome (recorded verbatim in
-`tests/fingerprints/iris_xe_vbt.golden`):
+Expected `vbt_parse` outcome:
 
 ```
 VBT PARSE OK n_ports=4 edp_hz=120 vbt_ver=254 panel=1920x1200@24

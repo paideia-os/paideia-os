@@ -21,7 +21,7 @@ MODES_TSV="${REPO_ROOT}/tools/smoke/modes.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,uart,shell,release,uefi,seq,"
+KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,uart,shell,release,uefi,seq,exits,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
@@ -273,10 +273,10 @@ BUILD_MODE=test
 has release && BUILD_MODE=release
 [[ -n "${SMOKE_SKIP_BUILD:-}" && "${BUILD_MODE}" == test ]] && BUILD_MODE=skip
 
-# The verdict needs the whole run when the disk must see a clean umount or the release
-# line budget must see the full log.
+# The verdict needs the whole run when the disk must see a clean umount, the release
+# line budget must see the full log, or QEMU must exit by itself.
 EARLY_STOP=1
-if [[ "${SMOKE_FULL_TIMEOUT:-0}" == "1" ]] || has release || has pdxb || has pdxb-fresh; then EARLY_STOP=0; fi
+if [[ "${SMOKE_FULL_TIMEOUT:-0}" == "1" ]] || has release || has pdxb || has pdxb-fresh || has exits; then EARLY_STOP=0; fi
 
 SERIAL="file:${LOG}"
 if has uart || has shell; then
@@ -440,6 +440,8 @@ T0=${SECONDS}
 run_watched "${QEMU_CMD[@]}" >/dev/null 2>&1
 QEMU_RC=$?
 
+# QEMU held the only write end of the serial FIFO, so the reader is at EOF; let it drain the tail.
+for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -n "${READER}" ]] && kill -0 "${READER}" 2>/dev/null || break; sleep 0.1; done
 for pid in ${WRITER} ${READER} ${RESPONDER}; do kill "${pid}" 2>/dev/null; done
 for pid in ${WRITER} ${READER} ${RESPONDER}; do wait "${pid}" 2>/dev/null; done
 [[ -n "${FIFO:-}" ]] && rm -f "${FIFO}.in" "${FIFO}.out"
@@ -450,8 +452,13 @@ if [[ -f "${EARLY_FLAG}" ]]; then
     rm -f "${EARLY_FLAG}"
     echo "smoke: expected output complete; QEMU stopped after ~$((SECONDS - T0)) s of ${TIMEOUT} s (SMOKE_FULL_TIMEOUT=1 runs to the limit)"
 fi
-# 124 is the timeout every boot ends in; 35 is the kernel's isa-debug-exit failure byte.
-if (( QEMU_RC != 0 && QEMU_RC != 124 && QEMU_RC != 35 )); then
+if has exits && (( QEMU_RC != 0 )); then
+    echo "smoke: ${MODE} expected the guest to power QEMU off (rc=${QEMU_RC}; 124 means it was still running at the timeout)" >&2
+    exit 1
+fi
+# 124 is the timeout every boot ends in. isa-debug-exit codes (33 success, 35 failure) mean the kernel
+# bailed out by hand, never a pass.
+if (( QEMU_RC != 0 && QEMU_RC != 124 )); then
     echo "smoke: qemu exited with rc=${QEMU_RC}" >&2
     exit 1
 fi

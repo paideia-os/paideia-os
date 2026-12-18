@@ -56,6 +56,7 @@ PY
 echo "[sign-efi] ${IN} (${INPUT_SIZE} bytes) -> ${OUT}, pk ${PK}"
 mkdir -p "$(dirname "${OUT}")"
 FLAGS=alloc,readonly,load,contents,data
+# objcopy stamps the PE header with SOURCE_DATE_EPOCH (mkimage.sh sets it), else with the clock.
 objcopy \
     --add-section .pdxsgn="${TMP}/pdxsgn.bin" --set-section-flags .pdxsgn="${FLAGS}" \
     --change-section-vma .pdxsgn="${PDXSGN_VMA}" --change-section-lma .pdxsgn="${PDXSGN_VMA}" \

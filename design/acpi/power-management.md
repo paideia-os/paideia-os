@@ -30,6 +30,9 @@ Consumes:
 Produces:
 - Requests to the bubble to execute state transitions.
 
+S5 entry exists today without this server: `power-off.md` (a `KIND_POWER` cap init holds and
+delegates; the kernel writes PM1_CNT). power-policy becomes a holder of that cap, not a new path.
+
 ---
 
 ## 2. thermal-policy

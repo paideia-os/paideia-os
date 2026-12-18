@@ -362,7 +362,7 @@ Three boot-witness programs:
 
 ### 5.4 Golden sequence (this wave)
 
-The `tests/fingerprints/kind_hw_timeline.golden` captured for Wave 59 D3 is the minimum-viable triple:
+The minimum-viable golden for Wave 59 D3 is the triple:
 
 ```
 TL MINT OK slot=0x<nn> hw=0
@@ -399,7 +399,7 @@ Where `0x<nn>` is any hex and `<nn>` any decimal; the golden is placeholder-matc
 - [ ] `cap_invoke_dispatch` routes `kind == 0x143` to `cap_handler_hw_timeline`.
 - [ ] `hw_cap_revoke`'s cascade walker extended for `kind == 0x143` children.
 - [ ] Scheduler-tick poll walker landed (bounded ≤64 timelines × ≤8 waiters).
-- [ ] Three positive witnesses (§5.3) pass; `tests/fingerprints/kind_hw_timeline.golden` wired into `run-smoke.sh`.
+- [ ] Three positive witnesses (§5.3) pass; a golden with the §5.4 triple loaded by a `tools/smoke/modes.tsv` row.
 
 ---
 

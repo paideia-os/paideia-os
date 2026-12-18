@@ -53,10 +53,16 @@ it. It also means a perturbed golden line — `R30 GPIO PAD OKZZ` — stops
 being an assertion at all, so tampering with a golden trips the gate
 directly.
 
-The same pairing runs the other way: every golden line carrying `OK`
-must pair with some emitted marker. A golden line nothing emits is an
-assertion that can only fail, or one in a golden nothing runs. Golden
-lines starting with `#` are comments.
+Only goldens a smoke mode loads count: the check column of
+`tools/smoke/modes.tsv`, read as `run-smoke.sh` reads it (paths under
+`tests/`; a `seq` row names child modes, whose own rows load their
+goldens). A golden nothing loads asserts nothing, however well it
+matches. `run-smoke.sh` asserts every non-empty line, so a line starting
+with `#` is an assertion too.
+
+The same pairing runs the other way: every `OK` line of a loaded golden
+must pair with some emitted marker. A line nothing emits is an assertion
+that can only fail.
 
 ---
 
@@ -88,22 +94,26 @@ violation per failure mode, each expected to raise its own error class, so a che
 stops catching one fails the build.
 
 The gate fails if it finds fewer than `MIN_EMITTED` markers or fewer than
-`MIN_ASSERTED` golden lines, or if any one extraction form finds nothing. A future refactor of the tag declaration
-style would otherwise make the regexes stop matching, and the gate would
-"pass" by scanning nothing — which is the failure mode it exists to
-prevent, arriving silently. Same shape as the ISR-allowlist vacuity
-guards in `tools/build.sh`.
+`MIN_ASSERTED` lines in loaded goldens, or if any one extraction form finds
+nothing. A future refactor of the tag declaration style would otherwise make
+the regexes stop matching (or a `modes.tsv` change would stop it loading any
+golden), and the gate would "pass" by scanning nothing — which is the failure
+mode it exists to prevent, arriving silently. Same shape as the ISR-allowlist
+vacuity guards in `tools/build.sh`.
 
 ---
 
 ## 5. The allowlist, and why it is not a silent exemption
 
-Some markers genuinely cannot be asserted by any mode, and some golden
-lines have no emitter yet. Each gets a row in
-`tools/gates/rules/fingerprint-allowlist.tsv` — kind (`unasserted` or
-`unemitted`), exact text, and a one-line reason saying *why*. Rows are
-listed individually, never by directory, so a **new** marker still trips
-the gate. Two hygiene checks keep the list honest and both fail the build:
+Some markers genuinely cannot be asserted by any mode, some golden
+lines have no emitter yet, and some goldens wait for a witness no mode
+can run yet. Each gets a row in
+`tools/gates/rules/fingerprint-allowlist.tsv` — kind (`unasserted`,
+`unemitted`, or `unloaded` for a golden file no mode loads), exact text
+or path, and a one-line reason saying *why*. An `unemitted` line in a
+loaded golden means its mode cannot pass; the gate's summary names
+those modes. Rows are listed individually, never by directory, so a
+**new** marker still trips the gate. Two hygiene checks keep the list honest and both fail the build:
 
 * **stale** — a row whose text is no longer in the tree;
 * **redundant** — a row whose text *has since become* paired.

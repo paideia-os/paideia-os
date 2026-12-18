@@ -330,7 +330,7 @@ applies the mirror AFTER run reordering.
 
 ## Fingerprint goldens (8 TAG lines)
 
-See `tests/fingerprints/bidi.golden` for the exact bytes. OUTPUT_HEX
+See `tools/user/libpdx-unicode-tables/tests/fingerprints/bidi.golden` for the exact bytes. OUTPUT_HEX
 encodes concatenated 16-byte run entries (32 hex nibbles per run)
 rather than the packed u64 return; this gives the fingerprint maximal
 discriminative power on each case's run array. Covered cases:

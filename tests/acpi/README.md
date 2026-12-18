@@ -24,8 +24,7 @@ hit at R21+ first-boot. 82 bytes total, five descriptors:
 | +54  |  26 | DWord Address Space (Resource Type = I/O)  | I/O win  `base=0x00001000 len=0x00007000`     |
 | +80  |   2 | End Tag                                    | parser returns 1                              |
 
-Expected `crs_parse` outcome (recorded verbatim in
-`tests/fingerprints/acpi_crs.golden`):
+Expected `crs_parse` outcome:
 
 ```
 CRS PARSE OK bus_lo=0 bus_hi=ff mmio_wins=2 io_wins=1 ecam=1

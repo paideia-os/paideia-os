@@ -59,7 +59,7 @@ prove about "does the file reach kernel bytes".
 
 Provenance discipline: blob bytes are **not** committed to the
 paideia-os monorepo (Intel license terms forbid it).  `mkimage.sh`
-takes them from an operator-supplied `--firmware-dir=<path>` and
+takes them from an operator-supplied `--fw-dir=<dir>` and
 stages them onto the ESP per this document.
 
 ---
@@ -71,7 +71,8 @@ The complete on-ESP tree the image builder produces:
 ```
 /EFI/BOOT/BOOTX64.EFI               <- paideia bootloader (uefi_stub.pdx PE emit)
 /EFI/PAIDEIA/
-    kernel.elf                       <- paideia-os kernel (KERNEL_PHYS_BASE = 0x100000)
+    PAIDEIA.EFI                      <- second copy of the bootloader
+    kernel.elf                       <- paideia-os kernel; no loader reads it yet (below)
     rootfs.pdxfs                     <- R111.M3-013 (paideia-os #2365) rootfs blob
 /paideia/firmware/
     microcode/
@@ -93,9 +94,11 @@ Rationale for the split between `/EFI/PAIDEIA/` and
   UEFI stub loads by fixed path.  The `/EFI/*/` convention is what
   UEFI firmware itself understands and what `\EFI\BOOT\BOOTX64.EFI`
   will find via `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` on the same volume
-  handle the firmware launched us from.  Both `kernel.elf` and
-  `rootfs.pdxfs` live here because the UEFI stub loads them under
-  identical open-and-read discipline.
+  handle the firmware launched us from.  The stub opens
+  `rootfs.pdxfs` here (`efi_load_initrd`).  It does not load
+  `kernel.elf` yet: `efi_finalize_and_handoff` jumps to the
+  `_kernel_main_uefi_pa` placeholder.  `kernel.elf` sits beside the
+  rootfs for the ELF loader that will replace that placeholder.
 
 - **`/paideia/firmware/`** is a lowercase paideia-native tree that
   sits under the volume root, outside the `/EFI/` reserved space
@@ -107,6 +110,10 @@ Rationale for the split between `/EFI/PAIDEIA/` and
   separate keeps the `/EFI/PAIDEIA/` handoff surface small (three
   files: bootloader + kernel + rootfs) and lets the firmware tree
   grow without threatening those three.
+
+`mkimage.sh build` writes this whole tree.  `mkimage.sh esp`, the
+OVMF smoke image, writes only the `/EFI/` part without
+`rootfs.pdxfs`.
 
 Filename conventions:
 
@@ -433,27 +440,23 @@ today; the image builder that consumes it lands at R111.M7-025):
 
 - **Intel microcode:** extract from `linux-firmware.git`
   `intel-ucode/06-b7-01` (Raptor Lake-U B0 stepping).  Rename to
-  `06-b7-01.bin` and stage at `/paideia/firmware/microcode/` in the
-  operator's `--firmware-dir=<path>` tree.
+  `06-b7-01.bin` and stage at `microcode/` in the operator's
+  `--fw-dir=<dir>` tree.
 
 - **Iris Xe GuC/HuC:** extract from `linux-firmware.git`
   `i915/tgl_guc_70.<rev>.bin` and `i915/tgl_huc_<rev>.bin`.  Rename
-  to `guc_70.bin` / `huc_<rev>.bin` and stage at
-  `/paideia/firmware/gpu/`.
+  to `guc_70.bin` / `huc_<rev>.bin` and stage at `gpu/` in the
+  same tree.
 
-- **Manifest:** produced at `mkimage.sh` time by hashing every
-  file in `--firmware-dir=<path>` and emitting one line per blob in
-  the `<sha3-256-hex> <esp-relative-path> <length>` schema, wrapped
-  in the `.pdxsig` envelope (R111.M6-023 lands the wrap; R111.M6-022
-  ships an unwrapped-payload variant that the UEFI stub still loads
-  identically).
+- **Manifest:** `mkimage.sh build` emits it in the §2.1 format, one
+  entry per staged blob, with an all-zero signature tail.
 
 Neither the paideia-os monorepo nor the paideia-as source tree
 carries any of these bytes — MIT license terms are incompatible with
-Intel's redistribution license.  `mkimage.sh` refuses to run without
-`--firmware-dir=<path>` present and populated with all three blob
-classes, matching the `design/security/no-silent-fallback.md` fail-
-loud rule.
+Intel's redistribution license.  `mkimage.sh build` refuses to run
+without a `--fw-dir=<dir>` populated with all three blob classes,
+matching the `design/security/no-silent-fallback.md` fail-loud rule;
+the explicit `--no-firmware` builds a QEMU-only image instead.
 
 ---
 

@@ -279,7 +279,7 @@ mov rdi, <form>  # rdi <- form_flag constant
 
 ## Fingerprint goldens
 
-8 TAG lines at `tests/fingerprints/normalize.golden`:
+8 TAG lines at `tools/user/libpdx-unicode-tables/tests/fingerprints/normalize.golden`:
 
 | TAG | FORM | INPUT_HEX | OUTPUT_HEX | Covers |
 |-----|------|-----------|------------|--------|

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the rules in tools/gates/rules/; each file's header gives its format.
 
-Source rules (pins, forbid, require, bounds, asm, diagnostics) read the tree and the compiler;
+Source rules (pins, forbid, require, bounds, asm, diagnostics, generated) read the tree and the compiler;
 object rules (confine, relocs, opcodes) read the build. Every violation is printed; exit 1 if any.
 A source run starts with the self-test, so a rule kind that can no longer fail fails the gate.
 
@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 SHT_RELA, SHT_REL, STT_SECTION = 4, 9, 3
-SOURCE_KINDS = ("forbid", "pins", "require", "bounds", "asm", "diagnostics")
+SOURCE_KINDS = ("forbid", "pins", "require", "bounds", "asm", "diagnostics", "generated")
 OBJECT_KINDS = ("confine", "relocs", "opcodes")
 
 
@@ -874,10 +874,21 @@ def k_diagnostics(ctx):
                 ctx.fail(group, f"verdict must be accept or reject, not {verdict}", where)
 
 
+def k_generated(ctx):
+    for where, group, (target, gen) in ctx.rows("generated", (2,)):
+        r = subprocess.run(["bash", os.path.join(ctx.root, gen)], cwd=ctx.root, capture_output=True, text=True)
+        if r.returncode:
+            ctx.fail(group, f"{gen} exited {r.returncode}: {r.stderr.strip()[-200:]}", where)
+        elif not r.stdout:
+            ctx.fail(group, f"{gen} printed nothing; an empty target would match it", where)
+        elif ctx.tree.text(target) != r.stdout:
+            ctx.fail(group, f"{target} is stale; regenerate it: bash {gen} > {target}", where)
+
+
 # ---------------------------------------------------------------------------- driver
 
 KINDS = {"pins": k_pins, "forbid": k_forbid, "require": k_require, "bounds": k_bounds,
-         "asm": k_asm, "diagnostics": k_diagnostics,
+         "asm": k_asm, "diagnostics": k_diagnostics, "generated": k_generated,
          "confine": k_confine, "relocs": k_relocs, "opcodes": k_opcodes}
 
 

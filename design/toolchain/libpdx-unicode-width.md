@@ -211,7 +211,7 @@ dispatch to `_width_char`.
 
 ## Fingerprint goldens (8 TAG lines)
 
-See `tests/fingerprints/width.golden` for the exact bytes. Covered
+See `tools/user/libpdx-unicode-tables/tests/fingerprints/width.golden` for the exact bytes. Covered
 cases:
 
 - **W_ASCII**: `"hello"` → 5. Five narrow ASCII cps, each width 1.

@@ -97,7 +97,7 @@ and this HW recipe simultaneously.
 
 **On the operator's dev box:**
 - Linux with `bash`, `python3`, `stty`, `timeout`, `dd`, and the
-  `mtools` used by `tools/image/mkimage.sh` (see its `check_deps`).
+  `mtools` used by `tools/image/mkimage.sh` (its `need` lines).
 - Membership in the `dialout` group (Debian/Ubuntu) or `uucp` (Arch)
   so the USB-TTL adapter's tty is R/W-able without root.
 - A USB stick, ≥256 MiB, that the operator is willing to overwrite
@@ -114,12 +114,7 @@ and this HW recipe simultaneously.
   `.pdxsgn` sections do not yet chain to a shim-signed blob; that
   work lands at R32/R82 per
   [`design/security/pe-secure-boot-signing.md`](../security/pe-secure-boot-signing.md).
-- Intel VMD Controller: leave at factory default (Enabled).  The
-  R47 VMD driver substrate (per
-  [`design/hardware/quirks.md`](../hardware/quirks.md) §VMD row)
-  handles the NVMe-behind-VMD indirection; a pre-R47 fallback of
-  Disabled also boots for operators who prefer the direct-endpoint
-  path.
+- Intel VMD Controller **disabled** (§7).
 
 **On the attachment path:** exactly one of §3.1 / §3.2 / §3.3.
 
@@ -289,9 +284,9 @@ If the two hashes match, the stick is a byte-perfect copy.
 ### 5.2 Start the capture harness first
 
 The dev box must be listening **before** the T14 emits its first
-UART byte (the UEFI stub prints early — the "waiting for serial
-output" banner marks the point at which any subsequent wire byte is
-captured).  From the paideia-os repo root:
+UART byte (the UEFI stub prints early — the `listening on` line
+marks the point from which every wire byte is captured).  From the
+paideia-os repo root:
 
 ```
 bash tools/hw/capture-t14-boot.sh
@@ -306,14 +301,8 @@ bash tools/hw/capture-t14-boot.sh --device /dev/ttyUSB1 --timeout 180
 The harness prints:
 
 ```
-[capture-t14-boot] waiting for serial output on /dev/ttyUSB0
-[capture-t14-boot]   baud=115200 timeout=120s
-[capture-t14-boot]   log=build/mvp/T14G4-capture-<UTC>.log
-[capture-t14-boot]   golden=tests/expected-t14-fidelity.golden
-
-*** Insert the T14G4.img USB stick and cold-power (or reset) the T14 NOW.
-    Tap F12 at the Lenovo splash, select the USB entry.
-    ...
+[capture-t14-boot] listening on /dev/ttyUSB0 for 120s, log build/mvp/T14G4-capture-<UTC>.log
+*** Cold-power the T14 now; press F12 at the Lenovo splash and pick the USB stick.
 ```
 
 ### 5.3 Trigger the boot
@@ -329,60 +318,37 @@ On the T14:
    <model>` (e.g. `USB HDD: SanDisk Ultra`) or `KingstonDataTraveler`.
    **Not** `USB CD` (mkimage.sh emits a raw HDD image, not an ISO).
 4. `Enter`.  Firmware chains into `/EFI/BOOT/BOOTX64.EFI` on the ESP.
-5. The dev box terminal starts filling with timestamped UART lines
-   within 2–5 seconds:
-
-   ```
-   [2026-09-08T17:12:34.512Z] paideia boot: entry ok
-   [2026-09-08T17:12:34.867Z] UEFI EBS OK
-   [2026-09-08T17:12:34.919Z] UEFI BRIDGE OK
-   ...
-   ```
+5. Serial lines go to the log only, each prefixed with its UTC
+   arrival time (`[2026-09-08T17:12:34.512Z] <line>`); the terminal
+   stays quiet until the window closes.  To watch them arrive, run
+   `tail -f build/mvp/T14G4-capture-<UTC>.log` in a second terminal.
 
 ### 5.4 Wait for the harness verdict
 
 The harness closes the capture window at `--timeout` seconds (default
-120) and runs the golden compare.  Expected:
+120) and scores the log: one line per golden line, in golden order,
+`+` if it was seen after the previous match and `-` if not, then the
+verdict.  A pass:
 
 ```
-[capture-t14-boot] capture window closed; scoring against golden
-[capture-t14-boot]   log:    build/mvp/T14G4-capture-<UTC>.log (N bytes)
-[capture-t14-boot]   golden: tests/expected-t14-fidelity.golden
-
-[capture-t14-boot] OK: all 6 golden fingerprints observed
-  + UEFI EBS OK
-  + UEFI BRIDGE OK
-  + UEFI PML4 OK
-  + ACPI RSDP HANDOFF OK
-  + FB CONSOLE OK
-  + SHELL START
+  + <golden line 1>
+  ...
+  + <golden line n>
+[capture-t14-boot] OK: n/n golden lines in order
 ```
 
-FAIL summary shape (any missing line):
-
-```
-[capture-t14-boot] FAIL: 2/6 golden fingerprints missing:
-  - FB CONSOLE OK
-  - SHELL START
-[capture-t14-boot]        4/6 matched:
-  + UEFI EBS OK
-  + UEFI BRIDGE OK
-  + UEFI PML4 OK
-  + ACPI RSDP HANDOFF OK
-```
-
-The tail of the log is dumped to stderr on FAIL so the operator can
-inspect where the boot chain gave up.
+A failure (exit 1) prints the same list with `-` on each missing
+line, `FAIL: <matched>/<n> golden lines in order`, and then the last
+60 lines of the log on stderr, so the operator can see where the boot
+chain gave up.  Other exit codes are listed in the script's header.
 
 ---
 
 ## 6. Replaying an existing capture
 
-Every successful capture leaves
-`build/mvp/T14G4-capture-<UTC>.log` on disk (not gitignored — the
-operator may commit useful captures into `tests/hw-fixtures/` if
-they want the corpus tracked, but the default location is the
-build tree).  After a golden update, re-score without booting the
+Every capture leaves `build/mvp/T14G4-capture-<UTC>.log` on disk.
+`build/` is gitignored; to keep a capture in the corpus, copy it into
+`tests/hw-fixtures/`.  After a golden update, re-score without booting the
 T14:
 
 ```
@@ -406,10 +372,10 @@ One-time SETUP on a fresh T14 G4 (F1 during POST to enter):
   execute `\EFI\BOOT\BOOTX64.EFI`.)
 - **Boot → Boot Order:** USB HDD above `Windows Boot Manager` /
   internal NVMe (or use F12 per §5.3 without changing default).
-- **Config → Storage → Intel VMD Controller:** leave Enabled (factory
-  default; R47 VMD substrate handles the indirection).  Disabling is
-  a supported fallback — see the VMD row in
-  [`design/hardware/quirks.md`](../hardware/quirks.md).
+- **Config → Storage → Intel VMD Controller:** Disabled (the factory
+  default is Enabled).  The kernel has no VMD bridge driver on its
+  boot path and halts when it finds a VMD controller
+  (`vmd_detect_and_refuse`, `src/kernel/devices/vmd/vmd_detect.pdx`).
 
 `F10` to save + exit.
 
@@ -427,6 +393,9 @@ different device); pass `--device`.  Fourth: wrong baud (a
 non-paideia UART init on the dev box left `stty` at 9600; the
 harness re-configures 115200 8N1 on every run, so this only bites
 if `stty` itself fails — the harness reports that explicitly).
+
+**The log ends at the VMD refusal (`tag_vmd_boot_refused`).**  The
+Intel VMD Controller is still enabled; disable it per §7.
 
 **Firmware boots to Windows even with the USB inserted.**  Boot
 order does not include USB HDD before Windows Boot Manager, and F12

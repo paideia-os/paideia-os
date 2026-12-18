@@ -68,9 +68,15 @@ mkdir -p /tmp/t14g4-acpi && cd /tmp/t14g4-acpi
 for t in APIC MCFG FACP HPET DSDT /sys/firmware/acpi/tables/SSDT*; do
   t="${t##*/}"; sudo dd if="/sys/firmware/acpi/tables/$t" of="${t,,}.bin" bs=4096 status=none
 done
-sudo acpidump -b && for t in rsdp xsdt; do mv "$t.dat" "$t.bin"; done   # sysfs has no RSDP or XSDT; acpica-tools
+mkdir dump && (cd dump && sudo acpidump -b) && mv dump/rsdp.dat rsdp.bin && mv dump/xsdt.dat xsdt.bin
+sudo rm -r dump
 sudo dmidecode -t 0 -t 1 > dmi.txt; uname -a > uname.txt
 ```
+
+Sysfs exposes neither the RSDP nor the XSDT, so they come from `acpidump` (package `acpica-tools`).
+`acpidump -b` writes every table to the working directory, named by its signature in lower case,
+then the instance number when it is not zero, then `.dat`: `rsdp.dat`, `xsdt.dat`, `ssdt1.dat`
+(`ApWriteToBinaryFile` in ACPICA's `source/tools/acpidump/apfiles.c`). Only the RSDP and XSDT are kept.
 
 Then capture the PCI tree:
 

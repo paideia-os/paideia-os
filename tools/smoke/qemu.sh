@@ -58,12 +58,16 @@ qemu_cmd() {
         pipe:*) QEMU_CMD+=(-chardev "pipe,id=char0,path=${serial#pipe:}" -serial chardev:char0) ;;
         *) QEMU_CMD+=(-serial "${serial}") ;;
     esac
-    QEMU_CMD+=(-display none -no-reboot)
+    QEMU_CMD+=(-display none)
+    # exits: only a guest power-off may end the run, so a reset reboots instead of exiting.
+    qemu_has "${profiles}" exits || QEMU_CMD+=(-no-reboot)
     # OVMF and its memory map want more RAM than the -kernel boots.
     if qemu_has "${profiles}" uefi; then
         QEMU_CMD+=(-m 512M)
     else
-        QEMU_CMD+=(-no-shutdown -m "${QEMU_MEM_MB}M")
+        # Smokes keep a powered-off guest paused for the log watcher; dev and exits let poweroff end QEMU.
+        qemu_has "${profiles}" exits || qemu_has "${profiles}" dev || QEMU_CMD+=(-no-shutdown)
+        QEMU_CMD+=(-m "${QEMU_MEM_MB}M")
     fi
 
     if qemu_has "${profiles}" dev; then
