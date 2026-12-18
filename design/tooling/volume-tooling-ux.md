@@ -649,7 +649,7 @@ The end-to-end guarantee is exactly the R52.M8 round-trip smoke restated in R53'
 - **LVM-style logical volumes.** One `KIND_BLOCK_DEVICE` per `KIND_VOLUME`. Splitting a device or spanning multiple devices under one volume is R55+ (per `design/filesystem/multi-device-pool.md`).
 - **RAID.** No mirroring, no striping, no parity. Same deferral as multi-device pools.
 - **Snapshots (persistence tooling).** R52 defers snapshot-region persistence to R54; a `snap.pdxfs create` / `snap.pdxfs restore` CLI wave lands with it.
-- **Encryption-at-rest tooling.** `mkfs.pdxfs --encrypt` is refused until KEK derivation has a home outside the mkfs image: the Argon2id arena cannot fit a user image's page budget (#2741).
+- **Encryption-at-rest tooling.** `mkfs.pdxfs --encrypt` and `mount.pdxfs --passphrase-fd` stop at the KDF boundary until the volume-key service lands (`design/pdxfs/kek-derivation-home.md`).
 - **Quotas.** `design/user/model.md`'s per-user `quota_bytes` field is applied at file-open time, not enforced through a volume-side quota-block; no volume-scoped quota tool ships here.
 - **ACLs.** Capability model at `KIND_PDXFS_FILE` + `KIND_USER` supersedes; no `getfacl`/`setfacl`.
 - **`fsck.pdxfs`.** A read-only scrub tool. Its scope is a wave of its own; libpdx-volume ships the parse helpers so a future fsck.pdxfs can link them, but no fsck CLI in R53.

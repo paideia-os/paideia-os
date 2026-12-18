@@ -1,0 +1,58 @@
+# Where KEK derivation runs
+
+Status: decided (paideia-os#2579, #2741). Implementation is partial; see "What remains".
+
+## Problem
+
+An encrypted PDXB volume wraps its DEK under a KEK derived from a passphrase with Argon2id
+at `LPV_ARGON2_M_COST_KIB` (libpdx-volume `pdxb_crypto.pdx`). That memory cost cannot run where the
+tools run today:
+
+- A ring-3 tool image is limited to 64 mapped pages (`tools/gates/verify-user-images.py`).
+  `elf_lite_load` maps every page of `p_memsz` eagerly.
+- Every frame comes from the kernel's static `_phys_page_pool` (`src/kernel/core/mm/phys_pool.pdx`),
+  which is smaller than one Argon2id arena.
+- Lowering the cost in the OS would derive a KEK that is incompatible with the frozen parameters. It
+  would also weaken every volume to whatever the smallest caller can afford.
+
+## Options considered
+
+| Home | Verdict |
+|---|---|
+| Kernel service (a `sys_kek_derive`) | Rejected. The kernel would run a 64 MiB, roughly one-second memory-hard loop in ring 0, and hold passphrases in ring 0. That works against a minimal TCB, and a microkernel exists to keep such policy out. |
+| Reduced in-OS cost | Rejected. It forks the on-disk format: a volume made on a host would not open in the OS, and the reverse. |
+| Inside each tool (mkfs, mount) | Rejected. Each image would need the arena, and every tool that reads a passphrase would hold a DEK. |
+| **Dedicated volume-key service (`keyd`)** | **Chosen.** |
+
+## Decision
+
+A dedicated user-space process, `keyd`, owns three things: the passphrase-to-KEK derivation, DEK unwrap
+and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
+
+- mkfs.pdxfs and mount.pdxfs only read the passphrase from their fd, forward it over IPC, and wipe it.
+  Neither image links a KDF (mount.pdxfs 1.2.0 `passphrase_wire.pdx`; mkfs.pdxfs `encrypt.pdx`).
+- `keyd` is the one process whose image is sized for the arena, and the only one that sees a KEK.
+  It is the privilege-separation pattern of OpenSSH privsep (Provos, Friedl, Honeyman, USENIX Security 2003)
+  and of Fuchsia's zxcrypt key handling. A later TPM- or hardware-backed KEK replaces one service, not every tool.
+- The cost parameters stay at RFC 9106's second recommended option, the one the host formatter uses.
+
+## Kernel side (landed)
+
+- `umount_pdxfs_block` scrubs the volume's `KIND_DEK` row (`dek_lookup_body` / `dek_scrub_body`) after the
+  CLEAN checkpoint, so a DEK never outlives its mount.
+- `sys_dek_seal` (`sys-dek-seal-abi.md`) is the row's only source. `keyd` will be its caller.
+- Probe still accepts only superblock version 1. A version-2 (encrypted) volume is refused until PFS-11's
+  block decrypt path lands. That refusal fails closed.
+
+## What remains
+
+1. mm: a frame allocator beyond `_phys_page_pool`, plus demand-zero `KIND_MEMORY` grants. With both,
+   an image can hold an arena that it does not map eagerly.
+2. paideia-as: an Argon2id thunk that writes into a caller-provided arena (`hash_password_into_with_memory`).
+   The runtime's static bump pool cannot hold the arena.
+3. The `keyd` image, its seed caps, and its IPC protocol: derive+unwrap→seal, generate+wrap.
+4. mount.pdxfs swaps `KDF_UNAVAILABLE` for the `keyd` call, and mkfs.pdxfs swaps its `--encrypt` refusal.
+5. PFS-11: the kernel encrypt/decrypt path, and probe acceptance of version 2.
+
+The passphrase read/wipe code and the KDF/unwrap code must live in separate modules, because
+gc-sections drops whole modules only.

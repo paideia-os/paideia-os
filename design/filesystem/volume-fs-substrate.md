@@ -77,7 +77,7 @@ The layout is a block-backed realisation of `design/filesystem/pdxfs-lite-format
 | 4      | 4    | `version`            | u32 LE    | `1` at R52.M1.                                                          |
 | 8      | 16   | `uuid`               | u8[16]    | RFC 4122 v4; assigned at mkfs.                                          |
 | 24     | 4    | `block_size`         | u32 LE    | `4096`; rejected at mount if different.                                 |
-| 28     | 4    | `flags`              | u32 LE    | bit0 clean-unmount; bit1 root-volume; bit2 read-only mount hint.        |
+| 28     | 4    | `flags`              | u32 LE    | bit0 clean-unmount; bit1 root-volume; bit2 read-only hint; bit3 has-quota; bit4 encrypted (version 2). |
 | 32     | 8    | `total_blocks`       | u64 LE    | Total 4KB blocks the volume spans (matches `BD_OP_QUERY` LBA count).    |
 | 40     | 8    | `itable_lba`         | u64 LE    | First block of inode-table region.                                      |
 | 48     | 8    | `itable_bcount`      | u64 LE    | Inode-table span in blocks. Max inodes = `itable_bcount * 32` (§2.3).   |
@@ -88,10 +88,11 @@ The layout is a block-backed realisation of `design/filesystem/pdxfs-lite-format
 | 88     | 8    | `data_lba`           | u64 LE    | First block of the data region.                                         |
 | 96     | 8    | `data_bcount`        | u64 LE    | Data-region span in blocks.                                             |
 | 104    | 8    | `root_inode`         | u64 LE    | Root directory's inode index (v0: fixed at `1`).                        |
-| 112    | 8    | `mount_gen`          | u64 LE    | Monotonically bumped on each mount; readers cache-check against this.   |
+| 112    | 8    | `mount_gen`          | u64 LE    | 1 at mkfs; bumped by each clean umount. The registry keeps the value first probed this boot. |
 | 120    | 8    | `snap_head`          | u64 LE    | Reserved for R53 snapshot-persistence; zero at R52 mkfs.                |
 | 128    | 32   | `sig_key_hash`       | u8[32]    | BLAKE3 fingerprint of the ML-DSA-65 public key that signed inodes.       |
-| 160    | 536  | `_reserved`          | u8[536]   | Zeroed at mkfs; reserved for future fields (must stay zero at mount).   |
+| 160    | 152  | `ext`                | see below | libpdx-volume extension anchors; zero when unused.                       |
+| 312    | 384  | `_reserved`          | u8[384]   | Zeroed at mkfs; reserved for future fields (must stay zero at mount).   |
 | 696    | 3400 | `sig`                | u8[3400]  | ML-DSA-65 signature covering bytes `[0, 696)`. (3309 B sig + 91 B slack.)|
 | **Total** | **4096** |             |            | Fills one block exactly.                                                 |
 
@@ -99,7 +100,8 @@ The layout is a block-backed realisation of `design/filesystem/pdxfs-lite-format
 - `magic` distinguishes a block-backed v1 volume from either the R25 lite-format (`"PDXL"`) or arbitrary block content. A `"PDXL"` block is a mount-time refusal at R52 (a user's next step is `mkfs --upgrade` — see §4.5).
 - `sig_key_hash` binds the volume to a specific signing key at mkfs time. Every inode's tail signature verifies against this key; mount refuses if `sig_key_hash` does not match the key material the loader passed in `KIND_SIG_KEY` (see §6.4).
 - `_reserved` MUST be zero at mount. A non-zero reserved byte indicates a from-the-future superblock; refuse rather than silently ignore.
-- `sig` scope is bytes `[0, 696)`. This excludes `sig` itself and excludes `_reserved`. Adding a field means bumping `version` and re-writing `sig`.
+- `sig` scope is bytes `[0, 696)` with flags bit0 and `mount_gen` read as zero: the kernel writes that session state at umount and holds no signing key. Adding a field means bumping `version` and re-writing `sig`.
+- `ext` layout (u64 LE unless noted): +160 quota_table_lba, +168 quota_table_bcount, +176 quota_flags; +192 wrapped_dek u8[48]; +240 kdf_salt u8[16]; +256 wrap_nonce u8[12]; +268 epoch_counter; +276 meta_region_lba_start; +284 meta_block_count (`design/pdxfs/block-crypto-contract.md` §5.3); +296 mount_deps_lba; +304 mount_deps_bcount.
 
 ### 2.2 Block allocator — bitmap, not extents
 
