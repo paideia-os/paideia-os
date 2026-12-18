@@ -8,7 +8,7 @@ toolchain loop, the satellite libraries, and the agent wave process.
 Proposes a staged plan: refactoring, hierarchical compilation with binary
 caching, and a local-to-global ladder of test scopes.
 
-**Relation to prior work:** `design/toolchain/build-sh-perf.md` (perf #1–#8)
+**Relation to prior work:** an earlier `build.sh` perf pass (perf #1–#8)
 optimised the inside of `build.sh` — no-op stamp, parallel compile,
 objdump cache, symbol index. Those landed and are still in force. This
 document looks at what that pass did not touch: what the build verifies,
@@ -143,20 +143,21 @@ A secondary inefficiency: the symbol index appends an owner once per
 *relocation*, not per distinct (symbol, object) pair — 53,139 rows for
 21,721 distinct pairs (2.4×); `SUBSYS_BOOT`'s owner string is ~100 KB.
 
-**Pre-compile lints, each run alone:**
+**Pre-compile lints, each run alone** (named by what replaced each script: a `tools/gates/rules/` row or
+a `tools/gates/` checker):
 
 | Gate | Time |
 |---|---:|
-| `verify-file-id-hardcodes.sh` | **34.16 s** |
-| `lint-no-kernel-aml.sh` | 4.88 s |
-| `verify-init-handoff.sh` | 1.66 s |
-| `verify-fingerprint-coverage.sh` | 1.49 s |
-| `verify-cap-stride.sh` | 0.99 s |
-| `verify-cap-descriptor.sh` | 0.91 s |
+| `[file-id]` | **34.16 s** |
+| `[no-aml]` | 4.88 s |
+| `[init-handoff]` | 1.66 s |
+| `verify-fingerprint-coverage.py` | 1.49 s |
+| `[cap-stride]` | 0.99 s |
+| `[cap-descriptor-confine]` | 0.91 s |
 | `verify-user-satellites.sh` (100 modules) | 0.66 s |
 | 4 others | < 0.3 s each |
 
-`verify-file-id-hardcodes.sh` reads every kernel line through a bash
+The `[file-id]` script read every kernel line through a bash
 `while read` loop with a per-line regex, looking for numeric literals
 paired with a `FILE_ID_*` comment. It finds **0** such sites (all 6
 remaining sites use the symbolic form its own message calls
@@ -500,7 +501,7 @@ Principles:
 
 | ID | Change | Evidence | Expected effect |
 |---|---|---|---|
-| Q0 | `verify-file-id-hardcodes.sh`: prefilter with `grep -rnE` and process only matching lines. (Better: since zero literal sites remain, make the symbolic form the only accepted form and retire the gate.) Same treatment for the `R_X86_64_32` audit: one `readelf` pass + one `awk` join instead of an `awk` per target. | §1.2 | Pre-compile phase 36 s → ~5 s (bounded by `lint-no-kernel-aml.sh`), measured gate cost 34 s → 0.04 s; audit 7.5 s → ~1 s (est.). |
+| Q0 | `[file-id]` gate: prefilter with `grep -rnE` and process only matching lines. (Better: since zero literal sites remain, make the symbolic form the only accepted form and retire the gate.) Same treatment for the `R_X86_64_32` audit: one `readelf` pass + one `awk` join instead of an `awk` per target. | §1.2 | Pre-compile phase 36 s → ~5 s (bounded by the `[no-aml]` scan), measured gate cost 34 s → 0.04 s; audit 7.5 s → ~1 s (est.). |
 | Q1 | Rewrite each `*_confine_one` / stray loop to iterate `${__SYM_OWNERS[$sym]}` (actual referencers) instead of `${OBJECTS[@]}`; dedupe the index to distinct (symbol, object) pairs. Keep every gate's message and semantics. | F2, §1.2 | Gate phase ~191 s → a few seconds (est. from the ~580× loop benchmark). Mechanical; verify that each gate still fails on a seeded violation (positive-fixture discipline, `design/testing/positive-fixtures-for-gates.md`). |
 | Q2 | Remove `BUILD_SH -nt obj` from `compile-one.sh`; key recompilation on source, compiler and a hash of compile flags. | F3 | `build.sh` edits stop recompiling 1,643 objects. (Compile is cheap, but this also stops a full re-gate.) |
 | Q3 | Split the single stamp into scoped stamps: kernel, user, each satellite. A satellite edit runs only that satellite's compile + tests. | F3 | Parser-tier work (the last 24 waves) no longer pays for the kernel gate suite. |

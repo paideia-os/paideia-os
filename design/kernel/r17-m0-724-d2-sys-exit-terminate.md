@@ -470,9 +470,9 @@ Pareto-simpler zombie-retention design.
   making `rsp % 16 == 8` on entry to klog_panic, matching SysV.
   Alignment is fine even on the impossible-path.
 
-- **Dispatch-verify script gate.** `tools/gates/verify-syscall-dispatch.sh`
-  check 11 uses `grep -A 10 "sys_exit_body"` to look for `hlt` or
-  `klog_panic` within 10 lines of the sys_exit_body call. Post-#724
+- **Dispatch canary.** The `[kernel/dispatch]` "exit never returns" row in
+  `tools/gates/rules/canaries.tsv` looks for `hlt` or `klog_panic` within
+  10 disassembly lines of the sys_exit_body call. Post-#724
   D2 the new instructions between the call and `dispatch_exit_halt`
   are:
   1. `mov rdi, [_current_tcb]` (RIP-rel = 1 line)
@@ -487,9 +487,8 @@ Pareto-simpler zombie-retention design.
   10. `call klog_panic` (1 line)
 
   That's 10 disasm lines after the anchor, so klog_panic is at
-  precisely line 10 (within `-A 10`). Verify script passes.
-  Mitigation if it doesn't: widen `-A 10` to `-A 15` in the check
-  or update the check to reflect the new sequence explicitly.
+  precisely line 10, inside the window. Mitigation if it is not:
+  widen the row's window or match the new sequence explicitly.
 
 ## 9. Backtrack markers
 

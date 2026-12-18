@@ -44,7 +44,7 @@ Total emitted bytes (excluding decimals): 19 (vs. 22 for the old fixed line). NU
 
 The three fragment lengths are hardcoded in `mov rsi, N` immediates at each `call sys_debug_puts` site; no separate `..._len` u64 rodata entries (they'd match the existing `wait_len` idiom but add three rodata slots for values already known at compile time). This matches the style of `sys_debug_puts` calls that pass literal `mov rsi, 8` for `init_msg` etc.
 
-The old `wait_msg`/`wait_len` symbols are removed. `tools/gates/verify-user-init.sh` line 227 currently `grep -c wait_msg` on the disassembly dump; the check migrates to `wait_prefix` (the new anchor symbol that only exists post-D12).
+The old `wait_msg`/`wait_len` symbols are removed. The init canary (now `[init/wait]` in `tools/gates/rules/canaries.tsv`) checked for `wait_msg`; the check migrates to `wait_prefix` (the new anchor symbol that only exists post-D12).
 
 ### 2.2 Formatter: `print_u64_dec(value: u64) -> ()`
 
@@ -216,7 +216,7 @@ The fingerprint file `tests/r17/expected-boot-r17-init.txt` cannot carry inline 
 
 ## 4. Verify-script update
 
-`tools/gates/verify-user-init.sh` currently greps the disassembly for the `wait_msg` symbol as a proxy for "AC rodata is present". Post-D12 that symbol is gone; the check migrates to `wait_prefix` — the new anchor symbol that only exists post-D12 and whose presence is the exact structural signal we want (the split-fragment rewrite completed).
+The init canary (now `[init/wait]`) looked for the `wait_msg` symbol as a proxy for "AC rodata is present". Post-D12 that symbol is gone; the check migrates to `wait_prefix` — the new anchor symbol that only exists post-D12 and whose presence is the exact structural signal we want (the split-fragment rewrite completed).
 
 No `print_u64_dec` byte-pattern check is added at this landing. The smoke fingerprint (`WAIT: pid=2 status=42`) is a stronger end-to-end assertion than a byte-shape canary — a `div rcx` regression, an off-by-one in the cursor, a botched digit-store: any of those would break the line and fail the fingerprint. A per-symbol canary would double-count without adding coverage.
 

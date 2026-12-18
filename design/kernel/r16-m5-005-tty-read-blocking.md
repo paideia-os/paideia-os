@@ -1292,9 +1292,7 @@ Prerequisite deltas since R16.M5:
   `jne ttr_read_done` fires, sched_block never reached.
 
 Verification stance: STRUCTURAL-ONLY at #667.
-`tools/gates/verify-tty-read-wrapper.sh` greps compiled `tty_read`
-disassembly for the eight load-bearing mnemonics (push rbx,
-push r12, call tty_read_try, cli, call uart_rx_notify_set_waiter,
-call sched_block, symmetric pops). Runtime exercise is deferred
+The `[kernel/tty]` rows in `tools/gates/rules/canaries.tsv` check the
+compiled `tty_read` for its load-bearing instructions. Runtime exercise is deferred
 to sys_read from ring-3 shell/init once that path is interactively
 driven.

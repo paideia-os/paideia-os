@@ -3,15 +3,15 @@
  * Mirrors true.ld / child_hello.ld layout: text at 0x00400000, data at
  * 0x00600000, bss contiguous with .data. ls.elf carries a 4 KiB .bss
  * (_ls_buf) plus a handful of .rodata bytes; the two-object link
- * (ls.o + libc/getdents.o) fits well inside the R31.M2-1595 (#1595)
- * 16-page budget policed by tools/verify-user-image-extent.sh.
+ * (ls.o + libc/getdents.o) fits well inside the page budget
+ * (BOOT_SPAWN_MIN_FREE_FRAMES) tools/gates/verify-user-images.py checks.
  *
  * NOTE (R31.M2-1595 #1595, restated across every user linker script):
  *   .bss follows .data CONTIGUOUSLY -- do NOT insert `. = 0x00700000;`
  *   between .data and .bss. Both sections share the `data` PT_LOAD,
  *   and a location-counter jump between them would stretch that ONE
  *   segment across the 1 MiB hole, giving p_memsz = 0x102000 for a few
- *   KiB of real content. tools/gates/verify-user-image-extent.sh (rule 3)
+ *   KiB of real content. tools/gates/verify-user-images.py (ld-lint)
  *   fails the build if any src/user/*.ld drifts back into that shape.
  */
 

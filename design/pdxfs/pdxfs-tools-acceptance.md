@@ -395,7 +395,7 @@ The following were explicitly out of scope for PFS-W and remain so:
 ### 9.1 PFS-16 harness summary
 
 ```
-tools/smoke/run-pdxfs-smoke.sh      — per-fixture QEMU launcher
+tools/run-smoke.sh pdxfs_<fixture>  — per-fixture QEMU modes (pdxfs_fixtures runs all)
 tests/README-pdxfs-smoke.md   — fixture catalog + unblock routing
 tests/fixtures/pdxfs/01..10   — ten fixtures
 
@@ -431,8 +431,8 @@ action is:
 
 ## 10 New Fingerprint Allowlist Entries (Waves 96–100)
 
-Six substrate fingerprints were added to the allowlist in
-`tools/gates/verify-fingerprint-coverage.sh` during the PFS-W band. Each is
+Six substrate fingerprints were added to the allowlist
+(`tools/gates/rules/fingerprint-allowlist.tsv`) during the PFS-W band. Each is
 emitted unconditionally on boot but has no asserting smoke-mode golden
 yet; each will retire from the allowlist when its named production
 consumer lands.
@@ -455,7 +455,7 @@ consumer lands.
 An additional runtime fingerprint `"CMDREG RELOADED rows=N errno=M"` was
 added in **Wave 95 R123.M6** (`kind_cmd_module.pdx::kcm_hd_op_reload`).
 It is a per-reload runtime emission, not a boot-time marker, so it does
-not appear in `verify-fingerprint-coverage.sh`'s `ALLOWLIST`; it has no
+need a row in the allowlist; it has no
 retirement condition in the allowlist sense. The task brief lists it with
 the allowlist set for completeness, hence this clarification. Shipped
 with `R_CM_WRITE = 0x004` gate and `CRP_ERR_RELOAD_BUSY = 0x0C05`.

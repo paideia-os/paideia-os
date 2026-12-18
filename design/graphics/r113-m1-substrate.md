@@ -27,7 +27,7 @@ architectural collisions:
    `src/user/input_server/touch_contact.pdx:284-303`).
 
 4. **Fingerprint allowlist gap.** `SURFACE COMMIT OK` missing from
-   `tools/gates/verify-fingerprint-coverage.sh`.
+   `tools/gates/rules/fingerprint-allowlist.tsv`.
 
 This document freezes the shape (identity, row layout, rights,
 accessors, failure band, pool substrate, bridge policy) so that a
@@ -497,10 +497,10 @@ commit / format-bind:
 "surface present ok [legacy: SURFACE PRESENT OK]\0"   // M1-005
 ```
 
-M1-001 softarch retry MUST also update
-`tools/gates/verify-fingerprint-coverage.sh` — either the emitter lands
-in the same PR (preferred, coverage passes), or the allowlist gains
-5 entries with reason `"R113.M1-00{1,2,4,5} kernel-side surface
+M1-001 softarch retry MUST also satisfy
+`tools/gates/verify-fingerprint-coverage.py` — either the emitter lands
+in the same PR (preferred, coverage passes), or
+`tools/gates/rules/fingerprint-allowlist.tsv` gains 5 rows with reason `"R113.M1-00{1,2,4,5} kernel-side surface
 substrate; dispatcher emitter lands in follow-on"`. The
 allowlist-gap failure that surfaced in Wave 12's SURFACE COMMIT OK
 is prevented by landing all 5 tags together.

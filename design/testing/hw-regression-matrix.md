@@ -26,7 +26,7 @@ Two audiences:
    QEMU-OVMF blocks the push.
 2. **The T14 G4 first-light operator** — the T14 G4 column is the
    acceptance surface for the periodic HW smoke run
-   (`tools/smoke/run-smoke-hw.sh`, #1002). Any test that regresses on real
+   (`tools/hw/README.md`). Any test that regresses on real
    HW blocks the round close and files a hardware-quirk row in
    `design/hardware/quirks.md`.
 
@@ -61,11 +61,11 @@ Two audiences:
   UEFI physmap, NVMe (with `-device nvme`), xHCI (with `-device
   qemu-xhci`), e1000e (with `-device e1000e`).
 - Reproducibility: deterministic modulo OVMF firmware state
-  (variables in the pflash var-store). The `tools/smoke/run-uefi-ovmf.sh`
-  harness resets the var-store per run.
+  (variables in the pflash var-store). The `boot_uefi_ovmf` smoke
+  copies a fresh var-store per run (`tools/smoke/qemu.sh`).
 - Cadence: pre-push (`tools/build.sh` + `tools/run-smoke.sh`) covers
-  what the harness knows about; extended UEFI matrix runs on demand
-  via `bash tools/smoke/run-uefi-ovmf.sh`.
+  what the harness knows about; the UEFI boot runs on demand
+  via `bash tools/run-smoke.sh boot_uefi_ovmf`.
 
 ### 1.3 T14 Gen 4 Intel (Raptor Lake — primary HW / MVP target)
 
@@ -77,8 +77,8 @@ Two audiences:
   ACPI, real DMA). Fingerprints are checked in-order-contains, not
   byte-for-byte.
 - Cadence: periodic (round-close + HW-relevant substrate changes),
-  not per-push. Run via `PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh
-  all` per #1002.
+  not per-push. Run per `tools/hw/README.md` (§2 capture and score, §4
+  hardware smokes).
 
 ### 1.4 Framework 13 (secondary post-MVP)
 
@@ -130,15 +130,14 @@ mode / witness that certifies the cell.
 |---------------------|---------|---------|---------|---------------|---------|---------------------|-------------|-------------|-----------------|--------------|
 | **QEMU-TCG (`-kernel`)** | N/A     | GREEN   | GREEN (no MCFG surface — enumerator drains empty; see quirks §2.4 VMD notes) | N/A (no GOP) | SKIP (no MCFG on PVH; nvme_probe returns 0) | GREEN (in-memory mount via seed image mkfs bytes) | N/A | N/A (network devices not attached by default) | GREEN (`boot_r17_shell_*` modes in `tools/run-smoke.sh`) | GATED (fb subsystem dormant on PVH — banner emit path is a load+compare no-op) |
 | **QEMU-OVMF**       | GREEN   | GREEN   | GREEN   | GREEN (window via `--display gtk`) | GATED (add `-device nvme,drive=nv0`) | GREEN | GATED (add `-device qemu-xhci`) | GATED (add `-device e1000e,netdev=n0`) | GREEN | GREEN (screenshot proxy per `design/testing/panic-fb-photograph-recovery.md §3`) |
-| **T14 G4 (primary)**    | TODO    | TODO    | TODO (VMD-off gate; see quirks §2.4) | TODO (first-panel-output moment) | TODO (VMD off; run `tools/hw/README.md`) | TODO (via `PAIDEIA_HW_SMOKE=1 run-smoke-hw.sh pdxfs`) | TODO (`tools/hw/README.md`) | TODO (`PAIDEIA_HW_SMOKE=1 run-smoke-hw.sh net`) | TODO (`design/hardware/t14-g4-first-boot.md §7`) | TODO (physical photograph per `design/testing/panic-fb-photograph-recovery.md §4`) |
+| **T14 G4 (primary)**    | TODO    | TODO    | TODO (VMD-off gate; see quirks §2.4) | TODO (first-panel-output moment) | TODO (VMD off; run `tools/hw/README.md`) | TODO (`tools/hw/README.md`) | TODO (`tools/hw/README.md`) | TODO (`tools/hw/README.md`; no NIC row yet) | TODO (`design/hardware/t14-g4-first-boot.md §7`) | TODO (physical photograph per `design/testing/panic-fb-photograph-recovery.md §4`) |
 | **Framework 13 (post-MVP)** | TODO    | TODO    | TODO    | TODO          | TODO    | TODO                | TODO        | TODO        | TODO            | TODO         |
 
 **Note on TODO cells for the T14 G4 row.** The substrate is landed
 kernel-side (`build/kernel.elf` links all the R19-R28 symbols); the
 `TODO` reflects that no physical fingerprint has been captured yet.
 Each TODO promotes to `GREEN` when the operator lands the first
-captured fingerprint blob under `tests/hw/expected-hw-<capability>.txt`
-per `tools/smoke/run-smoke-hw.sh` conventions, and updates the
+captured fingerprint per `tools/hw/README.md` §4, and updates the
 corresponding row in `design/hardware/quirks.md` from `PROVISIONAL`
 to `CONFIRMED` or `WORKED-AROUND` per §5 discipline.
 
@@ -149,9 +148,9 @@ to `CONFIRMED` or `WORKED-AROUND` per §5 discipline.
 | Cadence | Trigger | Target(s) | Enforcement |
 |---------|---------|-----------|-------------|
 | Per-push | `git push` | QEMU-TCG default matrix (all `boot_*` smoke modes in `tools/run-smoke.sh`) | `.githooks/pre-push` — blocks push on failure. |
-| On-demand | Developer runs it | QEMU-OVMF (`bash tools/smoke/run-uefi-ovmf.sh`) | Advisory only; failure blocks the developer but not the push (until a UEFI-covering pre-push mode lands). |
+| On-demand | Developer runs it | QEMU-OVMF (`bash tools/run-smoke.sh boot_uefi_ovmf`) | Advisory only; failure blocks the developer but not the push (until a UEFI-covering pre-push mode lands). |
 | Round-close | Round-close commit | T14 G4 for HW-relevant substrate; QEMU-OVMF for UEFI-relevant substrate | `design/round-retrospectives/rNN-closure.md` § "Real-Hardware Verification Procedure" must document the run outcome. |
-| Periodic | Whenever the T14 G4 is on the bench | T14 G4 full smoke (`PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh all`) | Operator-triggered; on failure, file a quirks-db row + fix issue. |
+| Periodic | Whenever the T14 G4 is on the bench | T14 G4 full smoke (`tools/hw/README.md`) | Operator-triggered; on failure, file a quirks-db row + fix issue. |
 | Post-MVP | R33+ | Framework 13 secondary target bring-up | Round R33+ scope. |
 
 ---
@@ -217,13 +216,9 @@ capability cell(s) it advanced.
 - `design/kernel/serial-console-fallback.md` — serial-capture recipes
   underneath the C1-C9 fingerprint checks on real HW (R28.M2 #1003).
 - `tools/run-smoke.sh` — QEMU-TCG matrix runner.
-- `tools/smoke/run-smoke-hw.sh` — real-HW serial-fingerprint verifier
-  (R28.M2 #1002).
-- `tools/smoke/run-uefi-ovmf.sh` — QEMU-OVMF launcher.
-- `tools/hw/README.md` — GDB-driven NVMe HW witness (R24.M6
-  #908).
-- `tools/hw/README.md` — xHCI + HID keyboard HW witness
-  (R26.M6 #969).
+- `tools/hw/README.md` — real-HW capture, scoring and the hardware-smoke
+  table (NVMe, xHCI + HID keyboard, VMD, panic).
+- `boot_uefi_ovmf` in `tools/smoke/modes.tsv` — the QEMU-OVMF smoke.
 - `tools/hw/README.md` — panic-FB photograph quick-
   reference (R28.M3 #1005).
 - `feedback_paideia_os_no_cicd.md` — the constitutional decision

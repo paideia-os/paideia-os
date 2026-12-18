@@ -118,7 +118,7 @@ the elevate broker — `init.elf`'s immediate children `child_hello`,
 `/bin/sh` fallback, `echo_server`, `echo_client`, `acpi_supervisor`,
 `pci_enumerator`, `audio_supervisor`, `compositor_selftest` — never
 declares slots 4 or 5.  The build-time gate
-(`tools/gates/verify-user-cap-sidecars.sh`, policy §1 and §2) enforces this
+(`tools/gates/verify-user-images.py`, its sidecar policy) enforces this
 by rejecting any sidecar whose kind field names 0x1A5 or 0x191
 unless the slot number also matches §2.1 below.
 
@@ -282,7 +282,7 @@ on the same underlying endpoint, resolved through
 
 ### §2.4 Build-time gate update
 
-`tools/gates/verify-user-cap-sidecars.sh` (R31.M2-1596/1597) currently
+`tools/gates/verify-user-images.py` (R31.M2-1596/1597) currently
 rejects any sidecar entry whose kind is not in `KIND_SEEDABLE_TABLE`
 (cap/kind.pdx L3528 — 6 entries at this landing).  Admitting the two
 PFS-02 seed caps requires the kernel to grow that table by two
@@ -493,7 +493,7 @@ against slot 4 or slot 5.
 - `src/kernel/core/ipc/elevate_broker.pdx` L59
   (`ELEVATE_BROKER_ENDPOINT_ID = 16`), L200+
   (`elevate_broker_init`).
-- `tools/gates/verify-user-cap-sidecars.sh` — build-time gate; §2.4 above
+- `tools/gates/verify-user-images.py` — build-time gate; §2.4 above
   describes the two-line update required after §6 lands.
 
 ---
@@ -568,9 +568,9 @@ daemon is up before any pdxfs tool loads.
 
 ### §6.4 Build-time gate update
 
-`tools/gates/verify-user-cap-sidecars.sh`:
+`tools/gates/verify-user-images.py`:
 
-- Policy §1 (seedable-set check): regenerates from the grown
+- Seedable-kind check: regenerates from the grown
   `KIND_SEEDABLE_TABLE` automatically once the kernel update lands.
   No script edit required.
 - Policy §2 (slot-collision check): add two reserved-slot entries

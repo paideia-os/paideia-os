@@ -468,9 +468,9 @@ Re-seat the USB-TTL adapter and re-run.
 ## 9. What this recipe does NOT assert
 
 - Any driver bring-up beyond `FB CONSOLE OK` — NVMe attach, xHCI
-  attach, i219-LM link — is out of scope; those are covered by
-  [`tools/smoke/run-smoke-hw.sh`](../../tools/smoke/run-smoke-hw.sh) modes
-  (`net`, `usb`) and by the R47 / R51 hardware smokes named in
+  attach, i219-LM link — is out of scope; those are covered by the
+  hardware-smoke table in [`tools/hw/README.md`](../../tools/hw/README.md) §4
+  and by the R47 / R51 hardware smokes named in
   [`design/hardware/quirks.md`](../hardware/quirks.md).  This
   recipe answers the wave-0 termination question — "does the T14
   boot to `$` under real BIOS?" — and that alone.

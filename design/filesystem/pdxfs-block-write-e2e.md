@@ -220,10 +220,10 @@ R51 narrative form (`pdxb alloc ok`) and the historic operator grep
 marker (`PDXB ALLOC OK`) in a single line so the composer's k=v
 suffix stays clean.
 
-The tags contain an `OK` token per `verify-fingerprint-coverage.sh`'s
-`OK_TOK` regex (space before, `]` after — both non-alnum). Golden row
+The tags contain a whole-word `OK` for `tools/gates/verify-fingerprint-coverage.py`
+(space before, `]` after). Golden row
 at `tests/r55/expected-r55-alloc.txt` names both lines as prefix
-substrings (the `covered_by` check accepts the substring-either-way
+substrings (the gate's `covers()` check accepts the substring-either-way
 match `marker.startswith(a) or a.startswith(marker)`).
 
 Zero-length runs never emit — the `want_len == 0` guard returns
@@ -364,13 +364,13 @@ pdxb inode write ok [legacy: PDXB INODE WRITE OK] ino=0x0000000000000002 size=0x
   `tag_pdxb_alloc_ok` already established in this file family.
 - `k_size` reuses the R21 batch-4 XSAVE key (`"size\0"`, `[u8; 5]`);
   it is a plain generic key with no XSAVE-specific semantics.
-- The tag contains an `OK` token per `verify-fingerprint-coverage.sh`'s
-  `OK_TOK` regex (space before, `]` after — both non-alnum).
+- The tag contains a whole-word `OK` for `tools/gates/verify-fingerprint-coverage.py`
+  (space before, `]` after).
 - Byte counts: `tag_pdxb_inode_write_ok` = 49 chars + NUL = 50 bytes;
   `k_ino` = 3 chars + NUL = 4 bytes.
 
 Golden row at `tests/r55/expected-r55-inode-write.txt` names one line
-as a prefix substring (the `covered_by` check accepts the
+as a prefix substring (the gate's `covers()` check accepts the
 substring-either-way match `marker.startswith(a) or
 a.startswith(marker)`).
 
@@ -629,8 +629,8 @@ pdxb wal fsynced [legacy: PDXB WAL OK] records=0x0000000000000001 lba=0x00000000
   matches the R51 Phase C option-B shape `tag_pdxb_bdev_flush_ok` /
   `tag_pdxb_alloc_ok` / `tag_pdxb_inode_write_ok` already established
   in this file family.
-- The tag contains an `OK` token per `verify-fingerprint-coverage.sh`'s
-  `OK_TOK` regex (space before, `]` after — both non-alnum).
+- The tag contains a whole-word `OK` for `tools/gates/verify-fingerprint-coverage.py`
+  (space before, `]` after).
 - Byte counts: `tag_pdxb_wal_fsynced_ok` = 38 chars + NUL = 39 bytes;
   `k_records` = 7 chars + NUL = 8 bytes; `k_lba` = 3 chars + NUL = 4
   bytes.
@@ -639,7 +639,7 @@ pdxb wal fsynced [legacy: PDXB WAL OK] records=0x0000000000000001 lba=0x00000000
   is also silent (returns success without emitting).
 
 Golden row at `tests/r55/expected-r55-wal-fsync.txt` names one line
-as a prefix substring (the `covered_by` check accepts the
+as a prefix substring (the gate's `covers()` check accepts the
 substring-either-way match `marker.startswith(a) or
 a.startswith(marker)`).
 
@@ -864,9 +864,8 @@ pdxb write ok [legacy: PDXB WRITE OK] ino=0x0000000000000002 offset=0x0000000000
   matches the R51 Phase C option-B shape `tag_pdxb_bdev_flush_ok` /
   `tag_pdxb_alloc_ok` / `tag_pdxb_inode_write_ok` /
   `tag_pdxb_wal_fsynced_ok` already established in this file family.
-- The tag contains an `OK` token per
-  `verify-fingerprint-coverage.sh`'s `OK_TOK` regex (space before,
-  `]` after — both non-alnum).
+- The tag contains a whole-word `OK` for
+  `tools/gates/verify-fingerprint-coverage.py` (space before, `]` after).
 - Byte counts: `tag_pdxb_write_ok` = 37 chars + NUL = 38 bytes;
   `k_offset` = 6 chars + NUL = 7 bytes. `k_ino` is reused from
   R55.M2-002; `k_len` is reused from the R7-era generic key block.
@@ -879,7 +878,7 @@ pdxb write ok [legacy: PDXB WRITE OK] ino=0x0000000000000002 offset=0x0000000000
   by their own R55.M2 goldens.
 
 Golden fixture at `tests/r55/expected-r55-write-e2e.txt` names one
-line as a prefix substring (the `covered_by` check accepts the
+line as a prefix substring (the gate's `covers()` check accepts the
 substring-either-way match `marker.startswith(a) or
 a.startswith(marker)`).
 

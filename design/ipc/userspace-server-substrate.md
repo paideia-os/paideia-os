@@ -505,7 +505,7 @@ not give it the rest. Still outstanding:
 
 ### 5.1 Syscall numbers
 
-Both new syscalls fit in the `< 61` bound preserved by `tools/gates/verify-syscall-dispatch.sh`:
+Both new syscalls fit in the `< 61` bound the `[kernel/dispatch]` canary (`tools/gates/rules/canaries.tsv`) checks:
 
 ```
 40  sys_ipc_recv    (blocking receive on an endpoint)

@@ -195,7 +195,7 @@ Two compile-time markers:
 1. `sched_block_precond_fail_msg`: uart_puts banner string "SCHED PRECOND FAIL: block on non-RUNNABLE\n" (printed only if guard fails, blocking the soft-panic path).
 2. `block_wake_witness_ok_msg` and `block_wake_witness_fail_msg`: boot-time witness banners.
 
-tools/gates/verify-sched-guards.sh (structural verifier, deferred to #663 or #667 follow-on) inspects compiled kernel for byte patterns matching the guard sequences (sched_wake @entry, sched_block @entry) and confirms both fail-path symbols are linked.
+The `[kernel/sched]` row in `tools/gates/rules/canaries.tsv` checks the compiled guards.
 
 ### 8.4 Witness driver — byte-for-byte spec
 

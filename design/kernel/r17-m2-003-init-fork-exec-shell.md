@@ -65,15 +65,14 @@ loop_start:
 
 **Byte Impact**: ~40 LOC added to _start.
 
-### Verification (tools/gates/verify-user-init.sh)
+### Verification (init canary, now `[init/wait]` in `tools/gates/rules/canaries.tsv`)
 
 R17.M2-002 checks (FD OK):
 - sys_open, sys_dup2 (3x), sys_close bytecode patterns
 - call sys_open, call sys_dup2, call sys_close in _start
 
 **R17.M2-003 additions (FORK OK)**:
-- sys_fork bytecode (ID 56): `48 c7 c0 38 00 00 00 0f 05 c3`
-- sys_execve bytecode (ID 59): `48 c7 c0 3b 00 00 00 0f 05 c3`
+- sys_fork (ID 56) and sys_execve (ID 59) keep the shim byte shape
 - call sys_fork in _start
 - call sys_execve in _start
 - bin_sh_path rodata symbol presence
@@ -90,9 +89,9 @@ R17.M2-002 checks (FD OK):
 
 ## Ground Rules Checklist
 
-✓ Deliver "R17 INIT FORK OK" from verifier (tools/gates/verify-user-init.sh)  
+✓ Deliver "R17 INIT FORK OK" from the init canary (now `[init/wait]`)  
 ✓ Extend init.pdx ~40 LOC (rodata + fork/execve sequence)  
-✓ Extend verify-user-init.sh with sys_fork + sys_execve + bin_sh_path checks  
+✓ Extend the init canary with sys_fork + sys_execve + bin_sh_path checks  
 ✓ Include this design doc  
 ✓ Build + verify + smoke (byte-identical)  
 ✓ Commit + verify git log origin/main..HEAD empty  
@@ -102,7 +101,7 @@ R17.M2-002 checks (FD OK):
 Run:
 ```bash
 cargo build --release -p paideia-os
-tools/gates/verify-user-init.sh
+bash tools/build.sh   # runs the [init/wait] canary
 tools/run-smoke.sh
 ```
 

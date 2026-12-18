@@ -45,8 +45,8 @@ SECTIONS
     /* See src/user/link.ld's own extended comment (R31.M2-1595 / #1595)
      * for why .bss follows .data CONTIGUOUSLY with no intervening
      * `. = 0x00700000;` -- the same p_memsz-bloat hazard applies here.
-     * tools/gates/verify-user-image-extent.sh's PT_LOAD-hole check covers
-     * src/user/*.ld only at landing; this script mirrors the safe shape
+     * tools/gates/verify-user-images.py's ld-lint covers
+     * src/user/*.ld only; this script mirrors the safe shape
      * from day one rather than relying on a future extension of that
      * gate to this path.
      */

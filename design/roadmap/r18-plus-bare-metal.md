@@ -287,7 +287,7 @@ Post-MVP hardening (R29–R40) then deferred scope (R41+) are decomposed in sect
 - `tools/image/mkimage.sh build` — assembles kernel + userland binaries + PdxFS-lite blob + ESP layout (paideia-native UEFI stub) into an ISO/USB image.
 - `mkfs.pdxfs-lite` host tool (from R25).
 - ESP layout (FAT32 with `/EFI/PAIDEIA/PAIDEIA.EFI` — self-hosted, no shim).
-- Pre-push HW smoke script (`tools/smoke/run-smoke-hw.sh`, gated by `PAIDEIA_HW_SMOKE=1`).
+- HW smoke procedure (now `tools/hw/README.md`).
 - Framebuffer log ring in panic handler (photograph-recoverable).
 - HW quirks database seed (`design/hardware/quirks.md` — T14 G4 initial rows).
 - Regression matrix seed rows: T14 G4 (primary), Framework 13 (secondary — post-MVP), QEMU-OVMF (primary CI).

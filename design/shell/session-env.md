@@ -495,8 +495,7 @@ turn `let` / `unset` / lookup trace.
 ## 10 Verification posture
 
 M2 has no asserting smoke-mode golden.  The five OK fingerprints
-are allowlisted upstream in `tools/gates/verify-fingerprint-coverage.sh`
-with reasons that cite R229.M3 as the retire condition.
+stay unasserted until R229.M3.
 
 R229.M3 (REPL dispatch) will land one smoke mode
 (`smoke/session-env-m3.golden.txt`) that:

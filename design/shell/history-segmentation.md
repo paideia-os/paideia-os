@@ -359,7 +359,7 @@ surface, concatenation-order union.
 
   # Fingerprint shape and coverage:
   grep -rn  'HISTORY_SEG '              src/kernel/
-  grep -n   'HISTORY_SEG'               tools/gates/verify-fingerprint-coverage.sh
+  grep -n   'HISTORY_SEG'               tools/gates/rules/fingerprint-allowlist.tsv
 ```
 
 ## 14 Closing map

@@ -27,7 +27,7 @@
   - Direct proof that user functions work as intended before user-land boots.
 
 **Option B: Build-Time Verifier (Fallback)**
-- Create `tools/gates/verify-libc-test.sh` that runs all prior R17.M1 verifiers (verify-user-string.sh, verify-user-errno.sh, verify-syscall-shim.sh, verify-user-io.sh).
+- Group the prior R17.M1 canaries (the `[libc/*]` sections of `tools/gates/rules/canaries.tsv`).
 - If all pass, emit `LIBC TEST OK` fingerprint to build output.
 - **Disadvantages:**
   - Checks only byte-patterns and symbol presence, not runtime behavior.
@@ -110,14 +110,10 @@ libc_test_ok_msg: .ascii "LIBC TEST OK\n\0"
 libc_test_fail_msg: .ascii "LIBC TEST FAIL\n\0"
 ```
 
-### §2.4 Build-Time Verifier (Optional): `tools/gates/verify-libc-test.sh`
+### §2.4 Build-Time Verifier (Optional): the `[libc]` canary group
 
-Script that:
-1. Runs all prior R17.M1 verifiers (verify-user-string.sh, verify-user-errno.sh, verify-syscall-shim.sh, verify-user-io.sh).
-2. If all pass, echoes `LIBC TEST OK` to stdout.
-3. Exits 0 on success, 1 on failure.
-
-Invoked by `tools/build/build-user.sh` or manually to gate builds.
+`tools/gates/canary.py libc` runs every `[libc/*]` section of `tools/gates/rules/canaries.tsv`
+and prints the `[libc]` group tag when all pass. `tools/build/build-user.sh` runs it.
 
 ---
 

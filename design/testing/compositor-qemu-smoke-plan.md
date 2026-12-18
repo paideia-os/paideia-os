@@ -2,13 +2,13 @@
 
 **Status:** DESIGN + PREREQUISITE SCOPING for COMP-QM-02..05. **COMP-QM-01
 is LANDED** (Wave β β-01/β-02, closing G5 -- see
-`design/testing/compositor-e2e-plan.md` §3 Stage 1): `boot_r113_
-compositor.sh` now boots QEMU for real and asserts "COMP INIT OK" on
-the wire, emitted by `src/user/compositor/selftest.pdx` via init's
-compositor-selftest fork+exec+wait4 cycle. COMP-QM-02..05 remain
-design-stage stubs (exit 77) pending G1-G4/G6-G8 below. Do not wire the
-remaining stubs into `tools/run-smoke.sh`'s `MODE` dispatcher until
-their prerequisite gaps in §3 close.
+`design/testing/compositor-e2e-plan.md` §3 Stage 1): the
+`boot_r113_compositor` smoke mode boots QEMU for real and asserts
+"COMP INIT OK" on the wire, emitted by `src/user/compositor/selftest.pdx`
+via init's compositor-selftest fork+exec+wait4 cycle. COMP-QM-02..05 have
+no mode yet (their exit-77 stub scripts were deleted) pending G1-G4/G6-G8
+below. Add a row to `tools/smoke/modes.tsv` for each only once its
+prerequisite gaps in §3 close.
 
 **Scope:** five candidate boot-smoke fixtures (COMP-QM-01..05) that
 would exercise the compositor stack end-to-end once it exists. This
@@ -67,7 +67,7 @@ wired for real, pick one:
 | `src/user/postui-desktop/entry.pdx` | Exists, 115 lines, explicitly marked "LIFECYCLE-SKELETON SCOPE... not yet a linked, spawned process" — `tools/build/build-user.sh` has an active exclusion branch for `postui-desktop/*`. Compiles/type-checks; init does not fork+execve it. |
 | `KIND_SURFACE` kernel substrate | Real, code-complete (R113.M1). Mint/destroy/dispatch wired. No userspace-reachable mint syscall confirmed for a ring-3 daemon to use on client connect (G7). |
 | `KIND_SCANOUT_LEASE` | Real (G2.M1, 1233 lines), a different authority (direct-scanout plane lease) than the R102 `KIND_FB_SCANOUT` stub the brief's name evokes. |
-| `tools/run-qemu.sh` | Wave β β-01: accepts `COMPOSITOR_INIT=<0\|1>`, composing a reserved (not yet guest-consumed) `-fw_cfg` entry. The compositor-module self-check itself runs unconditionally at init (no daemon dependency), so G5 is closed without this flag gating any live behavior yet -- see that flag's own composition-site comment in the script. |
+| `tools/run-qemu.sh` | No compositor flag. The compositor-module self-check runs unconditionally at init (no daemon dependency), so G5 is closed without any flag gating it. |
 | Fingerprints named in this wave (`COMP INIT OK`, `SVC-COMP READY host_id=<n>`, `SVC-WM REGISTER OK`, `PU-DT UP status_bar=OK terminal=OK`, `COMPOSITOR E2E OK client=1 surface=1 frames>=60`) | None exist in source today. `SVC-WM REGISTER OK` collides in spirit (not string-identical) with R102's already-specced `SVC-WM REGISTER OK` fingerprint in `r102-user-plan.md` — reconcile against that doc rather than mint a second, divergent contract (see G6). |
 
 **Net:** everything above kernel-substrate level (R113.M1) is
@@ -97,10 +97,8 @@ revision before they can be wired as real goldens:
   `COMPOSITOR E2E OK client=1 surface=1 frames=60` exactly once, at
   the 60th frame) rather than encoding an inequality in the golden.
 
-The stub fixtures in `tools/smoke/boot/compositor-smokes/` carry both the
-brief's original string (in comments, for traceability) and the
-coverage-gate-compliant revision (in the `.txt` golden) where they
-differ.
+§5 lists the coverage-gate-compliant revision of each marker; the brief's
+original strings are quoted above for traceability.
 
 ---
 
@@ -148,24 +146,24 @@ attempt to parallelize SSS-02..05 ahead of their listed dependencies.
 
 | ID | Fixture | Fingerprint (coverage-gate-compliant) | Runnable? |
 |---|---|---|---|
-| COMP-QM-01 | `tools/smoke/boot/compositor-smokes/boot_r113_compositor.sh` | `COMP INIT OK` | **Yes (Wave β β-01/β-02)** |
-| COMP-QM-02 | `tools/smoke/boot/compositor-smokes/boot_svc_compositor.sh` | `SVC-COMP READY OK host_id=0` | No — blocked on G1, G2, G7 |
-| COMP-QM-03 | `tools/smoke/boot/compositor-smokes/boot_svc_wm.sh` | `SVC-WM REGISTER OK` | No — blocked on G1, G2, G3, G7 |
-| COMP-QM-04 | `tools/smoke/boot/compositor-smokes/boot_postui_desktop.sh` | `PU-DT UP status_bar=OK terminal=OK` | No — blocked on G1-G4, G7 |
-| COMP-QM-05 | `tools/smoke/boot/compositor-smokes/boot_compositor_full.sh` | `COMPOSITOR E2E OK client=1 surface=1 frames=60` | No — blocked on G1-G8 |
+| COMP-QM-01 | mode `boot_r113_compositor` | `COMP INIT OK` | **Yes (Wave β β-01/β-02)** |
+| COMP-QM-02 | `boot_svc_compositor` (no mode yet) | `SVC-COMP READY OK host_id=0` | No — blocked on G1, G2, G7 |
+| COMP-QM-03 | `boot_svc_wm` (no mode yet) | `SVC-WM REGISTER OK` | No — blocked on G1, G2, G3, G7 |
+| COMP-QM-04 | `boot_postui_desktop` (no mode yet) | `PU-DT UP status_bar=OK terminal=OK` | No — blocked on G1-G4, G7 |
+| COMP-QM-05 | `boot_compositor_full` (no mode yet) | `COMPOSITOR E2E OK client=1 surface=1 frames=60` | No — blocked on G1-G8 |
 
-Each fixture's expected fingerprint lives alongside it as
-`expected-<name>.txt`, matching the `tests/r8/expected-*.txt`
-convention used by `tools/run-smoke.sh --fingerprint`.
+Each stage's golden will be the previous stage's plus its own line (§4);
+only COMP-QM-01's exists today. A mode is a row in `tools/smoke/modes.tsv`
+with a golden under `tests/`.
 
 ---
 
 ## 6. Non-goals of this wave
 
 * No kernel, userspace, or `tools/run-qemu.sh`/`run-smoke.sh` code
-  changes. This wave is design + stub scripts only.
-* No attempt to run QEMU. Every stub script below exits 77
-  (skip) unconditionally.
+  changes. This wave was design + stub scripts only (the stubs have since
+  been deleted).
+* No attempt to run QEMU.
 * No resolution of G1 (lineage choice) — that is an
   osarch/softarch decision for a future wave, flagged here so it
   isn't rediscovered from scratch.

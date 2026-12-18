@@ -194,16 +194,9 @@ All bodies preserve callee-save registers (RBX, RBP, R12–R15) across nested ca
 
 ### 4.2 Runtime Verification
 
-`tools/gates/verify-syscall-dispatch.sh` post-build audit:
-
-1. **Symbol checks**: All 11 routing IDs have `cmp rdi, ID` and correct label routing
-2. **Body calls**: Each ID ≠ 39 has a `call sys_*_body` (or fast-path for ID 1, inline for 39)
-3. **_current_tcb usage**: At least 5 references expected (one per main dispatch row + wait4 shim)
-4. **ENOSYS constant**: dispatch_enosys returns `0xFFFFFFFFFFFFFFDA`
-5. **Exit halt loop**: dispatch_exit has unreachable halt sequence
-6. **Wait4 writeback**: Stack push/pop and memory write pattern present
-
-Marker: `KERNEL SYSCALL DISPATCH OK` on success.
+The `[kernel/dispatch]` rows in `tools/gates/rules/canaries.tsv` audit the linked kernel: each
+routed ID reaches its body, unknown IDs return -ENOSYS, exit never returns, and wait4 writes
+wstatus back. Each row's reason column names what it guards.
 
 ---
 
@@ -259,7 +252,7 @@ Userland syscall ABIs (Linux: path, argv, envp) do not map cleanly to kernel-int
 ## 7. Testing Strategy
 
 ### Phase 1: Build Verification
-- `tools/build.sh` runs `verify-syscall-dispatch.sh` post-link
+- `tools/build.sh` runs the `[kernel/dispatch]` canary post-link
 - Audit checks all 11 wired IDs and the ENOSYS fallback
 - On FAIL, build halts; on OK, proceeds
 
@@ -283,7 +276,7 @@ Implement #668: SC+ freeze alignment — wire kernel dispatch to real bodies (re
 - ID 1 (write) preserves fd∈{1,2}→UART fast-path until R17.M2 Tier-2
 - ID 59 (execve) routes to ENOSYS; deferral to #671 (path→image shim)
 - ID 4, 12 unchanged (cap_invoke, debug_puts)
-- Add tools/gates/verify-syscall-dispatch.sh post-build audit
+- Add post-build dispatch audit (now the [kernel/dispatch] canary rows)
 - Remove old sys_write/sys_exit stubs from dispatch.pdx
 - Update build.sh to run verification after kernel link
 ```

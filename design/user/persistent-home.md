@@ -295,7 +295,7 @@ it.
   on that failure is the expected, exercised path, not an untested
   edge case.
 - The `init home mount ok` fingerprint pair is allowlisted in
-  `tools/gates/verify-fingerprint-coverage.sh` for exactly this reason — no
+  `tools/gates/rules/fingerprint-allowlist.tsv` for exactly this reason — no
   boot mode can assert it until R51/R52 lands.
 
 **What is still deferred, and why:**

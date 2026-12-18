@@ -397,7 +397,7 @@ Fingerprints emitted:
 - `SESSION_SHUTDOWN SUB OK sid=0x<hex>` — one per
   `_ssd_shutdown_subtree` call; the hex payload is the root session id.
 
-Both are allowlisted in `tools/gates/verify-fingerprint-coverage.sh` with
+Both are allowlisted in `tools/gates/rules/fingerprint-allowlist.tsv` with
 retirement conditions (first production caller + asserting golden).
 
 ---
@@ -431,5 +431,5 @@ Captured here so follow-on waves find them:
 
 - **R139.M4** (Wave UMB-W22, 2026-10-14): initial landing.
   `_ssd_shutdown_all` + `_ssd_shutdown_subtree` + `_ssd_stats` + this
-  document. Allowlist entries added in
-  `tools/gates/verify-fingerprint-coverage.sh`.
+  document. Allowlist rows added in
+  `tools/gates/rules/fingerprint-allowlist.tsv`.

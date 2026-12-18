@@ -6,8 +6,8 @@
  * distinctive here beyond ENTRY(_start).
  *
  * See child_hello.ld's own header for the .bss-contiguous-with-.data
- * rationale (R31.M2-1595 / #1595 + #1590 tools/verify-user-image-
- * extent.sh guard).
+ * rationale (R31.M2-1595 / #1595 + #1590; tools/gates/verify-user-images.py
+ * guards it).
  */
 
 OUTPUT_FORMAT(elf64-x86-64)

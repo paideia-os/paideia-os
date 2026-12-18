@@ -53,7 +53,7 @@ SECTIONS
      * an edit with no visible connection to memory layout.
      *
      * echo_client.ld was fixed this way in #1590 (it was the only image
-     * with a non-empty .data at the time). tools/gates/verify-user-image-extent.sh
+     * with a non-empty .data at the time). tools/gates/verify-user-images.py
      * now fails the build if any PT_LOAD in any user image reacquires a
      * hole, so the eighth script cannot drift back the way these seven did.
      */

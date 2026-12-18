@@ -118,13 +118,13 @@ kernel bug.
 **Changing an image's slots means changing the image**, because the syscall
 arguments are literals in the same source file (`mov rdi, 8` for
 `acpi_supervisor`'s `sys_ipc_recv`). The sidecar and the code that uses it
-must move together. `tools/gates/verify-user-cap-sidecars.sh` checks the sidecar
+must move together. `tools/gates/verify-user-images.py` checks the sidecar
 half; nothing checks the code half, which is one more reason §4 is the real
 answer.
 
 ### 3.1 The build-time gate
 
-`tools/gates/verify-user-cap-sidecars.sh` reads each image's sidecar the way the
+`tools/gates/verify-user-images.py` reads each image's sidecar the way the
 loader does — ELF symbol table plus section headers, not by re-parsing the
 `.pdx` — and enforces that no two images name the same slot.
 

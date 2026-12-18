@@ -502,7 +502,7 @@ Fixture tier at raw M10 (nine negative cases + three positive):
 The full 200-turn golden corpus lands at M10.5 under
 `smoke/check-fingerprint-m10.golden.txt` with one line per turn
 carrying the full `@fingerprint("...")` tag; the smoke harness
-`tools/verify-check-fingerprint-coverage.sh` iterates the golden
+(a future check under `tools/gates/`) iterates the golden
 and asserts `_cf_correlate` passes for every row.
 
 ## 9 Consumer pattern
@@ -604,7 +604,7 @@ assert_eq!(st, CF_OK);
 * **R225.M10.5** Smoke-mode golden corpus. 200-turn session fixture
   under `smoke/check-fingerprint-m10.golden.txt` with one line per
   turn carrying the full `@fingerprint("...")` tag, consumed by
-  `tools/verify-check-fingerprint-coverage.sh`.
+  a check under `tools/gates/`.
 * **R225.M10.6** 4-category outcome adapter. Instead of a single
   `lc_result_status` (OK/FAIL) with a count, admit a four-category
   tag (`LC_OK` / `LC_ERR_RANK_VIOLATION` / `LC_ERR_HM_FAILED` /
@@ -643,5 +643,5 @@ assert_eq!(st, CF_OK);
   at M10.3 when the strict-mode correlator lands.
 * **CF-O3** Should the 200-turn smoke harness run under the
   acceptance gate `bash tools/run-smoke.sh` (main-only) or under a
-  dedicated `tools/verify-check-fingerprint-coverage.sh` loop?
+  dedicated check under `tools/gates/`?
   Decision at M10.5 when the harness lands.

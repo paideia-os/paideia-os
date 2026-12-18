@@ -88,7 +88,7 @@ pub let dispatch_line : (u64, u64) -> u64 !{mem, sysreg} @{fs} =
 
 **Purpose**: Accept buf pointer and line length; return 0. Real implementation (parsing, command execution) deferred to #624.
 
-## Verification (tools/gates/verify-user-shell.sh)
+## Verification (shell canary, now `[shell/reader]` in `tools/gates/rules/canaries.tsv`)
 
 Checks:
 - prompt_msg rodata symbol exists
@@ -101,7 +101,7 @@ Checks:
 
 **Exit marker**: "R17 SHELL SKELETON OK" (pass) / "R17 SHELL SKELETON FAIL" (fail).
 
-**Append to build-user.sh**: After verify-libc-test.sh, invoke verify-user-shell.sh on shell.elf.
+**Where it runs**: `tools/build/build-user.sh` runs `canary.py libc shell` on shell.elf.
 
 ## Behavior at Runtime
 
@@ -132,10 +132,10 @@ Once #665/#668 are complete:
 
 ## Ground Rules Checklist
 
-✓ Deliver "R17 SHELL SKELETON OK" from verifier (tools/gates/verify-user-shell.sh)  
+✓ Deliver "R17 SHELL SKELETON OK" from the shell canary (now `[shell/reader]`)  
 ✓ Extend shell.pdx with main loop (prompt, getline, dispatch_line stub, loop)  
-✓ Create verify-user-shell.sh with byte-pattern and call-site checks  
-✓ Append to build-user.sh (post verify-libc-test, pre final echo)  
+✓ Create the shell canary with byte-pattern and call-site checks  
+✓ Run it from build-user.sh after the libc canaries  
 ✓ Include this design doc  
 ✓ Build + verify + smoke (byte-identical)  
 ✓ Commit + verify git log origin/main..HEAD empty  
@@ -145,7 +145,7 @@ Once #665/#668 are complete:
 Run:
 ```bash
 cargo build --release -p paideia-os
-tools/gates/verify-user-shell.sh build/user/shell.elf
+bash tools/build.sh   # runs the [shell/*] canaries
 tools/run-smoke.sh boot_r17_init
 ```
 
@@ -180,4 +180,4 @@ Expected:
 - design/terminal/semantic-shell.md: shell architecture overview
 - src/user/shell.pdx: main loop implementation
 - src/user/io.pdx: puts_new, getline functions
-- tools/gates/verify-user-shell.sh: verification script
+- tools/gates/rules/canaries.tsv `[shell/reader]`: verification rows

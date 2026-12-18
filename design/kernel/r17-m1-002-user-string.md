@@ -12,11 +12,11 @@ blocks:
   - "R17.M3 shell (#622+) — parse loop calls strlen on argv strings; memcmp for builtin name dispatch (strcmp deferred to #612)"
 touching:
   - src/user/string.pdx                              (new: strlen, memcmp; ~90 LOC)
-  - tools/gates/verify-user-string.sh                     (new: build-time symbol + shape canary; ~90 LOC)
-  - tools/build/build-user.sh                             (append verifier invocation; +3 LOC)
+  - tools/gates/rules/canaries.tsv                  (new [libc/string] rows: build-time symbol + shape canary)
+  - tools/build/build-user.sh                       (runs the canary post-link)
   - design/kernel/r17-m1-002-user-string.md         (this doc)
 related:
-  - "#610 (r17-m1-001-syscall-shim) — landed HEAD 0d47d17; the byte-pattern-canary discipline this issue mirrors is at tools/gates/verify-syscall-shim.sh"
+  - "#610 (r17-m1-001-syscall-shim) — landed HEAD 0d47d17; the byte-pattern-canary discipline this issue mirrors is the [libc/shim] rows in tools/gates/rules/canaries.tsv"
   - "#612 (r17-m1-003-user-memcpy-memset) — sibling under Subsystem 16; adds memcpy/memset (byte-loop or rep prefix — see #612 dispatch)"
   - "#615 (r17-m1-006-user-smoke-libc) — the runtime witness this issue defers to for actual execution of strlen('hello')"
   - "design/milestones/r14b-tactical-plan.md §Subsystem 16 (lines 1635–1710) — the primary interfaces of libc-lite (strlen, strcmp, strncmp, memset, memcpy)"
@@ -78,7 +78,7 @@ Out of scope (deliberately deferred):
   compile-only and deferred runtime exercise to #615. See §4.3 for
   why a kernel-side runtime witness is rejected here.
 - **`R17 STRLEN OK` boot marker.** Not emitted from `kernel_main.pdx`.
-  The verifier script (§4.1) emits `R17 USER STRING OK` to stdout of
+  The canary (§4.1) reports to stdout of
   `build-user.sh` (not to the boot UART). Every smoke fingerprint
   (`boot_r8_only`, `boot_r10`, `boot_r11`, `boot_r12`, `boot_r12_denial`)
   stays byte-identically green through this commit. This matches
@@ -92,7 +92,7 @@ Out of scope (deliberately deferred):
   `find src/user -name '*.pdx'` (line 20-27) and assembles each into
   `.o`, then links via `link.ld`. Adding `src/user/string.pdx` requires
   **zero** build-script changes for the compile+link path; only the
-  post-link verifier invocation (§4.2) needs a one-line update.
+  post-link canary (§4.2) needs new rows.
 - **paideia-as encodes every instruction this issue needs.**
   Enumerated in §2.2 — every mnemonic has ≥2 live callers in the
   kernel tree today. No paideia-as gap.
@@ -107,10 +107,10 @@ Out of scope (deliberately deferred):
   in `src/user/syscall_shim.pdx` uses the exact
   `pub let f : (…) -> u64 !{effects} @{caps} = fn(...) -> unsafe {…}`
   form. The new file needs no new syntactic surface.
-- **Byte-pattern canary discipline is proven** at
-  `tools/gates/verify-syscall-shim.sh` — the objdump-parse-then-compare
-  pattern is directly reusable, with a per-function complexity
-  adjustment for branch instructions (§4.1).
+- **Byte-pattern canary discipline is proven** by the `[libc/shim]`
+  rows in `tools/gates/rules/canaries.tsv` — the same row shapes are
+  directly reusable, with a per-function complexity adjustment for
+  branch instructions (§4.1).
 
 ### 2.2 paideia-as encoder inventory (no gaps expected)
 
@@ -496,114 +496,15 @@ For **this** issue, the canary is:
    call the kernel. A `0F 05` byte in either function's range
    indicates a design regression.
 
-### 4.1 `tools/gates/verify-user-string.sh` (new)
+### 4.1 The `[libc/string]` canary
 
-```bash
-#!/usr/bin/env bash
-# Build-time shape canary for src/user/string.pdx (R17-M1-002 / #611).
-# Verifies strlen and memcmp exist, sit within size budgets, contain
-# byte-loop opcode signatures, and do NOT contain the syscall opcode.
-# Exits with "R17 USER STRING OK" or "R17 USER STRING FAIL".
-set -euo pipefail
+The `[libc/string]` rows in `tools/gates/rules/canaries.tsv` implement checks 1–4 (budgets live in
+the rows); `tools/gates/canary.py` runs them.
 
-ELF="${1:-build/user/shell.elf}"
+### 4.2 Where it runs
 
-if [[ ! -f "$ELF" ]]; then
-    echo "R17 USER STRING FAIL" >&2
-    echo "ELF file not found: $ELF" >&2
-    exit 1
-fi
-
-FAIL=0
-
-# Verify a function: name, min_bytes, max_bytes.
-verify_fn() {
-    local name="$1" lo="$2" hi="$3"
-
-    # Extract the function's disassembly (bytes column only).
-    local dump
-    dump=$(objdump -d -M intel "$ELF" 2>/dev/null | awk -v sym="$name" '
-        BEGIN { seen = 0; buf = "" }
-        $0 ~ "<"sym">:"       { seen = 1; next }
-        seen && $0 ~ /^[0-9a-f]+ </ { exit }         # next symbol
-        seen && $0 ~ /^[[:space:]]+[0-9a-f]+:/ {
-            # Line: "  400071:\t48 c7 c0 00 00 00 00\tmov rax,0x0"
-            after_colon = substr($0, index($0, ":") + 1)
-            n = split(after_colon, parts, "\t")
-            gsub(/^[[:space:]]+|[[:space:]]+$/, "", parts[1])
-            buf = buf " " parts[1]
-        }
-        END { print buf }
-    ' | tr -s ' ' | sed 's/^ //;s/ $//')
-
-    if [[ -z "$dump" ]]; then
-        echo "[FAIL] $name: symbol not found in ELF"
-        FAIL=1
-        return
-    fi
-
-    # Count bytes (each byte is 2 hex chars + separator).
-    local nbytes
-    nbytes=$(echo "$dump" | tr ' ' '\n' | grep -c '^[0-9a-f][0-9a-f]$' || true)
-
-    if (( nbytes < lo || nbytes > hi )); then
-        echo "[FAIL] $name: $nbytes bytes outside budget [$lo, $hi]"
-        FAIL=1
-        return
-    fi
-
-    # Signature: must contain movzx (0f b6), a conditional branch (74 or 75),
-    # an unconditional short jmp (eb), a ret (c3), and NO syscall (0f 05).
-    if ! echo "$dump" | grep -q '0f b6'; then
-        echo "[FAIL] $name: missing movzx (byte-load) opcode 0f b6"
-        FAIL=1
-    fi
-    if ! echo "$dump" | grep -qE '(74|75) '; then
-        echo "[FAIL] $name: missing conditional short branch (74/75)"
-        FAIL=1
-    fi
-    if ! echo "$dump" | grep -q 'eb '; then
-        echo "[FAIL] $name: missing unconditional short jmp (eb)"
-        FAIL=1
-    fi
-    if ! echo "$dump" | grep -q 'c3'; then
-        echo "[FAIL] $name: missing ret (c3)"
-        FAIL=1
-    fi
-    if echo "$dump" | grep -q '0f 05'; then
-        echo "[FAIL] $name: contains syscall opcode 0f 05 — must be pure userland"
-        FAIL=1
-    fi
-
-    if (( FAIL == 0 )); then
-        echo "[ok]   $name: $nbytes bytes; signature OK"
-    fi
-}
-
-verify_fn strlen 20 40
-verify_fn memcmp 40 70
-
-if (( FAIL == 0 )); then
-    echo "R17 USER STRING OK"
-    exit 0
-else
-    echo "R17 USER STRING FAIL"
-    exit 1
-fi
-```
-
-### 4.2 `tools/build/build-user.sh` — append verifier invocation
-
-Two-line append after the existing `verify-syscall-shim.sh` line
-(line 44 at HEAD):
-
-```bash
-echo "[verify-user] byte-shape canary on strlen/memcmp in shell.elf"
-"${REPO_ROOT}/tools/gates/verify-user-string.sh" "${BUILD_DIR}/shell.elf"
-```
-
-Ordering: after the syscall-shim verifier, before the final `[ok]`
-lines. This way both canaries run and both must pass; a failure of
+`tools/build/build-user.sh` runs `canary.py libc shell` after linking `shell.elf`, together with
+the `[libc/shim]` canary. A failure of
 either fails `build-user.sh` with a non-zero exit, which the
 `tools/build.sh` orchestrator (and the pre-push hook, per
 `feedback_paideia_os_no_cicd.md`) picks up locally.
@@ -744,7 +645,7 @@ insurance against silent encoder drift and source typos.
 | File                                                          | LOC delta |
 |---------------------------------------------------------------|-----------|
 | `src/user/string.pdx` (new)                                   | +90       |
-| `tools/gates/verify-user-string.sh` (new)                           | +90       |
+| shape canary (now `[libc/string]` rows)                       | +90       |
 | `tools/build/build-user.sh` (append verifier invocation)            | +3        |
 | `design/kernel/r17-m1-002-user-string.md` (this doc)          | +550      |
 | **Total**                                                     | **~733**  |
@@ -832,11 +733,10 @@ Known follow-ups (not blockers for #611):
   ELFs. No collision. If either kernel or user ever adopts symbol
   visibility scoping (STB_LOCAL for internal helpers), this
   becomes even more explicit.
-- **Canary false positive from binutils version drift.** If
-  `objdump`'s output columns shift, the awk parser in §4.1 may
-  fail to extract bytes. Mitigation: canary MUST exit non-zero if
-  it extracts zero bytes for a symbol it looked up (`nbytes < 1`
-  check is subsumed by `nbytes < 20` for strlen).
+- **Canary false positive from binutils version drift.** If the
+  disassembly format shifts, a row may stop matching. Mitigation:
+  `canary.py` runs every row against a seeded violation, so a row
+  that cannot fail fails the gate.
 - **`memcmp` sign-return convention drift.** If a future caller
   interprets `memcmp` return as strictly `{-1, 0, +1}` (per POSIX
   literal reading), the raw-diff form breaks that assumption.
@@ -867,5 +767,5 @@ Known follow-ups (not blockers for #611):
 - User-space link map: `src/user/link.ld` (R15-M1-003) — no edit
   required
 - Build orchestrator: `tools/build/build-user.sh` — extended by +3 lines
-- Prior canary: `tools/gates/verify-syscall-shim.sh` (R17-M1-001) —
+- Prior canary: `[libc/shim]` in `tools/gates/rules/canaries.tsv` (R17-M1-001) —
   the byte-shape-canary pattern this issue reuses

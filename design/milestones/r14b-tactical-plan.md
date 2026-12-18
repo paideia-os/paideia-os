@@ -652,10 +652,10 @@ enter_userland_initial : (entry_rip: u64, initial_rsp: u64, user_pml4_pa: u64) -
    - Encoder gaps: none.
    - Prereq: 5.
 
-7. **`r15-m2-007-triple-fault-diagnostic-mode`** — QEMU flag `-no-reboot -no-shutdown -d int,cpu_reset` wrapped in a helper script `tools/qemu-tripleft-debug.sh` so any iretq mistake produces a trace instead of a silent reboot.
+7. **`r15-m2-007-triple-fault-diagnostic-mode`** — QEMU flag `-no-reboot -no-shutdown -d int,cpu_reset` wrapped in a helper script (since deleted; `bash tools/run-smoke.sh --print-cmd <mode>` prints a command to add them to) so any iretq mistake produces a trace instead of a silent reboot.
    - AC: script exists, invocable.
    - AC: intentionally-broken CS produces a documented cpu_reset trace.
-   - Touching: `tools/qemu-tripleft-debug.sh`.
+   - Touching: the helper script.
    - Encoder gaps: none.
    - Prereq: none.
 
@@ -1919,13 +1919,13 @@ strcmp  : (a, b) -> i32
 - Test asserts full transcript byte-identical (not substring match).
 - Test cleanup: kill QEMU on timeout (30s).
 
-**Primary interfaces.** `tools/run-shell-test.sh <script> <expected>` returns 0 on match.
+**Primary interfaces.** A scripted shell test returns 0 on match (today: a `shell`-profile row in `tools/smoke/modes.tsv`, run by `tools/run-smoke.sh`).
 
 ### B. Issue list
 
 1. **`r17-m5-001-serial-pty-driver-script`** — Bash/expect script that opens PTY, launches QEMU, sends scripted input line-by-line, captures output.
    - AC: script exists; runs with args.
-   - Touching: `tools/run-shell-test.sh`.
+   - Touching: the shell-test driver.
    - Prereq: none.
 
 2. **`r17-m5-002-echo-hello-golden`** — Golden: `tests/r17/shell-echo-hello.golden` = full transcript from boot to `$ ` + `echo hello` + `hello` + `$ ` + `exit`.

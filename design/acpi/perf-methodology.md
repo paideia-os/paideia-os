@@ -3,7 +3,7 @@
 **Status:** v1.0
 **Date:** 2026-08-16
 **Issue:** R30.M9-003 (#1087) — "AML performance budget (< 2 ms method round-trip on reserved LP-E core)"
-**Code:** `tests/fuzz/aml/aml_fuzz.c` (`budget` mode), `tools/gates/verify-aml-fuzz.sh`
+**Code:** `tests/fuzz/aml/aml_fuzz.c` (`budget` mode), `tools/gates/verify-aml.sh`
 **Supersedes:** the placeholder table in `design/acpi/perf-baselines.md` §1
 
 ---
@@ -96,7 +96,7 @@ nothing. The peaks are written at the increment, after the cap test.
 
 ### 2.1 The recorded baseline
 
-`tools/gates/verify-aml-fuzz.sh` runs `aml_fuzz budget` on every push:
+`tools/gates/verify-aml.sh` runs `aml_fuzz budget` on every build:
 
 ```
 fixture          fuel    depth   frames   ceilings (fuel/depth/frames)

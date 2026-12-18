@@ -422,7 +422,7 @@ Fixture tier at raw M8 (seven negative cases + three positive):
 The full 5-script golden corpus lands at M8.5 under
 `smoke/load-fingerprint-m8.golden.txt` with one line per load
 carrying the full `@fingerprint("...")` tag; the smoke harness
-`tools/verify-load-fingerprint-coverage.sh` iterates the golden and
+(a future check under `tools/gates/`) iterates the golden and
 asserts `_lf_correlate` passes for every row.
 
 ## 9 Consumer pattern
@@ -520,7 +520,7 @@ assert_eq!(st, LF_OK);
 * **R227.M8.5** Smoke-mode golden corpus. 5-script load fixture
   under `smoke/load-fingerprint-m8.golden.txt` with one line per
   load carrying the full `@fingerprint("...")` tag, consumed by
-  `tools/verify-load-fingerprint-coverage.sh`.
+  a check under `tools/gates/`.
 * **R227.M8.6** Per-import load fingerprint. When the loader
   recurses through R227.M3 ImportResolve into a transitive import,
   emit a child LoadFingerprint anchored to the ImportDirective's
@@ -562,6 +562,6 @@ assert_eq!(st, LF_OK);
   TF-O2 under TurnFingerprint).
 * **LF-O3** Should the 5-script smoke harness run under the
   acceptance gate `bash tools/run-smoke.sh` (main-only) or under a
-  dedicated `tools/verify-load-fingerprint-coverage.sh` loop?
+  dedicated check under `tools/gates/`?
   Decision at M8.5 after the first smoke-run readability review
   (same question as TF-O3).

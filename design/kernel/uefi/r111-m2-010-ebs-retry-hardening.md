@@ -3,7 +3,7 @@
 **Issue:** paideia-os #2362
 **Milestone:** R111.M2
 **Site of change:** `src/boot/uefi_stub.pdx` §`efi_finalize_and_handoff`
-**Fingerprint gate:** `tools/gates/verify-fingerprint-coverage.sh` (allowlist entry `"UEFI EBS OK"`)
+**Fingerprint gate:** `tools/gates/verify-fingerprint-coverage.py` (`"UEFI EBS OK"` is asserted by `tests/expected-t14-fidelity.golden`)
 
 ## Motivation
 
@@ -90,11 +90,11 @@ pure-memory `mov [rip+…], rax` that also does not invalidate the key.
 
 ## Fingerprint-coverage gate
 
-`tools/gates/verify-fingerprint-coverage.sh` extracts byte-array literals
-whose content contains an `OK` token and requires each to be either
-asserted in a golden or explicitly allowlisted with a reason. The
-`_ebs_ok_hdr` array (11 bytes = `"UEFI EBS OK"`) is broken out from
-the `" attempts="` separator so the allowlist key matches the literal
+`tools/gates/verify-fingerprint-coverage.py` extracts byte-array literals
+whose content contains a whole-word `OK` and requires each to be either
+asserted in a golden or allowlisted in `tools/gates/rules/fingerprint-allowlist.tsv`.
+The `_ebs_ok_hdr` array (`"UEFI EBS OK"`) is broken out from
+the `" attempts="` separator so the marker matches the golden line
 exactly — mirroring the `"UEFI BRIDGE OK"` / `"UEFI PML4 OK"`
 convention.
 
@@ -104,9 +104,8 @@ would trip the stale-allowlist gate).
 
 ## Follow-ups
 
-- Retire the `"UEFI EBS OK"` allowlist entry when R111.M2 opens
-  `boot_r111_uefi_bridge` OVMF smoke mode that boots past
-  `ExitBootServices` and pins the exact wire line.
+- Pin `"UEFI EBS OK"` under QEMU too, once an OVMF smoke mode boots past
+  `ExitBootServices` (today only the hardware golden asserts it).
 - Land a synthetic OVMF fixture (or real-HW T14 G4 smoke per
   `design/roadmap/t14-bootable-usb-wave.md`) that forces the FAIL
   path — currently unreachable in the QEMU/OVMF matrix because OVMF

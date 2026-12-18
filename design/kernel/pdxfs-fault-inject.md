@@ -67,7 +67,7 @@ armed class.
 ## 4. Fingerprints
 
 Three lines. None carry a standalone uppercase `OK` token, so no
-`tools/gates/verify-fingerprint-coverage.sh` allowlist entries are needed.
+`tools/gates/rules/fingerprint-allowlist.tsv` rows are needed.
 
 | Tag | Emitter | Text (NUL-inclusive) |
 |-----|---------|------|
@@ -89,9 +89,8 @@ cmp rdi, 107
 ja  dispatch_enosys
 ```
 
-The `tools/gates/verify-syscall-dispatch.sh` grep for `cmp.*0x3d` (the wait4
-sysno-61 sentinel inside the existing switch chain) still matches, so
-no fingerprint-gate rewrite is required.
+The `[kernel/dispatch]` canary (`tools/gates/rules/canaries.tsv`) still finds its
+sysno-61 `cmp` inside the existing switch chain, so the row needs no change.
 
 ## 6. Boot witness
 

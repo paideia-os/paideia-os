@@ -12,8 +12,8 @@ blocks:
   - "R17.M2 init (#616+), R17.M3 shell (#622+), R17.M4 builtins (#630+) — all depend on errno slot for POSIX compliance"
 touching:
   - src/user/errno.pdx                     (static _user_errno + three wrappers; #613 fix in syscall_check)
-  - tools/gates/verify-user-errno.sh              (build-time symbol/shape canary; #613 adds sign-extension regression guard)
-  - tools/build/build-user.sh                    (verify-user-errno.sh invocation post-link)
+  - tools/gates/rules/canaries.tsv         ([libc/errno] rows: build-time symbol/shape canary; #613 adds sign-extension regression guard)
+  - tools/build/build-user.sh              (runs the canary post-link)
   - design/kernel/r17-m1-004-user-errno.md (this doc)
 related:
   - "#610 (r17-m1-001 syscall_shim — raw wrappers, no errno translation)"
@@ -203,8 +203,8 @@ anywhere in the function.
 
 ## 5. Verifier strategy
 
-`tools/gates/verify-user-errno.sh` is a build-time canary run from `tools/build/build-user.sh` against the
-linked `shell.elf`. It checks, per function:
+The `[libc/errno]` rows in `tools/gates/rules/canaries.tsv` are a build-time canary run from
+`tools/build/build-user.sh` against the linked `shell.elf`. They check, per function:
 
 - **`_user_errno`** — symbol exists (data object).
 - **`errno_get`** / **`errno_set`** — byte-count budget, presence of `lea` (`8d`) and a

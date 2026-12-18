@@ -163,10 +163,8 @@ cascade, in this order:
 | `witness_r66v2_tty_raw`    | #1987 | `boot tty raw ok -- bytes=3`               | Three-byte ring-drain baseline via `SET_RAW` + three `TTY_OP_READ` + `TTY_READ_EMPTY` on drain |
 | `witness_r90_tty_termios`  | #1998 | `boot tty termios ok -- attr=0x140500`     | Termios control surface (echo, VMIN, VTIME, GET_ATTR) + single-keypress raw-mode read       |
 
-Neither fingerprint carries an uppercase `OK` token, so
-`tools/gates/verify-fingerprint-coverage.sh`'s `OK_TOK` extractor
-does not treat them as markers requiring golden coverage or an
-allowlist entry -- same posture as `tag_tsc_narrative`
+Neither fingerprint carries a whole-word uppercase `OK`, so
+`tools/gates/verify-fingerprint-coverage.py` does not track them -- same posture as `tag_tsc_narrative`
 (`core/time/tsc.pdx`) and the raw-mode witness that preceded this
 one.
 

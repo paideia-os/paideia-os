@@ -6,8 +6,8 @@
 
 This document walks a paideia developer through booting the R19.M5
 UEFI image on a real Lenovo Thinkpad T14 Gen 4 (Raptor Lake, TPM 2.0,
-Secure Boot capable). It complements the QEMU + OVMF fixtures at
-`tools/smoke/run-uefi-ovmf.sh` (#802)
+Secure Boot capable). It complements the QEMU + OVMF smoke
+(`bash tools/run-smoke.sh boot_uefi_ovmf`, #802)
 by capturing the hardware-specific setup + expected behaviour + known
 failure modes for the actual T14 G4 that R19 targets.
 

@@ -1,8 +1,7 @@
 # Compositor kernel-test-runner ELF (Wave π / π-02)
 
-**Status:** LANDED. `tools/build.sh --compositor-tests` builds
-`build/tests/compositor-runner.elf`; `tools/smoke/run-qemu-tests.sh
---compositor` boots it and checks the summary fingerprint. Not yet
+**Status:** LANDED (build only). `tools/build.sh --compositor-tests` builds
+`build/tests/compositor-runner.elf`; nothing boots it yet — see §4. Not
 wired into the default `tools/build.sh` / `tools/run-smoke.sh` flows
 (opt-in flag only) — see §5.
 
@@ -129,25 +128,23 @@ verify-fingerprint-coverage.py` only requires assertable-golden
 coverage for markers containing the whole word `OK` (`design/testing/
 fingerprint-coverage.md` §2); this line's counts are runtime-computed,
 so no golden could pin it as an ordered substring regardless. Its
-consumer is `tools/smoke/run-qemu-tests.sh` (§4 below), which greps the
-fixed prefix `"COMPOSITOR TESTS: "` directly rather than going through
-the coverage-gate machinery built for static fingerprints.
+consumer (§4) greps the fixed prefix `"COMPOSITOR TESTS: "` directly
+rather than going through the coverage-gate machinery built for static
+fingerprints.
 
 ## 4. Consumption
 
-`tools/smoke/run-qemu-tests.sh --compositor` (Wave π / π-04) boots
-`build/tests/compositor-runner.elf` via `tools/run-qemu.sh`, greps the
-serial log for `"COMPOSITOR TESTS: "`, parses the pass/fail counts, and
-reports success iff `failed == 0`. See that script's own header for
-the full contract, including how it also drives the (not-yet-built)
-`postui-desktop` runner.
+Nothing boots `build/tests/compositor-runner.elf` yet. It is a flat ring-3
+user binary, not a kernel image, so `tools/run-qemu.sh` cannot boot it
+directly; it has to be seeded into the boot tmpfs and fork+exec'd from
+`src/user/init.pdx`, as `src/user/compositor/selftest.pdx` is. The Wave π
+wrapper that booted it as a kernel never worked for that reason and was
+deleted. Once seeded, a consumer greps the serial log for
+`"COMPOSITOR TESTS: "` and passes iff `failed == 0`.
 
-Not wired into `tools/run-smoke.sh`'s default matrix, and not invoked
-by `tools/build.sh` without the explicit `--compositor-tests` flag —
-same opt-in posture `compositor-qemu-smoke-plan.md` used for its own
-stub fixtures, until this harness has run clean in QEMU at least once
-(main builds/boots; this doc's authoring pass did not run QEMU per
-this wave's no-background-builds discipline).
+`tools/build.sh` builds it only with `--compositor-tests`; the push gate
+does so whenever `src/user/compositor/` or `tests/kernel/compositor/`
+changes, so it cannot rot unbuilt.
 
 ## 5. Relationship to `compositor-qemu-smoke-plan.md`
 
@@ -159,9 +156,8 @@ correct, entirely independent of whether any daemon (`svc-compositor`,
 `svc-wm`, `postui-desktop`) ever spawns. The two are complementary, not
 competing: COMP-QM-01 could plausibly boot THIS runner as its "module
 self-checks" content once G5 (an init-time gate) lands, but that wiring
-is not attempted here — this landing's runner is invoked only via the
-opt-in `tools/smoke/run-qemu-tests.sh` path, not the default boot sequence
-COMP-QM-01 would need to hook into.
+is not attempted here — nothing boots this landing's runner (§4), and the
+default boot sequence is what COMP-QM-01 would need to hook into.
 
 ## 6. Reconciliation with the Wave α-02 draft this file supersedes
 

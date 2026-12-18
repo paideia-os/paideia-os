@@ -188,8 +188,7 @@ faulting on a null IDT limit) without touching the live scheduler.
   `sched_pick_next_r15` eventually selecting one of the witness's
   synthetic, never-cleaned-up TCB slabs — a runqueue-hygiene bug
   independent of AP-IDT install. This round does not fix that, so the
-  witness stays disabled and the 3 R69 fingerprints stay allowlisted in
-  `tools/gates/verify-fingerprint-coverage.sh`.
+  witness stays disabled.
 - **A literal `cpu_ticks > 0` AP-dispatch witness** (#1971 as specified):
   not achievable without the items above landing first. The witness
   this round actually lands proves what's real (per-CPU descriptor

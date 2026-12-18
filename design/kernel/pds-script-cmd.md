@@ -325,10 +325,9 @@ The shim emits one klog fingerprint per return path:
 | `_pds_sc_register_dispatcher` OK      | `klog_s1` | LEVEL_INFO | `pds run registered`    | —                               |
 | `_pds_sc_register_dispatcher` NULL_FN | `klog_s1` | LEVEL_WARN | `pds run null-fn`       | —                               |
 
-The tag strings use lowercase `ok` deliberately: the
-`tools/gates/verify-fingerprint-coverage.sh` `OK_TOK` regex matches only
-bare uppercase `OK` as a word token, so these tags bypass the
-asserted-marker extractor. Same posture as R133.M2's `pds.cdg: ok`,
+The tag strings use lowercase `ok` deliberately:
+`tools/gates/verify-fingerprint-coverage.py` tracks only a whole-word
+uppercase `OK`, so these tags are not asserted markers. Same posture as R133.M2's `pds.cdg: ok`,
 R133.M3's `pds import graph ok`, R133.M4's `pds version ok`, and
 R133.M5's `pds typecheck ok`. A future smoke that pins these
 fingerprints does so via plain substring assertions in its golden
@@ -624,5 +623,5 @@ Expected fingerprint:
      functor, not a disk-resident one)
   * `src/kernel/core/time/tsc.pdx` — rdtsc reconstruction idiom
   * `src/kernel/core/fs/pdxfs_lite/uuid.pdx` — rdtsc clobber precedent
-  * `tools/gates/verify-fingerprint-coverage.sh` — OK_TOK regex semantics
+  * `tools/gates/verify-fingerprint-coverage.py` — which markers it tracks
   * `feedback_pdx_encoder_pitfalls` — encoder discipline

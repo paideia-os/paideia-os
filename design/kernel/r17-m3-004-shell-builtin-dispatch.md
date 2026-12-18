@@ -168,28 +168,7 @@ Encoder gotcha discovered during implementation: the label name `loop` (as an as
 
 ## Verification
 
-`tools/gates/verify-user-dispatch.sh` (new). Wired into `tools/build/build-user.sh` after `verify-user-tokenizer.sh`. Marker: `R17 DISPATCH OK`. Twenty checks:
-
-1. `dispatch_line` symbol present, size > 40 bytes.
-2. `dispatch_init` symbol present, size > 20 bytes.
-3. `echo_builtin` symbol present, size > 20 bytes.
-4. `exit_builtin` symbol present.
-5. `echo_name` bytes 65 63 68 6f 00 in .rodata.
-6. `exit_name` bytes 65 78 69 74 00 in .rodata.
-7. `builtin_names` in .bss, size 0x10.
-8. `builtin_handlers` in .bss, size 0x10.
-9. `builtin_count` in .bss, size 0x8.
-10. `dispatch_line` calls `strlen` ≥ 2 times.
-11. `dispatch_line` calls `memcmp` ≥ 1 time.
-12. `dispatch_line` has indirect call (`call rax` or `call QWORD PTR`).
-13. `dispatch_line` has SysV alignment pad (`sub rsp,0x8` + `add rsp,0x8`).
-14. `dispatch_line` has backward jmp (loop).
-15. `echo_builtin` calls `sys_write` ≥ 3 times.
-16. `echo_builtin` calls `strlen` ≥ 1 time.
-17. `exit_builtin` calls `sys_exit` (canonical SC+ ID 60), NOT `sys_exit_thread`.
-18. `_start` calls `dispatch_init` exactly once.
-19. `dispatch_init` call PC in `_start` < first `shell_read_line` call PC.
-20. #1248 hygiene: no `cmp al,` in any dispatch-emitted function.
+The `[shell/dispatch]` rows in `tools/gates/rules/canaries.tsv` (run from `tools/build/build-user.sh`) check the builtin table's symbols and sizes, the name-compare and indirect-call shape of `dispatch_line`, the builtins' syscalls (`exit_builtin` uses canonical `sys_exit`, not `sys_exit_thread`), `dispatch_init` running before the first read, and #1248 hygiene. Each row's reason column says what it guards.
 
 ## Smoke Test Compliance
 
@@ -208,5 +187,5 @@ Encoder gotcha discovered during implementation: the label name `loop` (as an as
 - Prior: #621 (skeleton), #622 (reader), #623 (tokenizer).
 - Feedback: `feedback_workerbee_verify_claims.md` (real bodies, no stubs).
 - Cross-repo: `feedback_cross_repo_escalation.md` (escalation pattern for paideia-as gaps).
-- Files: `src/user/dispatch.pdx`, `src/user/shell.pdx`, `tools/gates/verify-user-dispatch.sh`, `tools/build/build-user.sh`.
+- Files: `src/user/dispatch.pdx`, `src/user/shell.pdx`, `tools/gates/rules/canaries.tsv` (`[shell/dispatch]`), `tools/build/build-user.sh`.
 - Precedent: `src/kernel/core/fs/vops.pdx` (call rax + SysV pad), `src/kernel/core/fs/path.pdx:224` (runtime table population).

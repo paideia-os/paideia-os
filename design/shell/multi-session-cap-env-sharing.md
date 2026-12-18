@@ -307,7 +307,7 @@ Each of the three verbs emits exactly one fingerprint per outcome:
 - `ENV_SHARE REVOKE REJ`  — bad idx or already-free, KV = `errno`.
 
 Only the `OK` tags are extracted by the fingerprint-coverage gate
-(`tools/gates/verify-fingerprint-coverage.sh`); the `REJ` / `MISS` tags are
+(`tools/gates/verify-fingerprint-coverage.py`); the `REJ` / `MISS` tags are
 opaque to the gate so no allowlist entry is required for them. The
 coverage gate allowlist (filed at wire-up time, when `_es_init` is
 hoisted into `kernel_main.pdx`) will carry the standard
@@ -409,8 +409,8 @@ lineage (R128), both reserved ranges collapse.
 - **Wiring** — hoist `_es_init` into `kernel_main.pdx` right after
   `_ssd_init`. (Deferred to the next slice to keep this landing scoped
   to the module + design doc.)
-- **Fingerprint allowlist** — add `ENV_SHARE *` entries to
-  `tools/gates/verify-fingerprint-coverage.sh` with the standard
+- **Fingerprint allowlist** — add `ENV_SHARE *` rows to
+  `tools/gates/rules/fingerprint-allowlist.tsv` with the standard
   "direct-call substrate; no production caller at M5" clause.
 - **Production caller** — either a `cap share` shell built-in that
   pairs with `cap list` / `cap drop`, or a jail-parent handoff path

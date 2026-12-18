@@ -123,22 +123,11 @@ Keeps the existing `call dispatch_line` marker in `_start` so #621 verifier chec
 
 #1248: `cmp al, imm8` emits as REX.W `cmp rax, imm8` — full-register compare against garbage upper bits. Mitigation everywhere in tokenize: use `xor rax,rax; mov al, [r8]` followed by `cmp rax, imm` — full-register compare against a value with provably zero upper bits. No byte-narrow cmp appears in the tokenize body.
 
-The verifier check 10 enforces this: it fails if any `cmp al,` appears, and requires `xor rax,rax` to be present in the tokenize body.
+The `[shell/tokenizer]` canary enforces this: it fails if any `cmp al,` appears, and requires `xor rax,rax` to be present in the tokenize body.
 
 ## Verification
 
-`tools/gates/verify-user-tokenizer.sh` (new). Wired into `tools/build/build-user.sh` after `verify-user-shell.sh`. Marker: `R17 TOKENIZER OK`. Ten checks:
-
-1. `argv_buf` symbol in `.bss`, size 0x80.
-2. `argc` symbol in `.bss`, size 0x8.
-3. `tokenize` function symbol present.
-4. `cmp rax, 0x20` present in tokenize disassembly.
-5. `cmp rax, 0x9` present (objdump prints `0x9`, not `0x09`).
-6. `cmp rax, 0xa` present.
-7. In-place NUL store: `mov BYTE PTR [...], 0x0` OR `mov [...], cl`/`al`/`bl`/`dl`.
-8. Indexed argv_buf store using `*8` scaling.
-9. `_start` calls in order: `shell_read_line` → `tokenize` → `dispatch_line`.
-10. No `cmp al,` byte-narrow compares; `xor rax,rax` zero-extend present (#1248 hygiene).
+The `[shell/tokenizer]` rows in `tools/gates/rules/canaries.tsv` (run from `tools/build/build-user.sh`) check the argv/argc storage, the separator compares, the in-place NUL store, the scaled argv store, the read → tokenize → dispatch call order in `_start`, and the #1248 hygiene above. Each row's reason column says what it guards.
 
 ## Smoke Test Compliance
 
@@ -155,4 +144,4 @@ The verifier check 10 enforces this: it fails if any `cmp al,` appears, and requ
 - Prior: paideia-os#621 (skeleton), #622 (line reader).
 - Next: paideia-os#624 (builtin dispatch), #625 (fork/exec_child).
 - Upstream mitigated: paideia-as#1248.
-- Files: `src/user/tokenizer.pdx`, `src/user/shell.pdx`, `tools/gates/verify-user-tokenizer.sh`, `tools/build/build-user.sh`.
+- Files: `src/user/tokenizer.pdx`, `src/user/shell.pdx`, `tools/gates/rules/canaries.tsv` (`[shell/tokenizer]`), `tools/build/build-user.sh`.

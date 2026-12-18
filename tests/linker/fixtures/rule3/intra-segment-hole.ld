@@ -2,8 +2,8 @@
  * DELIBERATELY BAD LINKER SCRIPT — DO NOT LINK ANYTHING WITH THIS.
  * ===================================================================
  *
- * R31.M2-1601 (#1601). This file is a TEST FIXTURE for rule 3 of
- * tools/gates/verify-user-image-extent.sh ("linker-script lint: no
+ * R31.M2-1601 (#1601). This file is a TEST FIXTURE for the ld-lint of
+ * tools/gates/verify-user-images.py ("linker-script lint: no
  * location-counter jump between two output sections that share one
  * program header"). It is not a build input. Nothing under
  * tools/build/build-user.sh references it; every real link script is named
@@ -20,11 +20,10 @@
  *
  * WHY THE FIXTURE EXISTS
  *
- * Rule 3 must FLAG this file on every invocation of the gate. If it
- * ever stops flagging it, the gate fails with
- * `rule3-selftest-fixture-not-flagged`. See the #1601 comment block in
- * tools/gates/verify-user-image-extent.sh for why a positive self-test is
- * necessary here and not merely nice: rule 3's own vacuity guards all
+ * The lint must FLAG this file on every invocation of the gate. If it
+ * ever stops flagging it, the gate fails with `LD-SELF-TEST`. See lint_scripts() in
+ * tools/gates/verify-user-images.py for why a positive self-test is
+ * necessary here and not merely nice: the lint's own vacuity guards all
  * pass on the buggy extractor, because the extractor still finds ONE
  * location-counter statement (the first, at the top of SECTIONS) and
  * every output section with its :phdr. Nothing is empty; the match

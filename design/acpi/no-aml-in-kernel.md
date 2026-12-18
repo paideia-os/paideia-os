@@ -4,7 +4,7 @@
 **Date:** 2026-08-10
 **Round:** R20.M4 (issue #822)
 **Owners:** kernel + security
-**Enforcement:** `tools/gates/lint-no-kernel-aml.sh` (invoked from `tools/build.sh` and the pre-push hook).
+**Enforcement:** The `[no-aml]` row in `tools/gates/rules/forbid.tsv` (checked on every `tools/build.sh` run).
 
 ---
 
@@ -19,7 +19,7 @@ blob). Anything requiring **interpretation** of the ACPI Machine Language
 scope for the kernel and lives in the userspace ACPICA bubble planned for
 R34.
 
-This document is the design-side promise. `tools/gates/lint-no-kernel-aml.sh`
+This document is the design-side promise. The `[no-aml]` row in `tools/gates/rules/forbid.tsv`
 is the enforcement side.
 
 ---
@@ -104,28 +104,10 @@ error:
 
 ## 4. The enforcement point
 
-**Script:** `tools/gates/lint-no-kernel-aml.sh`
-**Invoked from:**
-1. `tools/build.sh` — every kernel build runs the lint before the
-   assembler pass. A regression fails the build locally.
-2. `.git/hooks/pre-push` — the pre-push regression matrix runs the lint
-   as its first check (before the smoke matrix), so a regression cannot
-   reach the remote even if a developer skipped `build.sh`.
-
-The lint is a strict `grep -RnE` with two passes:
-
-- Pass A (case-insensitive): the forbidden-pattern set above, over files
-  under `src/kernel/**`, with `//`-suffix stripping applied line-by-line
-  so comment text is not scanned.
-- Pass B (identifier form): `\baml_[a-zA-Z0-9_]*\b`, `\bacpica\b`,
-  `\bamlvm\b`, `\bamlparse\b` — bare identifiers only, no substring
-  false positives.
-
-Any match: print `[no-aml-lint] FORBIDDEN: <file>:<line>: <content>` and
-exit 1. Zero matches: print `[no-aml-lint] OK` and exit 0.
-
-The lint is *itself* excluded from its own scan (it necessarily contains
-the forbidden literals as regex patterns).
+The `[no-aml]` row in `tools/gates/rules/forbid.tsv` is the enforced form of §3: one
+case-insensitive regex over `src/kernel/**` that reads code only (comments are exempt).
+`tools/gates/verify-rules.py` checks it on every `tools/build.sh` run, so the push gate,
+which runs the build, refuses it too.
 
 ---
 

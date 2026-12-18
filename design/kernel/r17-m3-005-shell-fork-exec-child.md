@@ -141,22 +141,9 @@ Exercised and confirmed working:
 
 ## Verification
 
-`tools/gates/verify-user-exec-child.sh` (new). Wired into `tools/build/build-user.sh` after `verify-user-dispatch.sh`. Marker: `R17 EXEC OK`. Twelve checks:
+The `[shell/exec]` rows in `tools/gates/rules/canaries.tsv` (run from `tools/build/build-user.sh`) check that `exec_child` forks, execs, waits and exits 127 on a failed execve, NULL-terminates argv, is called once from `_start` after `dispatch_line` and only on a miss, and keeps #1248 hygiene. Each row's reason column says what it guards.
 
-1. `exec_child` symbol present, size ≥ 40 bytes.
-2. `child_wait_status` in .bss, size 0x8.
-3. `exec_child` calls `sys_fork` ≥ 1.
-4. `exec_child` calls `sys_execve` ≥ 1.
-5. `exec_child` calls `sys_wait4` ≥ 1.
-6. `exec_child` calls `sys_exit` ≥ 1 (child's failure path).
-7. `exec_child` contains `mov edi,0x7f` OR `mov rdi,0x7f` (127 literal for exit code).
-8. `exec_child` contains indexed store into argv_buf area `mov QWORD PTR [...*8],` (NULL-terminator write).
-9. `_start` calls `exec_child` exactly once.
-10. `_start` ordering: `dispatch_line` call PC < `exec_child` call PC.
-11. `_start` has `cmp rax,0` followed by `je` within ~8 instructions after `call dispatch_line`.
-12. #1248 hygiene: zero `cmp al,` in exec_child.
-
-Also updated: `verify-user-tokenizer.sh` check 1 now expects argv_buf size 0x88 (136 = 17*8), not 0x80.
+This issue also grew `argv_buf` to 17 slots; the `[shell/tokenizer]` row pins its new size.
 
 ## Smoke Test Compliance
 
@@ -177,5 +164,5 @@ Also updated: `verify-user-tokenizer.sh` check 1 now expects argv_buf size 0x88 
 - Prior: #621 (skeleton), #622 (reader), #623 (tokenizer), #624 (dispatch).
 - Feedback: `feedback_workerbee_verify_claims.md` (structural canary discipline), `feedback_cross_repo_escalation.md` (escalation pattern).
 - AC Note: Kernel dispatch.pdx issue #668 (fork/execve/wait4 handlers).
-- Files: `src/user/dispatch.pdx`, `src/user/tokenizer.pdx`, `src/user/shell.pdx`, `tools/gates/verify-user-exec-child.sh`, `tools/build/build-user.sh`, `design/kernel/r17-m3-005-shell-fork-exec-child.md`.
+- Files: `src/user/dispatch.pdx`, `src/user/tokenizer.pdx`, `src/user/shell.pdx`, `tools/gates/rules/canaries.tsv` (`[shell/exec]`), `tools/build/build-user.sh`, `design/kernel/r17-m3-005-shell-fork-exec-child.md`.
 - Precedent: init.pdx #619 (sys_open/dup2/close canaries), kernel/fs/vops.pdx (syscall dispatch), tokenizer.pdx (indexed argv_buf store).

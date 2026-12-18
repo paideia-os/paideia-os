@@ -808,7 +808,7 @@ hardware behaviour.
 ## 12. Witness fingerprint
 
 The parser emits a single structured line per boot, consumed by
-`tools/gates/verify-fingerprint-coverage.sh` and seeded into
+`tools/gates/verify-fingerprint-coverage.py` and seeded into
 `tests/fingerprints/vbt-parse.txt` for QEMU and
 `tests/hw/vbt-t14-g4.txt` for real hardware.
 

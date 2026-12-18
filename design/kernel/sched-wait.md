@@ -12,7 +12,7 @@ blocks:
 touching:
   - src/kernel/core/sched/wait.pdx                 (new; the primitive itself)
   - src/kernel/core/klog/keys.pdx                  (tag_sched_wait_ok, tag_sched_wake_ok, k_kind)
-  - tools/gates/verify-fingerprint-coverage.sh           (allowlist entries for the two OK tokens)
+  - tools/gates/rules/fingerprint-allowlist.tsv    (rows for the two OK tokens)
 related:
   - design/kernel/r15-m7-006-block-wake.md         (sched_block / sched_wake -- the substrate reused)
   - src/kernel/core/sched/wake_block.pdx           (sched_block / sched_wake bodies)
@@ -50,7 +50,7 @@ Two new fields inside the 2224-byte task_struct slab, both u64, both covered by 
 - `TASK_OFF_WAIT_KIND = 448` (u64) -- current wait key kind, 0 if not waiting.
 - `TASK_OFF_WAIT_OBJECT = 456` (u64) -- current wait object pointer / opaque id, 0 if not waiting.
 
-**Placement rationale.** The 6-byte gap at `+122..+127` documented in `task_pool.pdx`'s "Adopted slots" table is too small for a `(u64, u64)` pair, and no other free 16-byte-aligned slot exists below `TASK_OFF_CWD` (`+160`). The next free region is above the fd_table (`+168..+423`) and the runqueue link words (`+432`, `+440`). `+448..+463` is 8-aligned, verified clean via a full grep of `+448` / `+456` against `src/kernel/**/*.pdx` at landing (no other consumer). Both slots sit inside the 2224-byte struct pinned by `verify-task-pool-bounds.sh`, so a future field-offset audit will pick them up automatically.
+**Placement rationale.** The 6-byte gap at `+122..+127` documented in `task_pool.pdx`'s "Adopted slots" table is too small for a `(u64, u64)` pair, and no other free 16-byte-aligned slot exists below `TASK_OFF_CWD` (`+160`). The next free region is above the fd_table (`+168..+423`) and the runqueue link words (`+432`, `+440`). `+448..+463` is 8-aligned, verified clean via a full grep of `+448` / `+456` against `src/kernel/**/*.pdx` at landing (no other consumer). Both slots sit inside the struct the `[task-pool-bounds]` rules pin (`tools/gates/rules/bounds.tsv`), so a future field-offset audit will pick them up automatically.
 
 The fields are **written by**:
 - `sched_wait` on entry (store non-zero key), and again on resume (zero back out defensively).
@@ -71,7 +71,7 @@ Emitted from inside the primitive itself (not from a boot witness):
 - `sched wait ok [legacy: SCHED WAIT OK] -- kind=<n>` -- at `sched_wait` entry, after the wait-key store, before the `sched_block` call. Proves the primitive was entered with a well-formed key.
 - `sched wake ok [legacy: SCHED WAKE OK] -- kind=<n>` -- at `sched_wake_kind` exit, iff at least one waiter was woken. Proves the notify path fired and matched.
 
-Both tags carry a standalone uppercase `OK` token in their bracketed legacy alias, so `tools/gates/verify-fingerprint-coverage.sh` demands either a golden line or an allowlist entry. This round lands the allowlist entries with the reason "no kernel-side witness exists yet -- the elevate broker dispatch loop that first invokes the primitive is R90-XREPO.011.M1-003"; the entries retire when the sibling milestone lands its own witness and a golden line pins the fingerprints.
+Both tags carry a standalone uppercase `OK` token in their bracketed legacy alias, so `tools/gates/verify-fingerprint-coverage.py` demands either a golden line or a row in `tools/gates/rules/fingerprint-allowlist.tsv`. This round lands the rows, since no caller reaches the emit until the elevate broker dispatch loop (R90-XREPO.011.M1-003); they retire when the sibling milestone lands its own witness and a golden line pins the fingerprints.
 
 ## 6. Signatures + register discipline
 

@@ -52,10 +52,9 @@ Before running the demo:
    - VMD: **disabled** (NVMe visible as plain PCIe).
    - Boot mode: **UEFI Only** (Legacy CSM off).
    - Boot order: USB HDD **first**.
-4. **Serial console attached** per `tools/smoke/run-smoke-hw.sh` file-header
-   §Hardware-attachment. USB-C dock DB-9 -> null-modem -> operator dev
-   box USB-serial adapter -> `/dev/ttyUSB0` (or override via
-   `PAIDEIA_HW_SERIAL_DEV`).
+4. **Serial console attached** per `tools/hw/README.md` (Equipment).
+   USB-C dock DB-9 -> null-modem -> operator dev box USB-serial adapter
+   -> `/dev/ttyUSB0` (or pass `--device` to `tools/hw/capture-t14-boot.sh`).
 5. **Peer host on same subnet.** For step 4 (network ping): a second
    machine, same L2 network as the T14 G4 wired ethernet, configured
    with `10.0.0.3/24` on its NIC:
@@ -259,33 +258,16 @@ in step 4) appear on the console.
 
 ## 3. Composite fingerprint check (no-touch acceptance)
 
-For a no-touch acceptance surface that does not require operator
-interaction during the capture window, use the composite mode:
+For a no-touch acceptance surface, capture the cold boot with
+`bash tools/hw/capture-t14-boot.sh`; it scores the log against
+`tests/expected-t14-fidelity.golden` (`tools/hw/README.md` §2). The
+per-subsystem lines are checked by hand against `tools/hw/README.md` §4.
 
-```
-PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh boot_r28_hw_smoke
-```
-
-Reads the fingerprint file `tests/hw/expected-hw-r28-composite.txt`
-which walks per-subsystem boot lines (see `tools/hw/README.md` §4). Passes when every subsystem's boot-time klog
-lines land within the 240-second capture window.
-
-The composite mode does NOT cover steps 2 (cat /etc/hello),
-3 (ping), 4 (echo > file), or 7 (cat post-reboot) — those are
-interactive tails covered by the individual `pdxfs`/`net` modes,
-each demanding operator choreography during their respective capture
-windows.
-
-**Recommended ordering.**
-
-1. Run `boot_r28_hw_smoke` composite (no-touch, 240 s) — proves cold-
-   boot substrate.
-2. Run `PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh pdxfs` and type
-   `cat /etc/hello` at the prompt inside the capture window.
-3. Run `PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh net` and from the peer
-   host, issue `ping -c 3 10.0.0.2` inside the capture window.
-4. Run `PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh usb` and type `hello`
-   on the attached USB keyboard inside the capture window.
+The capture does NOT cover steps 2 (cat /etc/hello), 3 (ping),
+4 (echo > file), or 7 (cat post-reboot) — those are interactive tails:
+type `cat /etc/hello` at the prompt, issue `ping -c 3 10.0.0.2` from the
+peer host, and type `hello` on the USB keyboard while a capture runs,
+then check the log by hand.
 
 ---
 
@@ -343,8 +325,8 @@ they gate steps 2, 3, 4, 7 from ticking green on real HW.
   `/etc/hello` seed.
 - `tools/image/mkimage.sh esp` — ESP layout with `/EFI/PAIDEIA/
   PAIDEIA.EFI`.
-- `tools/smoke/run-smoke-hw.sh` — the fingerprint verifier.
-- `tools/hw/README.md` — the fingerprint catalogue.
+- `tools/hw/capture-t14-boot.sh` — capture and fingerprint scoring.
+- `tools/hw/README.md` — the hardware procedures and smoke table.
 - `design/hardware/t14-g4-first-boot.md` — cold-boot walkthrough +
   BIOS setup.
 - `design/kernel/serial-console-fallback.md` — screen/tio/picocom

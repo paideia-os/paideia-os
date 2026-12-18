@@ -270,9 +270,8 @@ rules out. If a conflict is ever observed between the gate and the
 doc, the doc wins and the gate is amended to match.
 
 **New fingerprint added.** Each new tag the gate emits lands with a
-matching allowlist entry in `tools/gates/verify-fingerprint-coverage.sh`
-(Section A, by convention). The entry describes when the tag
-fires and when it retires from the allowlist (typically when
+matching row in `tools/gates/rules/fingerprint-allowlist.tsv`. The row's reason
+says why no golden asserts it yet; the row is deleted (typically when
 R141.M7+ wires an asserting smoke-mode golden).
 
 ## 7  Platform assumptions
@@ -312,4 +311,4 @@ Alder Lake-U or on an ARM port tomorrow.
   `PERF SITE` dumps.
 * `src/kernel/core/perf/regression_gate.pdx` — the gate's code.
 * `src/kernel/core/perf/microbench.pdx` — site registry + ring.
-* `tools/gates/verify-fingerprint-coverage.sh` — fingerprint allowlist.
+* `tools/gates/rules/fingerprint-allowlist.tsv` — fingerprint allowlist.

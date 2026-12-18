@@ -129,8 +129,8 @@ lands ML-DSA-65 sign/verify + `sha3_256`.
 
 ## 5. CI gate
 
-`tools/verify-bin-seeds-equivalence.sh` (mirror of
-`tools/gates/verify-syscall-shim-coverage.sh`, invoked by the pre-push hook):
+`tools/verify-bin-seeds-equivalence.sh` (proposed; modeled on the
+`[libc/coverage]` canary in `tools/gates/rules/canaries.tsv`, run by the push hook):
 
 1. For each row in `tools/bin_seeds.manifest`, boot a QEMU instance with
    `/bin/<name>` from that row, then run a fixture pair against it:

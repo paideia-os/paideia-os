@@ -229,10 +229,9 @@ The gate emits one klog fingerprint per return path:
 | `_pds_tcg_register_checker` OK | `klog_s1`    | LEVEL_INFO  | `pds typecheck registered`           | —                              |
 | `_pds_tcg_register_checker` NULL_FN | `klog_s1` | LEVEL_WARN | `pds typecheck null-fn`             | —                              |
 
-The tag strings use lowercase `ok` deliberately: the
-`tools/gates/verify-fingerprint-coverage.sh` `OK_TOK` regex matches only bare
-uppercase `OK` as a word token, so these tags bypass the asserted-
-marker extractor. Same posture as R133.M2's `pds.cdg: ok`, R133.M3's
+The tag strings use lowercase `ok` deliberately:
+`tools/gates/verify-fingerprint-coverage.py` tracks only a whole-word
+uppercase `OK`, so these tags are not asserted markers. Same posture as R133.M2's `pds.cdg: ok`, R133.M3's
 `pds import graph ok`, and R133.M4's `pds version ok`. A future smoke
 that pins these fingerprints does so via plain substring assertions in
 its golden file.
@@ -444,5 +443,5 @@ Expected fingerprint:
   * `design/shell/arg-flag-spec-typing.md` — R222.M4 user-space
   * `design/shell/type-env-threading.md` — R229.M3 user-space
   * `tools/user/libpdx-pds-parser/` — satellite type-checker
-  * `tools/gates/verify-fingerprint-coverage.sh` — OK_TOK regex semantics
+  * `tools/gates/verify-fingerprint-coverage.py` — which markers it tracks
   * `feedback_pdx_encoder_pitfalls` — encoder discipline

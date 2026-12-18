@@ -5,7 +5,7 @@ subsystem: 16 — libc-lite for userland
 prereq:
   - "None (parallelizable with #610 syscall_shim and #611 strlen/memcmp). Pure user-space bytes; no syscall, no shim dependency."
   - "src/user/string.pdx exists from #611 landing (HEAD f933889); this issue appends two `pub let` blocks to the reserved region marked at that file's line 78."
-  - "tools/build/build-user.sh already invokes tools/gates/verify-user-string.sh (line 47 at HEAD, appended by #611)."
+  - "tools/build/build-user.sh already runs the #611 shape canary (now the [libc/string] rows in tools/gates/rules/canaries.tsv)."
   - "paideia-as 0.20.0 provides `rep_movsb` (F3 A4), `rep_stosb` (F3 AA), and `cld` (FC) — all encoder-audited and (for rep_movsb / cld) live in kernel at HEAD."
 blocks:
   - "#613 (r17-m1-004-user-errno) — parallelizable; different module (src/user/errno.pdx). No dep."
@@ -14,11 +14,11 @@ blocks:
   - "R17.M3 shell (#622+) — parse loop uses memcpy to copy argv strings into stack buffers; memset to clear line buffers between prompts."
 touching:
   - src/user/string.pdx                              (append: memcpy + memset; ~70 LOC)
-  - tools/gates/verify-user-string.sh                     (extend: two new verify_fn calls with rep-signature check; ~40 LOC)
+  - tools/gates/rules/canaries.tsv                  (extend [libc/string]: memcpy/memset rows with rep-signature check)
   - design/kernel/r17-m1-003-user-mem.md            (this doc)
 related:
   - "#611 (r17-m1-002-user-string) — landed HEAD f933889; established the file layout (module UserString), the pub-let scaffolding, the byte-shape-canary discipline this issue extends. Design doc: design/kernel/r17-m1-002-user-string.md."
-  - "#610 (r17-m1-001-syscall-shim) — landed HEAD 0d47d17; the byte-pattern-canary precedent (verify-syscall-shim.sh)."
+  - "#610 (r17-m1-001-syscall-shim) — landed HEAD 0d47d17; the byte-pattern-canary precedent (the [libc/shim] canary rows)."
   - "#615 (r17-m1-006-user-smoke-libc) — runtime witness venue for the AC 'memcpy round-trip byte-identical'."
   - "design/milestones/r14b-tactical-plan.md §Subsystem 16 line 1663 — 'memset, memcpy — byte-loop (rep movsb once encoder confirmed)'. Encoder is confirmed at paideia-as 0.20.0; this issue lands the rep-prefix form."
   - "paideia-as CHANGELOG PA-R13-008 (#937) — `cld` / `std` (FC/FD) landed. Live in kernel tmpfs/read.pdx:119, tmpfs/write.pdx:118."
@@ -71,7 +71,7 @@ Out of scope (deliberately deferred):
   ring-3 loader lands. See §4.3 for why a kernel-side runtime witness is
   rejected (mirrors #611 §4.3 exactly).
 - **`R17 MEMCPY OK` boot marker.** Not emitted from `kernel_main.pdx`.
-  Verifier script (§4.1) emits `R17 USER MEM OK` to stdout of
+  The canary (§4.1) emits `R17 USER MEM OK` to stdout of
   `build-user.sh` only. Every smoke fingerprint (`boot_r8_only`,
   `boot_r10`, `boot_r11`, `boot_r12`, `boot_r12_denial`) stays
   byte-identically green through this commit.
@@ -85,9 +85,9 @@ Out of scope (deliberately deferred):
   `// Reserved for #612 append: memcpy, memset (and possibly strcmp, strncmp)`.
   This issue lands `memcpy` and `memset` there — `strcmp`/`strncmp` are
   deferred to a distinct issue (not in this issue's title or AC).
-- **`tools/build/build-user.sh` already runs the shape canary** at line 47
-  (`verify-user-string.sh`). This issue extends that canary (rather than
-  minting a new one) — one script call, four functions verified.
+- **`tools/build/build-user.sh` already runs the shape canary**
+  (`[libc/string]`). This issue extends that canary (rather than
+  minting a new one) — one canary section, four functions verified.
 - **paideia-as encoder coverage**:
   - `rep_movsb` (F3 A4) — **live at kernel HEAD** (tmpfs/read.pdx:120,
     tmpfs/write.pdx:119). Audit landed at paideia-as PA-R13-011 (#940).
@@ -422,7 +422,7 @@ Unchanged from #611 §3.4. `src/user/link.ld` puts `.text.memcpy` and
 (§4) looks up symbols by name via objdump, independent of absolute
 address.
 
-## 4. Test canary — extend `verify-user-string.sh`
+## 4. Test canary — extend `[libc/string]`
 
 The AC's phrasing ("memcpy round-trip byte-identical") requires runtime
 verification — copy X bytes into Y, then compare X and Y byte-by-byte
@@ -441,111 +441,19 @@ canary is compile-time-only:
    (`ret`).
 4. **NO `syscall` opcode** (`0f 05`) — pure userland, no kernel entry.
 
-The existing `verify_fn` helper in `verify-user-string.sh` handles items
-(1), (2), (4), and a generic branch signature that was appropriate for
-byte-loops. This issue **adds a second, rep-specific verifier
-function** (`verify_rep_fn`) that checks for the specific `f3 XX` byte
-pair. The reason for a separate helper: byte-loops require `0f b6` +
-branch + jmp; rep-based helpers do NOT contain those bytes (no loop, no
-branch — the CPU's microcode is the loop). Applying the byte-loop
-signature check to memcpy/memset would spuriously fail.
+These checks extend the `[libc/string]` rows in `tools/gates/rules/canaries.tsv` (§4.1) rather
+than minting a new canary. Byte-loops are recognised by a byte load, a conditional exit and a
+back-edge; rep-based helpers contain none of those (the CPU's microcode is the loop), so
+memcpy/memset get their own `f3 XX` rows instead of the byte-loop rows.
 
-### 4.1 `tools/gates/verify-user-string.sh` (extend, ~40 LOC delta)
+### 4.1 The `[libc/string]` canary
 
-Add a new helper `verify_rep_fn` and two new verification calls:
-
-```bash
-# Verify a rep-prefix function: name, min_bytes, max_bytes, rep_opcode.
-# rep_opcode: "a4" for rep_movsb, "aa" for rep_stosb.
-verify_rep_fn() {
-    local name="$1" lo="$2" hi="$3" rep_op="$4"
-
-    # (Same objdump-parse-then-buffer logic as verify_fn — extract $2 hex bytes column)
-    local dump
-    dump=$(objdump -d -M intel "$ELF" 2>/dev/null | awk -v sym="$name" -F '\t' '
-        BEGIN { seen = 0; buf = "" }
-        $0 ~ "<"sym">:"       { seen = 1; next }
-        seen && $0 ~ /^[0-9a-f]+ </ { exit }
-        seen && NF >= 2 && $1 ~ /^[[:space:]]+[0-9a-f]+:/ {
-            hex_bytes = $2
-            gsub(/^[[:space:]]+|[[:space:]]+$/, "", hex_bytes)
-            if (hex_bytes != "") buf = buf " " hex_bytes
-        }
-        END { print buf }
-    ' | tr -s ' ' | sed 's/^ //;s/ $//')
-
-    if [[ -z "$dump" ]]; then
-        echo "[FAIL] $name: symbol not found in ELF"
-        FAIL=1
-        return
-    fi
-
-    local nbytes
-    nbytes=$(echo "$dump" | tr ' ' '\n' | grep -c '^[0-9a-f][0-9a-f]$' || true)
-
-    if (( nbytes < lo || nbytes > hi )); then
-        echo "[FAIL] $name: $nbytes bytes outside budget [$lo, $hi]"
-        FAIL=1
-        return
-    fi
-
-    # rep-signature: must contain "fc" (cld), "f3 <rep_op>" (rep prefix +
-    # movsb/stosb), and "c3" (ret). Must NOT contain 0f 05 (syscall).
-    if ! echo "$dump" | grep -q "fc"; then
-        echo "[FAIL] $name: missing cld (fc)"
-        FAIL=1
-    fi
-    if ! echo "$dump" | grep -q "f3 ${rep_op}"; then
-        echo "[FAIL] $name: missing rep prefix f3 ${rep_op}"
-        FAIL=1
-    fi
-    if ! echo "$dump" | grep -q 'c3'; then
-        echo "[FAIL] $name: missing ret (c3)"
-        FAIL=1
-    fi
-    if echo "$dump" | grep -q '0f 05'; then
-        echo "[FAIL] $name: contains syscall opcode 0f 05 — must be pure userland"
-        FAIL=1
-    fi
-
-    if (( FAIL == 0 )); then
-        echo "[ok]   $name: $nbytes bytes; rep signature OK"
-    fi
-}
-
-# Existing byte-loop verifications (unchanged):
-verify_fn strlen 20 40
-verify_fn memcmp 40 70
-
-# New rep-prefix verifications:
-verify_rep_fn memcpy 10 30 a4
-verify_rep_fn memset 12 30 aa
-```
-
-Terminal marker changes from `R17 USER STRING OK` to `R17 USER MEM OK` on
-success — the script now covers both string (strlen, memcmp) and mem
-(memcpy, memset) primitives. `build-user.sh` line 46 comment updates:
-`[verify-user] byte-shape canary on strlen/memcmp/memcpy/memset in shell.elf`.
-
-**Alternative rejected — separate `verify-user-mem.sh` script.** Would
-require two script invocations in `build-user.sh` and duplicate the
-objdump-parse boilerplate. One extended script keeps the interface
-narrow: the canary discipline is "shape of user string.pdx symbols", not
-"shape of memcpy specifically". The two `verify_*_fn` helpers share the
-same awk parser and same FAIL accumulator.
+`tools/gates/rules/canaries.tsv` `[libc/string]` holds the size budgets and opcode rows for all four
+functions; `tools/gates/canary.py` runs them.
 
 ### 4.2 `tools/build/build-user.sh` — no change
 
-The existing invocation at line 47 (`verify-user-string.sh
-${BUILD_DIR}/shell.elf`) covers the extended canary automatically. Only
-the log message could be tightened (optional):
-
-```bash
-# Optional: update comment on line 46 from
-#   "byte-shape canary on strlen/memcmp in shell.elf"
-# to
-#   "byte-shape canary on strlen/memcmp/memcpy/memset in shell.elf"
-```
+`build-user.sh` already runs `canary.py libc shell`, which covers the extended rows.
 
 ### 4.3 Why no kernel-side runtime witness at R17.M1
 
@@ -665,7 +573,7 @@ data post-R17 shell landing. Filed as a follow-up thought, not a blocker.
 
 ### 5.5 Backtrack E — Skip the shape canary extension
 
-Ship memcpy/memset without extending `verify-user-string.sh`; rely on
+Ship memcpy/memset without extending the `[libc/string]` canary; rely on
 `build-user.sh` compilation success alone.
 
 **Reject.** #611 established the extended-canary discipline for every
@@ -678,7 +586,7 @@ and #615 to also skip. 40-LOC extension is proportionate insurance.
 | File                                                          | LOC delta |
 |---------------------------------------------------------------|-----------|
 | `src/user/string.pdx` (append memcpy + memset)                | +70       |
-| `tools/gates/verify-user-string.sh` (extend with verify_rep_fn)     | +40       |
+| shape canary extension (now `[libc/string]` rows)             | +40       |
 | `design/kernel/r17-m1-003-user-mem.md` (this doc)             | +560      |
 | **Total**                                                     | **~670**  |
 
@@ -763,9 +671,8 @@ Known follow-ups (not blockers for #612):
   post-R17 issue for a separate `memmove` (or a runtime overlap check
   + reverse-direction copy). R17.M3 shell has no such caller.
 - **Canary false positive from binutils version drift.** Same risk as
-  #611: objdump output columns could shift; awk parser could fail.
-  Mitigated by the `nbytes < lo` check (0 bytes always fails 10-byte
-  minimum for memcpy).
+  #611; same mitigation (`canary.py` runs every row against a seeded
+  violation).
 - **Val > 255 in memset.** Silent truncation to low 8 bits — matches
   POSIX. Documented in source comment. No runtime check (cost > benefit;
   no caller error is realistic).
@@ -809,7 +716,7 @@ Known follow-ups (not blockers for #612):
   - `tests/build-emit/rep_movsb_smoke.pdx` — 4 sub-tests.
   - `tests/build-emit/rep_stosb_smoke.pdx` — 4 sub-tests.
 - User-space link map: `src/user/link.ld` (R15-M1-003) — no edit needed.
-- Build orchestrator: `tools/build/build-user.sh` — no edit needed (existing
-  invocation at line 47 covers extended canary).
-- Prior canary: `tools/gates/verify-user-string.sh` (R17-M1-002) — extended
-  by ~40 LOC with `verify_rep_fn` helper and two additional calls.
+- Build orchestrator: `tools/build/build-user.sh` — no edit needed (its
+  canary run covers the extended rows).
+- Prior canary: `[libc/string]` in `tools/gates/rules/canaries.tsv` (R17-M1-002) —
+  extended with the memcpy/memset rows.

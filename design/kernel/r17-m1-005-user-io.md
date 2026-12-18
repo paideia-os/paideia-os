@@ -11,8 +11,8 @@ blocks:
   - "R17.M2 init (#616+), R17.M3 shell (#622+) — all depend on puts/getline for I/O"
 touching:
   - src/user/io.pdx                     (update: retire R13 legacy puts, add puts_new + getline)
-  - tools/gates/verify-user-io.sh             (new: build-time call-site + symbol canary)
-  - tools/build/build-user.sh                 (add verify-user-io.sh invocation post-link)
+  - tools/gates/rules/canaries.tsv      (new [libc/io] rows: build-time call-site + symbol canary)
+  - tools/build/build-user.sh           (runs the canary post-link)
   - design/kernel/r17-m1-005-user-io.md (this doc)
 related:
   - "#610 (r17-m1-001 syscall_shim — raw wrappers sys_read/sys_write)"
@@ -167,26 +167,21 @@ execution. R17.M1 has no ring-3 execution surface yet. This issue provides a
 
 Runtime exercise is deferred to **#615 (libc_test.pdx)**.
 
-### 3.1 `tools/gates/verify-user-io.sh` (new)
+### 3.1 The `[libc/io]` canary
 
-A shell script that uses `objdump -d` to extract function bytecode from `shell.elf`,
-verifies symbol existence, function size, call-site signatures, and absence of
-direct SYSCALL opcodes.
+The `[libc/io]` rows in `tools/gates/rules/canaries.tsv` implement checks 1–4;
+`tools/gates/canary.py` runs them and prints `R17 USER IO OK`.
 
-Exit codes:
-- 0: `R17 USER IO OK` — all verifications passed.
-- 1: `R17 USER IO FAIL` — one or more verifications failed.
+### 3.2 Where it runs
 
-### 3.2 `tools/build/build-user.sh` — append verifier invocation
-
-Two-line append after the existing `verify-user-errno.sh` invocation.
+`tools/build/build-user.sh` runs `canary.py libc shell` after linking `shell.elf`.
 
 ## 4. LOC estimate
 
 | File                                                  | LOC delta |
 |-------------------------------------------------------|-----------|
 | `src/user/io.pdx` (update: add puts_new + getline)   | +50       |
-| `tools/gates/verify-user-io.sh` (new)                       | +60       |
+| call-site canary (now `[libc/io]` rows)               | +60       |
 | `tools/build/build-user.sh` (append verifier invocation)    | +2        |
 | `design/kernel/r17-m1-005-user-io.md` (this doc)      | ~300      |
 | **Total**                                             | **~412**  |

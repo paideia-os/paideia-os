@@ -96,11 +96,9 @@ mount root regardless of cwd).
   (`ls_err_gcwd_msg`, `ls_err_tlong_msg`) and their `_len`
   companions; two new terminal labels (`ls_fail_getcwd`,
   `ls_fail_path_too_long`).
-- `tools/run-smoke.sh` — `boot_r86_relative_path` recipe:
-  `INJECT_STRING` extended with `cd /tmp\nls\n` before `exit`;
-  `INJECT_HOLD` bumped 20 → 22 for the extra command latency;
-  header comment updated to describe the ls witness. Mode-
-  dispatcher summary (line 55) updated to match.
+- `tools/smoke/modes.tsv` — the `boot_r86_relative_path` row: its
+  `inject` gains `cd /tmp\nls\n` before `exit`, and its `hold` grows
+  for the extra command.
 - `tests/expected-r86-relative-path.golden` — two lines appended
   after `/tmp/sub`: `shell cd ok -- path=/tmp` (from the trailing
   `cd /tmp`) and `peer` (the `/bin/ls` listing entry that pins the

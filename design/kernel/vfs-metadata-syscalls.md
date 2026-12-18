@@ -107,12 +107,11 @@ expansion + inline `-ENOSYS` stubs. Rationale:
   dispatch_umount) exactly, so the pattern is already
   established in the file and reviewers have a precedent to
   compare against.
-* No fingerprint regression: `tools/gates/verify-syscall-dispatch.sh`
-  greps for `cmp.*0x3d` (== 61 = wait4) as the bounds-check
-  witness. That `cmp rdi, 61; je dispatch_wait4` line stays
-  intact in the switch cascade, so `TOTAL_CHECKS=19` and all
-  existing checks continue to pass without touching the
-  verifier.
+* No fingerprint regression: the `[kernel/dispatch]` canary
+  (`tools/gates/rules/canaries.tsv`) takes the wait4 compare as
+  its bounds-check witness. That `cmp rdi, 61; je dispatch_wait4`
+  line stays intact in the switch cascade, so every row
+  continues to pass without touching the canary.
 
 Follow-up landings (#1791..#1795) each:
 
@@ -136,11 +135,10 @@ Landed as a **dormant scaffold**:
   and returns `77` (SKIP sentinel). NOT wired into
   `kernel_main` / `r30_platform.pdx`; body does not invoke
   any `sys_*_body`.
-* `tools/run-smoke.sh` — `boot_r56_meta` mode is a
-  SKIP-echo (matches the R54.M1-002 `boot_r54_bdev_flush`
-  and R55.M2-005 dormant precedents).
+* No smoke mode runs it (same dormant posture as the R54.M1-002
+  bdev-flush witness and R55.M2-005).
 * `tests/r56/expected-r56-meta.txt` — six-line composite
-  golden reserved for the future FINGERPRINT_MODE=1 flip.
+  golden reserved for a future smoke mode.
 
 **Why deferred.** Every `sys_*_body` in the R56.M3 wave
 walks its caller-supplied path via `user_read_str_via_walk`
@@ -167,10 +165,9 @@ witnessable individually via the R56.M3-002..005 goldens:
 
 The R56.M3-006 composite golden aggregates these six lines
 in call order so a future ring-3 harness (or an R57 wire-up
-that mints a synthetic user aspace) can flip
-`boot_r56_meta` from SKIP-echo to a real
-`--fingerprint expected-r56-meta.txt` invocation without
-touching the witness scaffold or the golden.
+that mints a synthetic user aspace) can add a
+`tools/smoke/modes.tsv` row checking `r56/expected-r56-meta.txt`
+without touching the witness scaffold or the golden.
 
 ## 5. Reserved future range
 
@@ -195,8 +192,8 @@ accidentally displace a contiguous VFS-metadata design.
 
 ## 6. SC+ freeze protocol interaction
 
-The R17-M0-668 SC+ freeze locked the dispatch verifier
-(`tools/gates/verify-syscall-dispatch.sh`) to a specific set of
+The R17-M0-668 SC+ freeze locked the dispatch canary
+(`[kernel/dispatch]` in `tools/gates/rules/canaries.tsv`) to a specific set of
 witnessable shapes. This ticket does not disturb any of them:
 
 * Bounds-check witness (`cmp.*0x3d`) — matched by the wait4
@@ -206,9 +203,9 @@ witnessable shapes. This ticket does not disturb any of them:
   `dispatch_enosys` and (now) by six additional inline stubs
   that share the same immediate. No verifier count needs to
   change.
-* Per-sysno witnesses (checks 2..10, 16..19) — all continue to
-  match their body-call greps unchanged.
+* Per-sysno routing rows — all continue to match their
+  body-call patterns unchanged.
 
 Follow-up landings (#1791..#1795) that wire real bodies will
-each add one witness line to the verifier (per the R17-M0-668
-`TOTAL_CHECKS` convention). This ticket adds none.
+each add one routing row to the canary (per the R17-M0-668
+convention). This ticket adds none.

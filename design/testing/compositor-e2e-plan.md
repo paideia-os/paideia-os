@@ -78,13 +78,11 @@ INIT FORK COMPOSITOR OK
 COMP INIT OK
 ```
 
-Asserted by `tools/smoke/boot/compositor-smokes/boot_r113_compositor.sh`
-(COMP-QM-01 in the smoke plan -- now runnable, no longer a design-stage
-stub). `COMPOSITOR_INIT=1` is accepted by `tools/run-qemu.sh` as a
-forward-compatible fw_cfg passthrough (see that flag's own composition
-comment for why the fingerprint does not yet depend on it) rather than
-a functional gate -- Stage 1 fires on every boot today because it has
-no daemon dependency (SSS-01's own design rationale).
+Asserted by the `boot_r113_compositor` smoke mode (golden
+`tests/r113/expected-compositor-init.txt`; COMP-QM-01 in the smoke plan --
+now runnable, no longer a design-stage stub). No flag gates it: Stage 1
+fires on every boot today because it has no daemon dependency (SSS-01's
+own design rationale).
 
 A parallel Wave π effort (`tools/build.sh --compositor-tests`,
 `tests/kernel/compositor/test_harness/`) builds a second, INDEPENDENT

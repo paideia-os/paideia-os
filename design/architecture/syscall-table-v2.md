@@ -181,10 +181,10 @@ cmp rdi, 527; je dispatch_pdxfs_fault_inject;
 ```
 
 ordered ascending to match the rest of the chain's discipline. Every
-widening comment in the file also notes which `tools/verify-syscall-
-dispatch.sh` fingerprint check (the `cmp.*0x3d` grep for `wait4`, sysno
-61) stays untouched by the change — the pre-bound checks and every
-widening land without a fingerprint-gate rewrite.
+widening comment in the file also notes which `[kernel/dispatch]`
+canary row (`cmp.*0x3d`, the `wait4` bound, sysno 61) stays untouched
+by the change — the pre-bound checks and every widening land without a
+canary rewrite.
 
 ## 5. Ambient authority vs. capability-native: the socket-family correction
 
@@ -256,7 +256,7 @@ both `kind` and a specific `R_SOCKET_*` rights bit. See §7.
 
 - **This document's cap-gate column has no automated check.** Unlike
   `syscall-table.md`'s numbers (guarded by
-  `tools/gates/verify-syscall-dispatch.sh`'s fingerprint), nothing regenerates
+  the `[kernel/dispatch]` canary in `tools/gates/rules/canaries.tsv`), nothing regenerates
   §3's gate column when a syscall's gate shape changes. It must be
   hand-refreshed whenever a new syscall lands or an existing gate is
   rewired — there is no substitute for re-grepping the handler.

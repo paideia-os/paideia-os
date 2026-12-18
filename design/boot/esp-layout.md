@@ -398,11 +398,10 @@ mirroring `rootfs_mount_witness.pdx` byte-for-byte in shape:
 - **OK path** (`_boot_env_pa != 0 && boot_env->fw_manifest_pa != 0`):
   emits `FW MANIFEST OK pa=0x<16hex> size=<dec>` via
   `klog_s1_x1_d1(3, SUBSYS_BOOT, tag_fw_manifest_ok, k_pa, pa,
-   k_size, size)`.  UEFI-only reachability; allowlisted in
-  `tools/gates/verify-fingerprint-coverage.sh` under the same "no OVMF
-  smoke mode boots past ExitBootServices yet" posture as
-  `UEFI BRIDGE OK` / `UEFI PML4 OK` / `UEFI EBS OK` /
-  `ROOTFS MOUNT OK type=pdxfs`.
+   k_size, size)`.  UEFI-only reachability: an `unasserted` row in
+  `tools/gates/rules/fingerprint-allowlist.tsv`, like
+  `ROOTFS MOUNT OK type=pdxfs`, because no smoke mode boots past
+  ExitBootServices yet.
 
 - **NONE path** (`_boot_env_pa == 0 || boot_env->fw_manifest_pa == 0`):
   emits `FW MANIFEST NONE` via `klog_s1(3, SUBSYS_BOOT,

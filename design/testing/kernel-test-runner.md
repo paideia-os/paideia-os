@@ -33,8 +33,8 @@ This monorepo already has two independent test-witness lineages under
 
 Without a written-down target shape, a THIRD subsystem's test battery
 would either copy compositor's shape, copy postui-desktop's shape, or
-invent a fourth — and the next `tools/smoke/run-qemu-tests.sh`-style
-consumer would need bespoke logic per subsystem forever. This doc
+invent a fourth — and the runner's consumer
+would need bespoke logic per subsystem forever. This doc
 freezes the target shape; §4 tracks which existing batteries already
 conform.
 
@@ -108,14 +108,13 @@ duplicates (`grep -hoE '^\s*pub let(\s+mut)?\s+[A-Za-z_][A-Za-z0-9_]*'`
 over every file about to enter one link unit, `sort | uniq -c`) before
 wiring a new subsystem's runner, not after the link fails.
 
-### (d) `run-qemu.sh` boots the runner and greps fingerprints
+### (d) A boot runs the runner and greps fingerprints
 
-`tools/smoke/run-qemu-tests.sh` (Wave π / π-04) is the thin wrapper: it does
-not reimplement QEMU invocation, it calls `tools/run-qemu.sh` per
-runner ELF and greps the resulting serial log for that runner's
-summary-line prefix, reporting per-suite pass/fail and exiting
-non-zero on any failure or any missing/unbuilt runner ELF. See that
-script's own header for the exact contract.
+The runner is a ring-3 ELF, so it runs after the kernel boots: seeded into
+the boot tmpfs and fork+exec'd from init, then the serial log is grepped
+for its summary-line prefix (pass iff zero failures). Nothing does this
+yet; the Wave π wrapper booted the runner as a kernel image, never worked,
+and was deleted (`design/testing/compositor-test-runner.md` §4).
 
 ---
 
@@ -126,7 +125,7 @@ script's own header for the exact contract.
   ring-3 process making straight-line function calls. A witness that
   needs two cooperating processes (like `echo_client.pdx` /
   `echo_server.pdx`) is a different shape entirely (a boot-smoke
-  fixture under `tools/smoke/boot/`, not a `tests/kernel/<subsystem>/test_
+  row in `tools/smoke/modes.tsv`, not a `tests/kernel/<subsystem>/test_
   harness/`) and out of scope here.
 * No claim that every existing `tests/kernel/**` witness must be
   migrated to this shape immediately — §4 tracks the gap honestly

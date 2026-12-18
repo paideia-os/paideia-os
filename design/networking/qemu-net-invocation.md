@@ -67,14 +67,12 @@ yields
 -netdev user,id=net0,hostfwd=tcp::5555-:5555,hostfwd=tcp::8080-:80
 ```
 
-### `PAIDEIA_NET_SMOKE` = `0 | 1`
+### Smoke modes
 
-Read by `tools/run-smoke.sh`, NOT by `run-qemu.sh` directly.
-Gates the three networking-smoke lane modes (`boot_r91_nic`,
-`boot_r93_udp_dns`, `boot_r94_tcp_offbox`) — each refuses cleanly
-outside the lane (R98.M1-002 #2101). The `boot_net_smoke` composite
-mode sets it for its child invocations. Setting it on `run-qemu.sh`
-has no direct effect on QEMU flags.
+The networking modes are rows in `tools/smoke/modes.tsv` with the `net`
+profile (the NIC and `PAIDEIA_HOSTFWD` above); `boot_r94_tcp_offbox` adds
+the `responder` profile, which starts `tools/smoke/net-smoke-httpd.sh` on
+host tcp/5555 and forwards it to the guest. No env gate opts them in.
 
 ---
 
@@ -86,21 +84,11 @@ Composite invocation (main way — one command, one green/red rollup):
 bash tools/run-smoke.sh boot_net_smoke
 ```
 
-That composite performs, in order:
-1. `PAIDEIA_NET_SMOKE=1 bash tools/run-smoke.sh boot_r91_nic`
-2. `PAIDEIA_NET_SMOKE=1 bash tools/run-smoke.sh boot_r93_udp_dns`
-3. Starts `tools/smoke/net-smoke-httpd.sh` on host tcp/5555 (PAYLOAD=`PONG`).
-4. `PAIDEIA_NET_SMOKE=1 PAIDEIA_HOSTFWD='tcp::5555-:5555' bash tools/run-smoke.sh boot_r94_tcp_offbox`.
-5. Kills the responder, emits `smoke: boot_net_smoke lane passed -- ...`.
-
-Manual invocation of the R94 leg alone (equivalent):
+It is a `seq` row that runs `boot_r91_nic`, `boot_r93_udp_dns` and
+`boot_r94_tcp_offbox` in order and stops at the first failure. The R94
+leg alone, with its responder:
 ```bash
-PORT=5555 PAYLOAD=PONG bash tools/smoke/net-smoke-httpd.sh &
-sleep 0.2
-PAIDEIA_NET_SMOKE=1 \
-PAIDEIA_HOSTFWD='tcp::5555-:5555' \
-    bash tools/run-smoke.sh boot_r94_tcp_offbox
-wait
+bash tools/run-smoke.sh boot_r94_tcp_offbox
 ```
 
 The R94 witness at `src/kernel/boot/witness/r94_tcp_offbox.pdx`
@@ -155,12 +143,9 @@ failing the R94 leg on a missing responder.
 | `boot_r93_udp_dns`    | `boot/witness/r93_udp_dns.pdx`                        | DHCP DISCOVER/OFFER/REQUEST/ACK; A-record resolve of `example.com`.                       |
 | `boot_r94_tcp_offbox` | `boot/witness/r94_tcp_offbox.pdx`                     | virtio TX/RX ring; TCP 3-way handshake to `localhost:5555`; 4 B payload roundtrip; close. |
 
-`boot_r92_icmp` is deliberately NOT gated behind `PAIDEIA_NET_SMOKE`
-today (its permissive skip golden means it is harmless outside the
-lane); the composite `boot_net_smoke` still runs the three R91/R93/R94
-members strictly because those are the ones whose goldens either
-require an external responder or would drift into a "lane not
-opted-in" state.
+`boot_r92_icmp` is not in `boot_net_smoke`: its permissive skip golden
+asserts little, while the three members' goldens need the NIC and, for
+R94, the external responder.
 
 ---
 

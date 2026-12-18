@@ -620,7 +620,7 @@ unsafe {
 
 `FILE_ID` is a compile-time-known u64 index into a per-file rodata
 symbol table (`_klog_files[]`) generated at build-time by a
-`tools/gates/gen-file-ids.sh` pass that indexes every `.pdx` under
+`tools/dev/gen-file-ids.sh` pass that indexes every `.pdx` under
 `src/kernel/`. Line numbers are passed as immediates by the author
 (no `__LINE__` macro; discipline: hand-write the current line at
 authorship).

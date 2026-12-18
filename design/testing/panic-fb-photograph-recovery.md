@@ -104,7 +104,7 @@ bash tools/image/mkimage.sh build --fw-dir=<dir>
 ### 3.2 Boot under QEMU-OVMF with an fb display
 
 ```
-bash tools/smoke/run-uefi-ovmf.sh --display gtk
+bash tools/run-smoke.sh --print-cmd boot_uefi_ovmf   # then run its qemu line with -display gtk
 ```
 
 The window should light up with the boot log rendered via

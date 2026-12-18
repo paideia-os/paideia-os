@@ -174,7 +174,7 @@ policy seed ok [legacy: POLICY SEED OK] bytes=173
 `bytes=<N>` is the actual `tmpfs_write` return (well-formed writes
 short-circuit to the whole buffer, so `N` == 173 under normal boot).
 The `[legacy: POLICY SEED OK]` bracketed segment is the coverage-gate
-tag: `tools/gates/verify-fingerprint-coverage.sh`'s `OK_TOK` extractor sees
+tag: `tools/gates/verify-fingerprint-coverage.py` sees
 the uppercase `OK` there and treats the whole line as an asserted
 marker — same dual-form discipline `rs_fp_ok`, `tag_sys_taskinfo_ok`
 and the R100-PREP tags follow.

@@ -145,8 +145,8 @@ management (`KIND_COLOR_PROFILE`, CICP parser, ICC v4, GPU color conversion,
 EOTF/OETF PQ + HLG + DV, scRGB-linear fp16).
 
 Thirteen hardware-smoke tasks are D7-per-convention (design-complete,
-awaiting real Thinkpad T14 G4 execution); their placeholders and fingerprint
-files live under `tests/kernel/**/hw_smoke_*` and `tools/hw/README.md`.
+awaiting real Thinkpad T14 G4 execution); their placeholders live under
+`tests/kernel/**/hw_smoke_*`, and the hardware procedures in `tools/hw/README.md`.
 
 `design/STATUS.md` tracks per-milestone completion; per-round retrospectives
 live under `design/round-retrospectives/`.
@@ -172,10 +172,9 @@ fingerprint:
 ./tools/run-smoke.sh boot_r17_shell_shutdown
 ```
 
-Twenty-four boot modes are dispatched from the same script (`boot_min`,
-`boot_banner`, `boot_r14b_kpti`, `boot_r15_ring3`, `boot_r17_init`,
-`boot_smp`, `boot_r31_spawn_pair`, `boot_panic`, `boot_release`, …); see
-`./tools/run-smoke.sh --help` (or the header comment) for the full matrix.
+Every boot mode (`boot_min`, `boot_banner`, `boot_r14b_kpti`, `boot_r15_ring3`,
+`boot_r17_init`, `boot_smp`, `boot_r31_spawn_pair`, `boot_panic`, `boot_release`, …)
+is a row in `tools/smoke/modes.tsv`; `./tools/run-smoke.sh --list` lists them.
 
 Full prerequisites (Rust, GNU `ld`, `qemu-system-x86_64`) and per-distro
 installation notes are in `BUILDING.md`. A Nix flake at `nix/flake.nix`
@@ -194,11 +193,12 @@ src/kernel/           Kernel sources in .pdx (paideia-as assembly),
                        thread, timer, tty, uart, user, ...).
 tests/kernel/         Per-subsystem witnesses and synth harnesses;
                       ~450 .pdx files.
-tools/                Build orchestration (build.sh with ~40+
-                      confinement gates + audit passes,
-                      run-qemu.sh, run-smoke.sh with 24-mode boot
-                      matrix, tools/hw operator
-                      recipes) and the paideia-as submodule.
+tools/                Entry points (build.sh, run-qemu.sh,
+                      run-smoke.sh, host-test.sh), gates and
+                      their rule tables, smoke modes, image
+                      builders, tools/hw operator procedures
+                      (design/infrastructure/tools-layout.md)
+                      and the paideia-as submodule.
 design/               The canonical argument: ~550 documents across
                       31 subsystem directories (kernel, ipc,
                       capabilities, security, network, filesystem,
@@ -277,9 +277,9 @@ additions to, the design documents under `design/`: new citations,
 counter-examples, sharper invariants, and proofs.
 
 Code contributions must conform to the relevant design document and pass
-the ~40 confinement gates in `tools/build.sh` (mutation-marker gate,
-cap-descriptor-confine gate, cap-stride gate, file-id-hardcodes gate,
-no-frame-forbidden gate, and their peers). If a proposal requires
+the gates `tools/build.sh` and the push hook run (rows in `tools/gates/rules/`
+such as `[mutation-marker]`, `[cap-descriptor-confine]`, `[cap-stride]`,
+`[file-id]` and `[no-frame]`, and their peers). If a proposal requires
 deviating from a pillar in `design/00-feature-inventory.md` or a decision
 in `design/01-foundational-decisions.md`, the deviation is argued
 explicitly in a new design note before any code is written.

@@ -154,22 +154,7 @@ Exercised and confirmed working:
 
 ## Verification
 
-`tools/gates/verify-user-path-resolve.sh` (new). Wired into `tools/build/build-user.sh` after `verify-user-exec-child.sh`. Marker: `R17 PATH RESOLVE OK`. Twelve checks:
-
-1. `resolve_path` symbol present, size ≥ 30 bytes.
-2. `resolved_path` in .bss, size 0x140 (320).
-3. `bin_prefix` in .rodata, bytes `2f62696e2f` present (normalized rodata stream).
-4. `resolve_path` calls `memcpy` ≥ 2 times.
-5. `resolve_path` calls `strlen` ≥ 1 time.
-6. `resolve_path` contains `cmp` against `0x2F`.
-7. `resolve_path` contains `cmp` against `0x0`.
-8. `resolve_path` contains `xor rax,rax`.
-9. `resolve_path` has zero `cmp al,` instructions (#1248 hygiene).
-10. `exec_child` calls `resolve_path` exactly once.
-11. `exec_child` ordering: `resolve_path` call PC < `sys_execve` call PC.
-12. `exec_child` has `mov rdi, rax` within ~4 instructions after `call resolve_path`.
-
-Rodata normalizer reused from `verify-user-dispatch.sh` line ~66 (awk stream extraction).
+The `[shell/path]` rows in `tools/gates/rules/canaries.tsv` (run from `tools/build/build-user.sh`) check the resolver's symbols and `/bin/` prefix, its prefix + name copy, its `/` and NUL scans with #1248 hygiene, and that `exec_child` resolves before `sys_execve` and passes the result as execve's first argument. Each row's reason column says what it guards.
 
 ## Smoke Test Compliance
 
@@ -190,5 +175,5 @@ Rodata normalizer reused from `verify-user-dispatch.sh` line ~66 (awk stream ext
 - Prior: #621 (skeleton), #622 (reader), #623 (tokenizer), #624 (dispatch), #625 (fork/exec).
 - Feedback: `feedback_workerbee_verify_claims.md` (structural canary discipline), `feedback_cross_repo_escalation.md`, `feedback_paideia_as_reserved_labels.md` (label naming conventions).
 - AC Note: Kernel dispatch.pdx issue #668 (sys_execve error handling).
-- Files: `src/user/dispatch.pdx`, `src/user/shell.pdx`, `tools/gates/verify-user-path-resolve.sh`, `tools/build/build-user.sh`, `design/kernel/r17-m3-006-shell-path-resolution.md`.
+- Files: `src/user/dispatch.pdx`, `src/user/shell.pdx`, `tools/gates/rules/canaries.tsv` (`[shell/path]`), `tools/build/build-user.sh`, `design/kernel/r17-m3-006-shell-path-resolution.md`.
 - Precedent: #625 (exec_child canary), shell.pdx #1248 mitigation (xor rax; mov al; and rax, 0xff pattern), tokenizer.pdx (indexed stores and byte scans).

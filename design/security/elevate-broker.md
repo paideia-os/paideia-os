@@ -138,8 +138,8 @@ Three tags carry the dispatch cascade's audit signal:
   emitted from `witness_elevate_broker_dispatch` when both scenarios
   and the cleanup free all pass.
 
-Bracketed `[legacy: ...]` segments are the coverage-gate tag
-(`tools/gates/verify-fingerprint-coverage.sh`'s `OK_TOK` regex), same
+Bracketed `[legacy: ...]` segments carry the whole-word `OK`
+`tools/gates/verify-fingerprint-coverage.py` matches, same
 dual-form discipline the sibling seed / mint / trust markers use.
 
 ## 3. Composition with sched_wait (future daemon)

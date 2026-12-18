@@ -219,7 +219,7 @@ Emits two fingerprints at the tail:
 
 - The legacy `SHELL_SESSION DESTROY OK sid=0x<hex>` for backward
   compatibility with the R127.M1 allowlist entry (deliberately
-  kept to avoid a flag-day on `verify-fingerprint-coverage.sh`).
+  kept to avoid a flag-day on `verify-fingerprint-coverage.py`).
 - The new `SHELL_SESSION TEARDOWN OK sid=0x<hex>
   jobs_reaped=<dec> history_wiped=<dec>` carrying the cascade
   counts.
@@ -337,10 +337,9 @@ Three stats counters:
 The `_shell_session_stats` array is 16 u64 wide (bumped at R127.M3
 for the raw-mode slots); slot 15 remains reserved.
 
-Allowlist entry in `tools/gates/verify-fingerprint-coverage.sh`: the
-`SHELL_SESSION TEARDOWN OK` entry documents three reach paths
-(direct supervisor call, `KIND_SHELL_SESSION DESTROY` op, and
-`sys_exit` step 2.65) and retires with the first smoke mode that
+`SHELL_SESSION TEARDOWN OK` has a row in `tools/gates/rules/fingerprint-allowlist.tsv`.
+It has three reach paths (direct supervisor call, `KIND_SHELL_SESSION DESTROY` op, and
+`sys_exit` step 2.65); the row retires with the first smoke mode that
 drives any one of them end-to-end.
 
 ## 9. Deferred to R128+

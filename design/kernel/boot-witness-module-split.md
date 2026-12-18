@@ -54,8 +54,8 @@ paideia-as emits **no frame prologue for an `unsafe`-bodied lambda**.
 consults `is_lambda_no_frame`, so every hand-written assembly function in
 this kernel is emitted exactly as written, with no `push rbp; mov rbp, rsp`
 and no matching epilogue. (The former `@no_frame` annotation was a no-op
-on all 3173 of its uses in this tree; #1606 removed every one and
-tools/gates/verify-no-frame-forbidden.sh refuses any reintroduction.)
+on all 3173 of its uses in this tree; #1606 removed every one and the
+`[no-frame]` row in `tools/gates/rules/forbid.tsv` refuses any reintroduction.)
 
 The consequence is that an `unsafe` function's body runs at whatever
 `rsp % 16` its caller's `call` produced. `boot_continue_after_ring3`'s is
@@ -143,7 +143,7 @@ they are the whole of the design:
 trades an unenforced *calling* convention for an unenforced *global* one,
 and the global is reachable from strictly more places. What repays the
 trade is that there are exactly two accesses, both in one function, and
-`tools/gates/verify-init-handoff.sh` fails the build the moment a third
+the `[init-handoff]` rules (`tools/gates/rules/forbid.tsv`, `asm.tsv`) fail the build the moment a third
 appears. paideia-as cannot express this — a module-private `let` still
 emits a global symbol — so it is expressed as a gate, the same argument
 `[cap-stride]` and `[task-pool-bounds]` make for their invariants. The
@@ -289,15 +289,13 @@ level rather than as a link error or, worse, a silent retarget:
 
 ### Gates
 
-`no-aml-lint`, `opcode-canary`, `elaborator-negatives`, `aml-parser`,
-`verify-aml-fuzz`, `verify-atomics` (6/6), `verify-fingerprint-coverage`
-(**190/168/22, unchanged**), `verify-cap-stride` (**142 sites, unchanged**),
-`verify-task-pool-bounds` (18 slabs pinned), `verify-user-image-extent`,
-`verify-user-cap-sidecars`. All green at each batch.
+Every build and push gate of the time was green at each batch, among them
+atomics (6/6), fingerprint coverage (**190/168/22, unchanged**), cap stride
+(**142 sites, unchanged**) and task-pool bounds (18 slabs pinned). Those
+gates are now rows in `tools/gates/rules/` and checkers in `tools/gates/`.
 
-`tools/gates/verify-task-pool-bounds.sh` names eight witness slabs by
-`(file, symbol)` to pin their width at `TASK_STRUCT_QWORDS`; the paths
-follow the symbols to their new modules. The pin itself is unchanged.
+The `[task-pool-bounds]` rows in `tools/gates/rules/bounds.tsv` pin the witness slabs' width at
+`TASK_STRUCT_QWORDS` by symbol, so the move does not touch them.
 
 ## What was deliberately not done
 

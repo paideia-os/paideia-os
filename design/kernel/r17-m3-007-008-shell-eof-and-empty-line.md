@@ -39,10 +39,10 @@ Nothing else changed for #627 — the existing `cmp rax, 0; je exit_on_eof` afte
 
 ## Verification
 
-Extended `tools/gates/verify-user-shell.sh` (no new verifier script) with two structural checks appended after check 10:
+Extended the shell canary (now the `[shell/reader]` rows in `tools/gates/rules/canaries.tsv`; no new canary) with two structural checks:
 
-11. **#627**: locate `exit_on_eof` label in disassembly; confirm its body calls `builtin_exit` or `sys_exit`. Falls back to checking `_start` contains such a call if the label isn't its own symbol.
-12. **#628**: slice `_start` disassembly between `call tokenize` (PC lower bound) and `call dispatch_line` (PC upper bound); require that slice contain both `cmp rax,0x0` and `je`.
+- **#627**: locate `exit_on_eof` label in disassembly; confirm its body calls `builtin_exit` or `sys_exit`. Falls back to checking `_start` contains such a call if the label isn't its own symbol.
+- **#628**: slice `_start` disassembly between `call tokenize` (PC lower bound) and `call dispatch_line` (PC upper bound); require that slice contain both `cmp rax,0x0` and `je`.
 
 Both new checks pass at HEAD.
 
@@ -65,4 +65,4 @@ No new encoder patterns. All opcodes precedent-live (cmp, je, jmp).
 - Issues: paideia-os#627, paideia-os#628.
 - Prior: #621 (skeleton), #622 (reader), #623 (tokenizer), #624 (dispatch), #625 (exec_child), #626 (path).
 - Related fix: #670 (NUL-termination in shell _start before tokenize).
-- Files: `src/user/shell.pdx` (_start), `tools/gates/verify-user-shell.sh` (checks 11–12).
+- Files: `src/user/shell.pdx` (_start), `tools/gates/rules/canaries.tsv` (`[shell/reader]`).

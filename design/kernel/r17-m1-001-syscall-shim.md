@@ -13,8 +13,8 @@ blocks:
   - "R17.M2 init (#616+), R17.M3 shell (#622+), R17.M4 builtins (#630+)"
 touching:
   - src/user/syscall_shim.pdx                     (extend from 4 → 13 wrappers)
-  - tools/gates/verify-syscall-shim.sh                  (new: build-time byte-pattern canary)
-  - tools/build/build-user.sh                           (add verify-syscall-shim.sh invocation post-link)
+  - tools/gates/rules/canaries.tsv                (new [libc/shim] rows: build-time byte-pattern canary)
+  - tools/build/build-user.sh                     (runs the canary post-link)
   - design/kernel/r17-m1-001-syscall-shim.md      (this doc)
   - design/user/syscall-table.md                  (addendum: reconcile "13" figure with SC+ freeze)
 related:
@@ -404,95 +404,16 @@ Runtime exercise of every wrapper against a live kernel lands as
 kernel-side witness — the smoke fingerprint is byte-identically green
 after this landing.
 
-### 4.1 `tools/gates/verify-syscall-shim.sh` (new)
+### 4.1 The `[libc/shim]` canary
 
-```bash
-#!/usr/bin/env bash
-# Byte-pattern canary for src/user/syscall_shim.pdx (R17-M1-001 / #610).
-# Verifies each wrapper compiles to the exact SysV→SYSCALL trampoline.
-set -euo pipefail
+The `[libc/shim]` rows in `tools/gates/rules/canaries.tsv` pin each wrapper's bytes to the
+§3.2/§3.3 templates; `tools/gates/canary.py` runs them and prints `R17 SYSCALL SHIM OK`.
+A row that drifts refuses to green the build.
 
-ELF="${1:-build/user/shell.elf}"
-FAIL=0
+### 4.2 Where it runs
 
-# Expected pattern per wrapper: {name, hex_id, has_shuffle}.
-# hex_id is the 2-hex-digit form of the imm32's low byte (bytes 2..5 of the
-# `mov rax, imm32` are the little-endian imm32; low byte carries the ID).
-declare -a WRAPPERS=(
-    "sys_read           00 no"
-    "sys_write          01 no"
-    "sys_open           02 no"
-    "sys_close          03 no"
-    "sys_cap_invoke     04 no"
-    "sys_debug_puts     0c no"
-    "sys_dup2           20 no"
-    "sys_getpid         27 no"
-    "sys_fork           38 no"
-    "sys_execve         3b no"
-    "sys_exit           3c no"
-    "sys_wait4          3d yes"
-    "sys_exit_thread    3c no"
-)
-
-for row in "${WRAPPERS[@]}"; do
-    read -r name id shuffle <<< "$row"
-
-    # Extract the wrapper's bytes via objdump.
-    bytes=$(objdump -d --no-show-raw-insn=no -M intel "$ELF" \
-        | awk -v sym="$name" 'BEGIN{seen=0} /^<'"$name"'>:|:$/ {
-              if ($0 ~ "<"sym">:") seen=1; else if (seen) exit
-          } seen && /^[[:space:]]*[0-9a-f]+:/ {
-              # trim address, keep hex bytes column
-              sub(/^[[:space:]]*[0-9a-f]+:[[:space:]]*/, "");
-              # keep only the hex-bytes column (before the mnemonic)
-              n=split($0, f, /  +/); printf "%s ", f[1]
-          }' | tr -s ' ' | tr -d '\n' | tr '[:upper:]' '[:lower:]')
-
-    if [[ "$shuffle" == "yes" ]]; then
-        want="49 89 ca 48 c7 c0 $id 00 00 00 0f 05 c3"
-    else
-        want="48 c7 c0 $id 00 00 00 0f 05 c3"
-    fi
-
-    # Normalize spacing.
-    got=$(echo "$bytes"  | tr -s ' ')
-    exp=$(echo "$want"   | tr -s ' ')
-
-    if [[ "$got" == "$exp"* ]]; then
-        echo "[ok]   $name: $exp"
-    else
-        echo "[FAIL] $name"
-        echo "         want: $exp"
-        echo "         got : $got"
-        FAIL=1
-    fi
-done
-
-if [[ $FAIL -eq 0 ]]; then
-    echo "R17 SYSCALL SHIM OK"
-    exit 0
-else
-    echo "R17 SYSCALL SHIM FAIL"
-    exit 1
-fi
-```
-
-The awk fragment for symbol extraction is defensive but not rocket
-science; the implementer may prefer a `readelf --syms` +
-`dd if=shell.bin bs=1 skip=<offset> count=13` two-liner. Either
-approach lands the same guarantee — pin the byte pattern, refuse to
-green the build if the assembler drifts.
-
-### 4.2 `tools/build/build-user.sh` — add verifier invocation
-
-Two-line append at the end of `build-user.sh`:
-
-```bash
-echo "[verify-user] byte-pattern canary on shell.elf"
-"${REPO_ROOT}/tools/gates/verify-syscall-shim.sh" "${BUILD_DIR}/shell.elf"
-```
-
-Failing canary means non-zero exit from `build-user.sh`. The
+`tools/build/build-user.sh` runs `canary.py libc shell` after linking `shell.elf`, so a failing
+canary means non-zero exit from `build-user.sh`. The
 pre-push hook (per `feedback_paideia_os_no_cicd.md` — no CI/CD;
 verification is local) picks up the failure locally before the
 commit propagates.
@@ -546,7 +467,7 @@ This addendum is 8 lines and closes the "13" question permanently.
 | File                                                          | LOC delta |
 |---------------------------------------------------------------|-----------|
 | `src/user/syscall_shim.pdx` (extend 4 → 13 wrappers)          | +170      |
-| `tools/gates/verify-syscall-shim.sh` (new)                          | +65       |
+| byte-pattern canary (now `[libc/shim]` rows)                  | +65       |
 | `tools/build/build-user.sh` (append verifier invocation)            | +3        |
 | `design/user/syscall-table.md` (§8 addendum)                  | +8        |
 | `design/kernel/r17-m1-001-syscall-shim.md` (this doc)         | +410      |
@@ -669,7 +590,7 @@ past ~25 wrappers (mmap, ioctl, signal, epoll analogs, …).
   boot fingerprint.
 - **No cross-repo escalation expected.** paideia-as ships every
   needed encoding. If a wrapper's byte pattern comes out different
-  from §4.1's `want` string, the escalation is against the current
+  from its `[libc/shim]` row, the escalation is against the current
   paideia-as (find why `mov rax, N` regressed, file
   paideia-as issue, bump submodule) — but no upstream gap is
   anticipated because the R13 shim already emits identical bytes.
@@ -728,12 +649,10 @@ Known follow-ups (not blockers for #610):
   rcx` (also impossible — the shuffle is semantically required),
   the wrapper breaks. Both scenarios are outside the physical
   possibility of the ABI; the risk is theoretical only.
-- **Canary false negative.** If the objdump output format changes
-  across binutils versions, `verify-syscall-shim.sh`'s awk parser
-  fails to extract bytes and the canary passes vacuously (no rows
-  to check). Mitigation: the script MUST exit non-zero if it finds
-  zero wrappers in the ELF (add a sanity assertion after the loop:
-  `[[ ${#WRAPPERS[@]} -eq $matched ]] || exit 1`).
+- **Canary false negative.** If the disassembly format changes, a
+  row could stop matching anything and pass vacuously. Mitigation:
+  `canary.py` runs every row against a seeded violation, so a row
+  that cannot fail fails the gate.
 
 ## 10. References
 

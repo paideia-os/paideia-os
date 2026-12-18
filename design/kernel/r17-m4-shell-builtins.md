@@ -199,25 +199,10 @@ The `cwd_init` call must occur immediately after `dispatch_init` and before the 
 
 ## 8. Verifier Coverage
 
-**Script**: `tools/gates/verify-user-builtins-m4.sh`
-
-**Marker**: `R17 BUILTINS M4 OK` / `R17 BUILTINS M4 FAIL`
-
-**35 checks**:
-
-1. Symbol presence: pwd_builtin, help_builtin, env_builtin, dec_parse, cwd_init.
-2. .bss sizes: builtin_descs (0x40), echo_emit_nl (0x8), _cwd_buf (0x100).
-3. Rodata byte sequences: pwd_name, help_name, env_name, env_path_msg, help_sep.
-4. dispatch_init size ≥ 0x90 and writes builtin_count=5.
-5. _start calls cwd_init exactly once.
-6. cwd_init PC ordering (after dispatch_init, before shell_read_line).
-7. echo_builtin: references echo_emit_nl, contains cmp 0x2d and cmp 0x6e.
-8. exit_builtin: calls dec_parse.
-9. dec_parse: contains cmp 0x30, cmp 0x39, shl 0x3.
-10. pwd_builtin: references _cwd_buf, calls puts_new and sys_write.
-11. help_builtin: references builtin_names/descs/count, calls sys_write ≥2, puts_new ≥2, backward jmp.
-12. env_builtin: calls sys_write exactly once.
-13. #1248 hygiene: no `cmp al,` in new functions.
+The `[shell/builtins]` rows in `tools/gates/rules/canaries.tsv` (run from `tools/build/build-user.sh`)
+cover the new symbols, their `.bss`/rodata layout, the table growth in `dispatch_init`, the `cwd_init`
+ordering in `_start`, each builtin's call shape, and #1248 hygiene. Each row's reason column says what it
+guards.
 
 ## 9. Effect Sets & Capabilities
 
@@ -249,6 +234,6 @@ Deferred to a future issue (post-`sys_stat` landing):
 
 **References**:
 - [R17-M3-004: Shell Builtin Dispatch](r17-m3-004-shell-builtin-dispatch.md)
-- [Softarch Brief](../softarch/r17-shell-batch.md)
+- Softarch Brief: r17-shell-batch (not in tree)
 - [Paideia-as Issue #1248](https://github.com/anthropics/paideia-as/issues/1248)
 - [PaideiaOS Issue #632: cd builtin](https://github.com/PaideiaOS/paideia-os/issues/632)

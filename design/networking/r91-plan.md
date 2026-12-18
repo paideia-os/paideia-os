@@ -845,10 +845,10 @@ lease pool from `10.0.2.15`), DNS (`10.0.2.3`), and `hostfwd` port
 forwarding for the HTTP witness — no external network access is required
 to run any witness in this plan.
 
-**Opt-in, not unconditional**: per §12 (R98.M1-002), the full networking
-smoke lane is gated behind `PAIDEIA_NET_SMOKE=1`, matching the existing
-`PAIDEIA_R72_TCP=1` precedent — real-NIC QEMU boots are slower and more
-timing-sensitive (DHCP/DNS round-trips) than the rest of the smoke suite.
+**Opt-in, not unconditional**: per §12 (R98.M1-002), the networking lane
+is not in the push gate's smoke list — real-NIC QEMU boots are slower and
+more timing-sensitive (DHCP/DNS round-trips) than the rest of the suite.
+Run it with `bash tools/run-smoke.sh boot_net_smoke`.
 
 ---
 

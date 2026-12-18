@@ -156,15 +156,15 @@ refusal into its existing OOM rollback. The pid-0 refusal is not decorative:
 `(0 - 1) << 12` is `0xFFFFFFFFFFFFF000`, which lands the slab one slot **below**
 the pool base, and a `jae MAX_PIDS` bound alone does not stop it.
 
-### 6.3 `tools/gates/verify-task-pool-bounds.sh`
+### 6.3 The `[task-pool-bounds]` rules
 
-Runs beside `no-aml-lint`, `fingerprint-coverage` and `cap-stride`, before any
-assembler work. Checks: internal consistency of the constants; **the assertion**
+Rows tagged `[task-pool-bounds]` in `tools/gates/rules/bounds.tsv`, `asm.tsv` and
+`require.tsv`, checked by `tools/gates/verify-rules.py` before any assembler work. Checks: internal consistency of the constants; **the assertion**
 `pool_bytes >= MAX_PIDS * TASK_SLOT_BYTES`; the declared array literal against
 `TASK_POOL_QWORDS`; `_pid_table` / `_pid_gen` entry counts; all four pid bounds
 in the file (value **and** `jae`-not-`ja`); `task_slab_of_pid`'s shift and its
 pid-0 refusal; every `rep_stosq` width; `max(TASK_OFF_*) + 8` against the
-struct; the 18 standalone slabs; and the two sibling pid-indexed arrays
+struct; the standalone slabs; and the two sibling pid-indexed arrays
 (`_task_kernel_stacks`, `_task_xsave_areas`) against the same `MAX_PIDS`.
 
 Mutation-tested — nine induced divergences, each caught, each tagged
@@ -249,7 +249,7 @@ the refusal on `_pid_table[pid] != 0` belongs to a `#1583` follow-up.
 
 * `src/kernel/core/sched/task_pool.pdx` — the geometry constants and
   `task_slab_of_pid`
-* `tools/gates/verify-task-pool-bounds.sh` — the gate
+* `[task-pool-bounds]` in `tools/gates/rules/{bounds,asm,require}.tsv` — the gate
 * `tests/kernel/sched/task_pool_bounds.pdx` — the witness
 * `design/kernel/task-struct-layout.md` — the 2224-byte struct freeze
 * `src/kernel/core/sched/ap_bringup.pdx` §"Storage layout" — the same

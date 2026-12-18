@@ -2,10 +2,9 @@
 
 **Wave:** ο (hygiene) **Repo:** paideia-os (monorepo)
 **Files:** `tools/build/build-user.sh`, `tools/build.sh` (r64v2-tools block,
-~line 209 onward), `tools/image/build-image.sh`, `tools/image/mkimage.sh`.
+~line 209 onward), `tools/image/mkimage.sh`.
 
-**Status:** no image builder calls `build-user.sh` now (`build-image.sh` is deleted;
-`mkimage.sh` runs only `tools/build.sh` and `build-uefi-stub.sh`). The stash guards only
+**Status:** no image builder calls `build-user.sh` now (`mkimage.sh` runs only `tools/build.sh` and `build-uefi-stub.sh`). The stash guards only
 a developer running `build-user.sh` by hand.
 
 ## 1. The bug
@@ -18,8 +17,8 @@ submodules and copies each tool's real (or stub, on link failure)
 `.elf` into `build/user/<name>.elf` so `tools/build/userbin_embed.S`'s
 `.incbin` lines can find them.
 
-`tools/image/build-image.sh` (the R28 MVP image builder) and `tools/image/mkimage.sh`
-both orchestrate a build pipeline that:
+The image builders of the time (the R28 MVP builder, since folded into
+`tools/image/mkimage.sh`) orchestrated a build pipeline that:
 
 1. Runs `tools/build.sh` in full (which performs the sequence above,
    ending with `build/user/{mkfs,mount,umount}.pdxfs.elf` staged).
@@ -37,8 +36,7 @@ rebuild logic for the satellite tools (that logic lives entirely in
 `tools/build.sh`'s r64v2-tools block, which step 2 does not re-run),
 so the wipe silently deletes `mkfs.pdxfs.elf` / `mount.pdxfs.elf` /
 `umount.pdxfs.elf` with nothing to replace them. Any image assembled
-downstream of that pipeline (`build-image.sh` phase 4/5,
-`mkimage.sh`'s own rootfs/ESP steps) then embeds or seeds a rootfs
+downstream of that pipeline (the image builder's rootfs/ESP steps) then embeds or seeds a rootfs
 missing those three tools, with no build failure to flag it — the
 `.elf` files are just quietly absent.
 
@@ -47,7 +45,7 @@ missing those three tools, with no build failure to flag it — the
 `build-user.sh`'s wipe-and-rebuild-from-scratch pattern is correct
 **in isolation** — it guarantees the userland set it owns never goes
 stale. The bug is specifically that a second script
-(`build-image.sh`/`mkimage.sh`) calls it a second time, after a
+(the image builder) calls it a second time, after a
 different script (`build.sh`) has already populated the same output
 directory with artifacts `build-user.sh` itself did not produce and
 does not know how to reproduce. `build-user.sh` cannot assume it owns
@@ -68,15 +66,15 @@ which collide with the glob). A `trap ... EXIT` cleans up the scratch
 directory unconditionally.
 
 This is intentionally a narrow, defensive fix scoped to
-`build-user.sh` rather than a change to the calling order in
-`build-image.sh`/`mkimage.sh`, because:
+`build-user.sh` rather than a change to the calling order in the
+image builder, because:
 
 - `build-user.sh` is the shared dependency both the full
   `tools/build.sh` pipeline and the standalone image-builder pipelines
   invoke; fixing it once at the shared choke point protects every
   caller, present and future, rather than requiring each orchestrator
   script to remember to reorder or skip a redundant call.
-- Reordering `build-image.sh`/`mkimage.sh` to call `build-user.sh`
+- Reordering the image builder to call `build-user.sh`
   *before* `build.sh`'s r64v2-tools block runs is not available to
   those scripts anyway, since `tools/build.sh` is invoked as one
   opaque unit (`bash tools/build.sh`) — there is no hook to run the
@@ -88,11 +86,8 @@ This is intentionally a narrow, defensive fix scoped to
 
 ## 4. What this does NOT fix
 
-- It does not make `build-image.sh`/`mkimage.sh` skip their own
-  redundant `build-user.sh` invocation — that call still rebuilds the
-  generic userland set a second time (harmless, just extra work; the
-  cost is a handful of `.pdx` files compiling twice per full
-  `build-image.sh` run).
+- It did not make the image builder skip its own redundant
+  `build-user.sh` invocation; `mkimage.sh` later dropped that call.
 - It does not change `tools/build.sh`'s own STAMP-based incremental
   no-op logic (lines 22-54) or the r64v2-tools block's own
   `SAT_STAMP`-based incremental skip; both are orthogonal to this
@@ -102,9 +97,8 @@ This is intentionally a narrow, defensive fix scoped to
 
 This change is a shell-script edit with no `.pdx`/kernel surface —
 verification is `bash tools/build.sh` (must still complete and stage
-all three satellite `.elf` files) followed by
-`bash tools/image/build-image.sh` (must complete with all three satellite
-`.elf` files still present in `build/user/` after its own standalone
-`tools/build/build-user.sh` step, where before this fix they would be
-missing). Per this org's build discipline, that verification pass is
+all three satellite `.elf` files) followed by a standalone
+`bash tools/build/build-user.sh` (all three satellite `.elf` files must
+still be present in `build/user/` afterwards, where before this fix they
+would be missing). Per this org's build discipline, that verification pass is
 run by the invoking session, not authored inline in this document.

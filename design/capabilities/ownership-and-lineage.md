@@ -2,8 +2,8 @@
 
 **Round.** R31.M1 — closes #1587 and #1589 together.
 **Status.** Decided. Implemented by `src/kernel/core/cap/table.pdx`,
-`src/kernel/core/cap/owner.pdx`, the `[cap-stride]` gate in
-`tools/build.sh`, and witnessed by `tests/kernel/cap/owner_sweep_synth.pdx`.
+`src/kernel/core/cap/owner.pdx`, the `[cap-stride]` rows in
+`tools/gates/rules/`, and witnessed by `tests/kernel/cap/owner_sweep_synth.pdx`.
 
 ---
 
@@ -343,7 +343,8 @@ This is filed forward, not resolved here.
 ### 4.2 The `[cap-stride]` gate
 
 In the shape of the existing `[gpio-pin-confine]` and `[fw-session-confine]`
-arity pins, in `tools/build.sh`, so a future divergence is a **build
+arity pins (all now rows in `tools/gates/rules/`, checked by `tools/gates/verify-rules.py`),
+so a future divergence is a **build
 failure** rather than a memory-corruption bug. Five independent halves:
 
 1. **Declarations.** `cap_table : [u64; 768]`, `cap_owner : [u64; 256]`, and
@@ -380,11 +381,11 @@ failure** rather than a memory-corruption bug. Five independent halves:
    through a tracked base is refused for every form and needs an explicit
    `// [cap-stride-ok: <reason>]` annotation; the tree currently needs none.
 
-Half 5 is a **bounded scan, not a dataflow analysis**, and the gate's own
-header enumerates what it cannot see — writes after a `call`, past a label,
-beyond an 80-line window, or through a base that was parked in memory. The
-bound is written down there rather than left to be discovered, which is the
-lesson #1591 taught about half 4.
+Half 5 is a **bounded scan, not a dataflow analysis**. Its stop conditions in
+`tools/gates/verify-rules.py` (`CAP_STOP`, `CAP_LABEL`, `CAP_WINDOW`) name what it cannot
+see — writes after a `call`, past a label, beyond the window, or through a base that
+was parked in memory. The bound is written down rather than left to be discovered,
+which is the lesson #1591 taught about half 4.
 
 Non-vacuity of each half is demonstrated by mutation; the induced failures
 and their tags are recorded in the commit message. Half 5 has its own
@@ -506,8 +507,7 @@ here.
 | `src/kernel/core/cap/revoke.pdx` | `cap_revoke` delegates to `cap_revoke_slot`; TODO corrected. **Currently has no caller** — see below |
 | `src/kernel/core/loader/seed_caps.pdx` | stamps `(pid, gen)` from the previously-unused `task_ptr` |
 | `src/kernel/core/driver/process_death.pdx` | `driver_death_notify` runs the sweep between steps 1 and 2 |
-| `tools/build.sh` | invokes the `[cap-stride]` gate |
-| `tools/gates/verify-cap-stride.sh` | the gate itself, five halves (§4.2) |
+| `tools/gates/rules/{asm,bounds,require,pins}.tsv` | the `[cap-stride]` rows: the five halves (§4.2) |
 | `tests/kernel/cap/owner_sweep_synth.pdx` | the composed five-kind witness, plus the slot-reuse witness (§2.3.1) |
 
 ### 8.1 `cap_revoke(handle)` is unreachable, and that is stated rather than implied

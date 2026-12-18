@@ -39,7 +39,7 @@ Three concerns argued for a layer separate from the cap-decl gate:
   2. **Error-code namespace.** Cap-decl faults carry the cap-shape
      reason (UNDECLARED, RIGHTS_WIDEN). Version-gate faults carry the
      ABI reason (VERSION_MISMATCH plus parse errors). A single band
-     per gate keeps `tools/gates/verify-fingerprint-coverage.sh` and the
+     per gate keeps `tools/gates/verify-fingerprint-coverage.py` and the
      downstream `PdsErr::*` surface uniform.
 
   3. **Reusability.** The parser accepts a byte-range `(ptr, len)` and
@@ -150,10 +150,9 @@ at `LEVEL_WARN`. All parse errors return silently (caller-contract
 violations; the surrounding R131 pds-loader surfaces them as its own
 `PdsErr::*` value).
 
-The tag string "pds version ok" uses lowercase `ok` deliberately: the
-`tools/gates/verify-fingerprint-coverage.sh` `OK_TOK` regex matches only
-bare uppercase `OK` as a word token, so this tag bypasses the asserted-
-marker extractor. Same posture as R133.M2's `pds.cdg: ok` and R133.M3's
+The tag string "pds version ok" uses lowercase `ok` deliberately:
+`tools/gates/verify-fingerprint-coverage.py` tracks only a whole-word
+uppercase `OK`, so this tag is not an asserted marker. Same posture as R133.M2's `pds.cdg: ok` and R133.M3's
 `pds import graph ok`. A future smoke that pins this fingerprint does
 so via a plain substring assertion in its golden file.
 
@@ -301,6 +300,6 @@ The fingerprint on success is `pds version ok required=<rm> have=<hm>`
   * `src/kernel/core/pds/caps_decl_gate.pdx` — R133.M2
   * `src/kernel/core/pds/import_graph.pdx` — R133.M3
   * `design/kernel/pds-import-graph.md` — R133.M3 design doc
-  * `tools/gates/verify-fingerprint-coverage.sh` — OK_TOK regex semantics
+  * `tools/gates/verify-fingerprint-coverage.py` — which markers it tracks
   * `feedback_pdx_encoder_pitfalls` — encoder discipline
   * `feedback_paideia_as_version_discipline` — version-bump cadence

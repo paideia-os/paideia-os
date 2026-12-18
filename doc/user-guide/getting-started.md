@@ -25,7 +25,7 @@ Packages the host must provide:
 
 - `git` (with submodule support)
 - `bash` (4.x or newer)
-- `python3` (used by `tools/bootstrap_r7.py` and by build helpers)
+- `python3` (used by the gates under `tools/gates/` and by build helpers)
 - `qemu-system-x86_64` (any version supporting `-machine q35` and the
   emulated NVMe device)
 - `binutils` (for GNU `ld`; PaideiaOS links its own ELF)
@@ -87,26 +87,25 @@ bash tools/build.sh
 Expected output (trailing lines):
 
 ```
-[fingerprint-coverage] tools/gates/verify-fingerprint-coverage.sh
-[init-handoff] tools/gates/verify-init-handoff.sh
-[file-id-hardcodes] tools/gates/verify-file-id-hardcodes.sh
-[build] paideia-as boot/entry.pdx -> boot/entry.o
-[link]  ld -T link.ld -> kernel.elf
-[ok]    build/kernel.elf
+[link] ld -T link.ld -> kernel.elf
+[ok] build/kernel.elf
 ```
 
-`tools/build.sh` runs roughly forty confinement and audit gates before it
-lets a link succeed. The four you will hit most often are:
+`tools/build.sh` runs every gate that needs only the tree and the build
+before it lets a link succeed; a failing one prints `[FAIL] <reason>`.
+The ones you will hit most often are:
 
-- `ec_confine_one` — one-writer-per-symbol static enforcement; a link that
-  would let two modules write the same symbol is refused.
-- Fingerprint-coverage gate (`#1578`, in
-  `tools/gates/verify-fingerprint-coverage.sh`) — every literal `... OK` string
-  the kernel emits must be pinned in a boot-mode golden file OR appear in
-  the script's allowlist. Failure prints `[FAIL] unwitnessed boot
-  fingerprint (#1578 gate)`.
-- `verify-file-id-hardcodes.sh` — no hand-written file-id integers.
-- `verify-init-handoff.sh` — the ring-3 handoff contract stays intact.
+- Source and object rules (`tools/gates/verify-rules.py` over
+  `tools/gates/rules/*.tsv`) — for example, `confine.tsv` lets only the
+  listed objects write a single-writer symbol, `[file-id]` forbids
+  hand-written file-id integers, and `[init-handoff]` keeps the ring-3
+  handoff contract intact. Each row states its reason.
+- Fingerprint coverage (`tools/gates/verify-fingerprint-coverage.py`) —
+  every `OK` marker the tree can print must be asserted by a golden, or
+  carry a row in `tools/gates/rules/fingerprint-allowlist.tsv`.
+- Artifact canaries (`tools/gates/canary.py` over
+  `tools/gates/rules/canaries.tsv`) — byte patterns the linked kernel and
+  user binaries must keep.
 
 A green build ends with `[ok] build/kernel.elf`. Everything below assumes
 that file exists.
@@ -160,9 +159,8 @@ Override with the `DISK_IMAGE_PATH` env var.
 Environment variables that flow into `tools/image/mkfs-pdxb.sh`:
 
 - `PDXB_IMAGE_SIZE_MIB` — image size in MiB. The wrapper defaults to 64
-  MiB, but `run-smoke.sh` forces 128 MiB (the design §2.1 floor) when it
-  drives the wrapper itself. Override on the smoke path with
-  `DISK_IMAGE_SIZE_MIB` if you need larger.
+  MiB; `run-smoke.sh` passes 128 MiB (the design §2.1 floor) unless you
+  set it.
 - `PDXB_UUID` — 32-hex-char UUID for the superblock. Unset: the mkfs
   binary derives one from repo HEAD.
 - `PDXB_SIG_KEY` — path to an ML-DSA-65 signing key. Unset: the binary
@@ -313,12 +311,10 @@ witness:
 bash tools/run-smoke.sh boot_r53_round_trip
 ```
 
-The meta-mode internally runs:
-
-```
-tools/run-smoke.sh --with-disk --wipe boot_r53_round_trip_phase1
-tools/run-smoke.sh --with-disk        boot_r53_round_trip_phase2
-```
+It is a `seq` row in `tools/smoke/modes.tsv` that runs
+`boot_r53_round_trip_phase1` (profile `pdxb-fresh`: the image is re-mkfs'd
+first) and then `boot_r53_round_trip_phase2` (profile `pdxb`: the same
+image, kept).
 
 Phase 1 (from `tests/r53/round-trip-phase1.golden`):
 
@@ -343,18 +339,11 @@ ROUND TRIP PHASE2 OK
 Success closer:
 
 ```
-smoke: boot_r53_round_trip meta-mode passed (phase1+phase2 clean)
+smoke: boot_r53_round_trip passed (boot_r53_round_trip_phase1 boot_r53_round_trip_phase2)
 ```
 
-The pre-push hook opts into the round-trip only when the operator sets:
-
-```sh
-export PAIDEIA_R53_DISK=1
-```
-
-Without that env, pre-push runs the substrate arms and skips the
-disk-attached ones. Set it in your shell profile once you have real NVMe
-smoke passing locally.
+The pre-push hook does not run the disk-attached modes; run them by hand
+when you change the block or PdxFS paths.
 
 ---
 
@@ -464,11 +453,11 @@ the design contract is in `design/terminal/semantic-shell.md`.
 must declare `module XY = structure { ... }`. Fix the module header;
 this is not a build-system bug.
 
-**`[FAIL] unwitnessed boot fingerprint (#1578 gate)`.** Every literal
-`... OK` string the kernel emits must be either pinned in a boot-mode
-golden under `tests/r*/` or added to the allowlist in
-`tools/gates/verify-fingerprint-coverage.sh`. New witnesses always come with a
-new golden line; new debug prints get an allowlist entry.
+**`[FAIL] printed OK marker asserted by no golden`.** Every `OK` marker
+the tree can print must be asserted by a golden under `tests/`, or carry a
+row in `tools/gates/rules/fingerprint-allowlist.tsv`
+(`tools/gates/verify-fingerprint-coverage.py` prints which). New witnesses
+come with a new golden line; a marker no mode can reach gets a row.
 
 **Symbol collision at link time.** Two modules are writing the same
 symbol. Rename with a unique per-module prefix; the historical example
@@ -483,10 +472,9 @@ fire and the runner is waiting for a later one. Do not trust the golden's
 diagnostic in this case — grep the raw serial log directly. Kill QEMU
 with `Ctrl-A X` and dump the last hundred lines.
 
-**`smoke: --with-disk requested but mkfs-pdxb binary is not built yet`.**
+**`smoke: mkfs-pdxb binary not built`.**
 The userspace mkfs tool at `src/tools/mkfs-pdxb/` has not been built.
-Run `bash tools/build/build-user.sh` (or a full `bash tools/build.sh`) so
-`build/tools/mkfs-pdxb` exists, then retry.
+Run `bash tools/build.sh` so `build/tools/mkfs-pdxb` exists, then retry.
 
 **`SIG KEY HASH STUB`.** Expected under paideia-as 0.21 — the BLAKE3
 primitive is not yet available so the mkfs binary writes an all-zero
@@ -506,23 +494,17 @@ Full narrative + real-hardware (Thinkpad T14 G4) bring-up steps live in
 `design/roadmap/r19-t14-g4-boot-guide.md`; this section covers only the
 QEMU+OVMF loop.
 
-Build the ESP image. It runs `tools/build.sh` and `tools/build/build-uefi-stub.sh`
-first; add `--skip-builds` to use `build/` as it is:
-
-```sh
-bash tools/image/mkimage.sh esp   # → build/uefi/paideia-esp.img (64 MiB FAT32)
-```
-
 Boot it under QEMU + OVMF:
 
 ```sh
-bash tools/smoke/run-uefi-ovmf.sh
+bash tools/run-smoke.sh boot_uefi_ovmf
 ```
 
-The script auto-discovers OVMF firmware across distro layouts (Debian's
-split `OVMF_CODE_4M.fd`/`OVMF_VARS_4M.fd`, Fedora's `edk2-ovmf` paths, a
-merged `OVMF.fd`, or `PAIDEIA_UEFI_OVMF_CODE`/`_VARS` overrides for a
-custom edk2 build). If no firmware is found it exits 77 (SKIP) rather
+The smoke builds the ESP image (`tools/image/mkimage.sh esp`, which writes
+`build/uefi/paideia-esp.img`) when it is missing or older than the kernel
+or the stub. It finds OVMF in the usual distro paths; `PAIDEIA_OVMF` and
+`PAIDEIA_OVMF_VARS` override them for a custom edk2 build
+(`tools/smoke/qemu.sh`). If no firmware is found it exits 77 (SKIP) rather
 than failing — install it with:
 
 ```sh
@@ -532,8 +514,8 @@ sudo pacman -S edk2-ovmf       # Arch
 ```
 
 **Current expected fingerprint (R19.M5):** the single line
-`paideia boot: entry ok`, pinned in `tests/expected-r19-ovmf.golden` and
-read by `run-uefi-ovmf.sh` as its default `EXPECTED_MARKER`. This is
+`paideia boot: entry ok`, the `boot_uefi_ovmf` row's golden
+(`tests/expected-r19-ovmf.golden`). This is
 `efi_main`'s `ConOut->OutputString` banner — proof the stub loaded and
 ran under OVMF's boot services. The stub's finalizer then jumps to the
 LMA-resolved `kernel_main_uefi`, but at M5 nothing has loaded
@@ -542,11 +524,8 @@ ELF at `/paideia/kernel.elf` for the *future* R20 loader to consume, not
 M5 itself), so the CPU runs off the rails into firmware data and OVMF's
 own exception handler eventually catches a `#UD`/`#GP`/`#PF`. That is
 the correct, fully-expected M5 outcome — not a regression. Once the R20
-ELF loader lands, re-run with the deeper marker:
-
-```sh
-PAIDEIA_UEFI_OVMF_MARKER="UEFI kernel_main entered" bash tools/smoke/run-uefi-ovmf.sh
-```
+ELF loader lands, the deeper marker `UEFI kernel_main entered` goes into
+that golden.
 
 This is opt-in in the pre-push hook (`.githooks/pre-push`) behind
 `PAIDEIA_UEFI_OVMF=1` — set it before pushing to gate on the OVMF

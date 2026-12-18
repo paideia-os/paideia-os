@@ -4,7 +4,7 @@
 **Date drafted:** 2026-09-03.
 **Vantage:** Post `R91-XREPO.M1` (satellites produce runnable ELFs, 0 unresolved refs), post `libpdx-argv v1.1.0` cascade (nine real consumers), monorepo at 0 open issues. Both wave-plan artefacts (`design/roadmap/next-wave-synthesis.md` for the 581 driver+GUI issues; `design/roadmap/persistent-home-wave.md` for the R106–R109 multi-user substrate) are frozen and cross-referenced.
 **Scope:** 47 GitHub repos in the `paideia-os` org, ~470 open issues today, ~581 next-wave issues to be filed, four cascade waves (Wave 0 through Wave 3), two coordinated cross-repo cascades (R106–R109 persistent-home, R110-XREPO semantic-pipe 2.0), an estimated 6–8 weeks wall-clock at the current continuous-loop tempo.
-**Consumed artefacts:** `ECOSYSTEM_STATUS.md` (2026-09-02 refresh), `design/library-status.md`, `design/roadmap/next-wave-synthesis.md`, `design/roadmap/persistent-home-wave.md`, `.plans/next-round-issue-map.tsv` shape (from prior `tools/gh-bootstrap-next-round-issues.sh` precedent).
+**Consumed artefacts:** `ECOSYSTEM_STATUS.md` (2026-09-02 refresh), `design/library-status.md`, `design/roadmap/next-wave-synthesis.md`, `design/roadmap/persistent-home-wave.md`, `.plans/next-round-issue-map.tsv` shape (shape of the earlier next-round issue manifests).
 **Locked design bias:** novel-clean research-backed choices over POSIX/Unix inheritance; content-addressed identity (ML-DSA-65 keypairs, `/system/users/<pk_fp>.pdxuser`, `/home/<pk_fp>/`); capability-first (no ambient auth, no uid/gid).
 
 ---
@@ -219,7 +219,7 @@ Grand total to file in Phase A: **581 core + 5 v0.33 + 15 R106 + 5 misc + 3 paid
 
 ### 4.2 How they get filed — scripted, not manual
 
-Extend the existing precedent (`tools/gh-bootstrap-issues.sh`, 1951 lines; `tools/gh-bootstrap-next-round-issues.sh`, 627 lines). A new script `tools/gh-bootstrap-next-wave-issues.sh` reads a TSV manifest and creates milestones + issues idempotently. The manifest lives at `.plans/next-wave-issues.tsv`.
+The earlier `gh-bootstrap-*.sh` filing scripts are deleted (see git history). A new script `tools/gh-bootstrap-next-wave-issues.sh` reads a TSV manifest and creates milestones + issues idempotently. The manifest lives at `.plans/next-wave-issues.tsv`.
 
 **Manifest shape (`.plans/next-wave-issues.tsv`):**
 
@@ -235,7 +235,7 @@ paideia-as          v0.33-crypto-kdf             v0.33 argon2id intrinsic       
 ...
 ```
 
-**Script sketch (~200 lines new; reuses the existing `throttle`, `issue_exists`, `create_milestone` helpers from `gh-bootstrap-next-round-issues.sh`):**
+**Script sketch (~200 lines new; needs `throttle`, `issue_exists`, `create_milestone` helpers, which the deleted scripts held):**
 
 ```bash
 #!/usr/bin/env bash

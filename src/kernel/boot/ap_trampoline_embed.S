@@ -6,7 +6,7 @@
 #
 # The blob at build/ap_trampoline.bin is produced by tools/build.sh via
 # `as` + `ld -T src/kernel/boot/ap_trampoline.ld` + `objcopy -O binary` on
-# tools/ap_trampoline.S. See that file's header for the layout and
+# src/kernel/boot/ap_trampoline.S. See that file's header for the layout and
 # parameter-slot conventions.
 #
 # .rodata.ap_trampoline is placed by the kernel linker script's default

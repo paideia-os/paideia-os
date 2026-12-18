@@ -164,7 +164,7 @@ No changes to:
 - `tools/build/build-user.sh`, `tools/build/userbin_embed.S` (single init.elf).
 - `tools/run-smoke.sh` (no new mode in this landing; that's prereq #7 of #636).
 - Boot-stub `.S` files (no new global kernel symbols).
-- `tools/gates/verify-user-init.sh` (call counts use `>= 1`; ≥1 fork/execve/wait4 already covered).
+- The `[init/wait]` canary in `tools/gates/rules/canaries.tsv` (≥1 fork/execve/wait4 already covered).
 
 ---
 

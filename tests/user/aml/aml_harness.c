@@ -16,7 +16,7 @@
  * against. A boot witness at this milestone could only prove that the
  * code links — there is no runtime path that feeds it a DSDT yet. Proving
  * behaviour is worth more than proving linkage, so this is wired as a
- * build-time check (like tools/gates/verify-elaborator-negatives.sh) rather
+ * build-time check (tools/gates/verify-aml.sh runs it) rather
  * than as a QEMU witness.
  *
  * WHY A GUARD PAGE
@@ -5862,9 +5862,9 @@ static void test_region_fieldunit_store_is_real_now(void)
  *   privilege is not evidence. So the port path is pinned two other
  *   ways, both airtight and neither touching a port:
  *
- *     1. STRUCTURALLY. tools/gates/verify-aml-parser.sh disassembles
- *        aml_region.o and asserts that every `in` and `out` instruction
- *        lies inside those two functions and nowhere else.
+ *     1. STRUCTURALLY. The `[aml-port-io]` rows in tools/gates/rules/
+ *        opcodes.tsv disassemble the AML objects and assert that every `in`
+ *        and `out` instruction lies inside those two functions and nowhere else.
  *     2. BEHAVIOURALLY, via a discriminator that needs no transaction: a
  *        qword access through a real-port binding is refused with
  *        ACCESS_WIDTH, because no 8-byte port instruction exists. A

@@ -187,7 +187,8 @@ Order matters — each step compiles and boots before the next lands.
    turns a `nop`ped witness back into a live one and adds one line of
    fingerprint to the boot log.
 
-8. **Gate**: add a `tools/gates/verify-no-raw-mmio.sh` grep — reject any
+8. **Gate**: add a raw-MMIO grep (now the `[no-raw-mmio]` row in
+   `tools/gates/rules/forbid.tsv`) — reject any
    `mov rax, 0xFE[C-F]?????` or `mov rdi, 0xFE[C-F]?????` literal in
    `src/kernel/core/` outside `src/kernel/core/mm/mmio_map.pdx`, HPET
    context init, and the four early-boot manifest rows. This is the
@@ -257,8 +258,8 @@ No `EXC HALT` line. No `PF` fingerprint at kernel level. Every witness
 that was previously commented-out with an MMIO-window rationale is now
 active and passes. On T14 G4, the same log appears, differing only in the
 `n=` count of `PLATFORM MMIO EARLY OK` (T14 has extra ACPI-discovered
-IOAPICs) and in the ACPI table contents. The gate script
-`tools/gates/verify-no-raw-mmio.sh` returns zero. The comment at
+IOAPICs) and in the ACPI table contents. The `[no-raw-mmio]` rule
+passes. The comment at
 `witness/r30_platform.pdx` L6776–L6780 is deleted, along with every other
 "MMIO PA is outside the boot identity map" hedge in the tree.
 

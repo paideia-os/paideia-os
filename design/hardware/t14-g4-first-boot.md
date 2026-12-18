@@ -22,15 +22,10 @@ attached serial console, running the R28 MVP image
 
 - `design/roadmap/r19-t14-g4-boot-guide.md` — R19 UEFI-stub first-light
   (predecessor artifact, no kernel loaded).
-- `tools/hw/README.md` — NVMe HW witness (R24.M6 #908; GDB-driven).
-- `tools/hw/README.md` — xHCI + HID keyboard witness.
+- `tools/hw/README.md` — the hardware procedures: capture and scoring (§2)
+  and the hardware-smoke table (§4: NVMe, xHCI + HID keyboard, VMD, panic).
 - `design/kernel/serial-console-fallback.md` — the serial capture
   recipes this doc's §5 pulls from (#1003).
-- `tools/smoke/run-smoke-hw.sh` — the fingerprint verifier this doc's §6
-  hands off to (#1002).
-- `tools/hw/README.md` — R51.M8-006 (#1680) unified BDEV
-  HW witness; extends this doc's §6.1 with the mount+write+flush+
-  unmount+remount+read sequence against the internal NVMe device.
 
 **Non-goals.** Booting from internal NVMe (deferred to R25+ when the
 driver-attach path wires probe→identify→io_queues→mount into
@@ -219,25 +214,17 @@ Between step 7.1 and 7.4, the operator may also run:
 
 ## 8. Fingerprint verification
 
-After the operator sees the interactive chain end-to-end, run the
-harness fingerprint check against the captured log (assumes the
-capture tool wrote to a log file — `tio --log` or `cat > log`):
+After the operator sees the interactive chain end-to-end, score the
+captured log against `tests/expected-t14-fidelity.golden`
+(`tools/hw/README.md` §2):
 
 ```
-PAIDEIA_HW_SMOKE=1 PAIDEIA_HW_SMOKE_LOG=/tmp/paideia.log \
-    tools/smoke/run-smoke-hw.sh boot
+bash tools/hw/capture-t14-boot.sh --replay /tmp/paideia.log
 ```
 
-For a single-power-on end-to-end pass through boot + pdxfs + net
-verification:
-
-```
-PAIDEIA_HW_SMOKE=1 tools/smoke/run-smoke-hw.sh all
-```
-
-Fingerprint files under `tests/hw/expected-hw-{boot,pdxfs,net}.txt`
-are seeded from the first successful boot log — until they exist,
-`run-smoke-hw.sh` soft-skips (exit 77) rather than failing the run.
+`tools/hw/capture-t14-boot.sh` without `--replay` captures and scores in
+one pass. The per-subsystem rows (NVMe, keyboard, VMD, panic) are checked
+by hand against `tools/hw/README.md` §4.
 
 ---
 
@@ -344,7 +331,7 @@ After a clean run per §5–7:
 - `tools/image/mkimage.sh esp` — R28.M1 #999, ESP layout (branded
   `/EFI/PAIDEIA/` + fallback `/EFI/BOOT/`).
 - `tools/build/build-uefi-stub.sh` — R19 UEFI PE32+ stub.
-- `tools/smoke/run-smoke-hw.sh` — R28.M2 #1002, fingerprint verifier.
+- `tools/hw/capture-t14-boot.sh` — capture and fingerprint scoring.
 - `design/kernel/serial-console-fallback.md` — R28.M2 #1003, capture
   recipes.
 - `design/roadmap/r19-t14-g4-boot-guide.md` — R19 first-light

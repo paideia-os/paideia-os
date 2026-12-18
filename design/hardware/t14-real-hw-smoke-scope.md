@@ -109,7 +109,7 @@ step's pass):
    AND the boot log carries the M1-M7 fingerprint sequence through to
    a new `compositor desktop ok` marker (to be added alongside this
    wave's implementation, following the `[legacy: ...]` dual-form
-   discipline `tools/gates/verify-fingerprint-coverage.sh` expects).
+   discipline `tools/gates/verify-fingerprint-coverage.py` expects).
 3. **#2419 direct-scanout witness:** with only the terminal widget
    full-screen (no status bar, forcing the M4-018 single-plane path),
    confirm the boot log's GPU-path fingerprint reports direct-scanout

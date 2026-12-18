@@ -434,8 +434,8 @@ Fingerprint tags (OK-matching so the coverage gate indexes them):
 - `JAIL_SUPERVISOR DESTROY OK`
 - `JAIL_SUPERVISOR DESTROY REJ` (opaque)
 
-All four OK tags are allowlisted in `tools/verify-fingerprint-
-coverage.sh` with a retire-when-R135.M2-lands reason; the gate itself
+All four OK tags are allowlisted in
+`tools/gates/rules/fingerprint-allowlist.tsv` with a retire-when-R135.M2-lands reason; the gate itself
 is the honesty test — any OK fingerprint that becomes reachable from
 a production path will refuse to stay allowlisted.
 

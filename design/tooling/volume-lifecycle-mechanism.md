@@ -576,11 +576,9 @@ cmp rdi, 73; je dispatch_mount;
 cmp rdi, 74; je dispatch_umount;
 ```
 
-`tools/gates/verify-syscall-dispatch.sh` currently greps for
-`cmp.*0x3d` (61 = wait4) as the fingerprint.  That grep does not
-break because 61 is still in the chain.  The `TOTAL_CHECKS`
-counter (currently 15 per the comment at dispatch.pdx line 297)
-bumps to **17**.  Update in the same commit.
+The `[kernel/dispatch]` canary (`tools/gates/rules/canaries.tsv`)
+matches `cmp.*0x3d` (61 = wait4); it does not break because 61 is
+still in the chain.
 
 ### 5.2 `sys_mount` — signature + semantics
 
@@ -770,80 +768,14 @@ primitive already handles the shape uniformly.
 
 ## 7. QEMU smoke integration — extending `run-smoke.sh`
 
-### 7.1 New `--with-disk` flag
+### 7.1–7.3 Disk profiles and the `boot_r53_*` modes (as landed)
 
-Add before the mode dispatcher (`case "${EXPECTED}"`):
-
-```bash
-WITH_DISK=0
-WIPE_DISK=0
-DISK_IMAGE_PATH="${REPO_ROOT}/tests/qemu/disks/pdxb-root.img"
-DISK_IMAGE_SIZE_MIB="${PDXB_IMAGE_SIZE_MIB:-128}"
-
-# Parse leading flags (before the mode name)
-while [[ "${1:-}" =~ ^-- ]]; do
-    case "$1" in
-        --with-disk) WITH_DISK=1; shift ;;
-        --wipe)      WIPE_DISK=1; shift ;;
-        --) shift; break ;;
-        *) echo "smoke: unknown flag $1" >&2; exit 2 ;;
-    esac
-done
-EXPECTED="${1:-}"
-```
-
-### 7.2 Image lifecycle
-
-Before the `qemu-system-x86_64` launch:
-
-```bash
-if [[ ${WITH_DISK} -eq 1 ]]; then
-    if [[ ${WIPE_DISK} -eq 1 ]] || [[ ! -f "${DISK_IMAGE_PATH}" ]]; then
-        mkdir -p "$(dirname "${DISK_IMAGE_PATH}")"
-        if [[ -f "${DISK_IMAGE_PATH}" ]]; then rm -f "${DISK_IMAGE_PATH}"; fi
-        PDXB_IMAGE_SIZE_MIB="${DISK_IMAGE_SIZE_MIB}" \
-            "${REPO_ROOT}/tools/image/mkfs-pdxb.sh" --file "${DISK_IMAGE_PATH}" \
-                                              --size-mib "${DISK_IMAGE_SIZE_MIB}" \
-                                              --set-root-flag
-    fi
-    DISK_ARGS=(
-        -drive "file=${DISK_IMAGE_PATH},if=none,id=nvme0,format=raw"
-        -device "nvme,drive=nvme0,serial=PDXB0001,logical_block_size=4096,physical_block_size=4096"
-    )
-else
-    DISK_ARGS=()
-fi
-```
-
-Add `"${DISK_ARGS[@]}"` to both `timeout ${TIMEOUT} qemu-system-x86_64
-\` invocations (there are two — the standard and the SMP variant).
-
-### 7.3 New smoke modes
-
-Add to the mode dispatcher case:
-
-```bash
-    boot_r53_first_mount)
-        # R53.M4-001: first PDXB volume mount smoke.
-        # Requires --with-disk.
-        FINGERPRINT_MODE=1
-        FINGERPRINT_FILE="${REPO_ROOT}/tests/r53/first-mount.golden"
-        TIMEOUT=15
-        EXPECTED=""
-        [[ ${WITH_DISK} -eq 0 ]] && { echo "smoke: boot_r53_first_mount requires --with-disk" >&2; exit 2; }
-        ;;
-
-    boot_r53_round_trip)
-        # R53.M4-005: full round-trip: write file → clean umount →
-        # reboot → read file back → hash matches.  This is a
-        # TWO-QEMU-INVOCATION smoke (see §7.4).  Requires --with-disk.
-        FINGERPRINT_MODE=1
-        FINGERPRINT_FILE="${REPO_ROOT}/tests/r53/round-trip.golden"
-        TIMEOUT=30
-        EXPECTED=""
-        [[ ${WITH_DISK} -eq 0 ]] && { echo "smoke: boot_r53_round_trip requires --with-disk" >&2; exit 2; }
-        ;;
-```
+A mode that needs the volume names a disk profile in its `tools/smoke/modes.tsv` row:
+`pdxb` attaches the persistent image (`DISK_IMAGE_PATH`) and mkfs'es it only when it is
+absent, and `pdxb-fresh` re-mkfs'es it first. `tools/run-smoke.sh` runs
+`tools/image/mkfs-pdxb.sh` (size `PDXB_IMAGE_SIZE_MIB`), and `tools/smoke/qemu.sh` attaches
+the image as an NVMe drive. `--with-disk` adds `pdxb` to any mode, and `--wipe` forces the
+re-mkfs. The `boot_r53_*` rows are the modes this section proposed.
 
 ### 7.4 The round-trip smoke — two-phase
 
@@ -871,19 +803,10 @@ The runner glues the two logs together for the fingerprint check;
 the second phase is guarded on the first phase exiting cleanly (rc
 ∈ {0, 33}).
 
-Concretely, `run-smoke.sh boot_r53_round_trip` becomes:
-
-```bash
-# Phase 1
-"$0" --with-disk --wipe boot_r53_round_trip_phase1 || exit $?
-# Phase 2
-"$0" --with-disk boot_r53_round_trip_phase2 || exit $?
-# Combined-log golden check (already done by phase2 against its own golden;
-# an additional combined-log check would be redundant).
-```
-
-Where `boot_r53_round_trip_phase1` and `_phase2` are subordinate
-modes each pointing at its own boot witness + golden.
+As landed, `boot_r53_round_trip` is a `seq` row that runs
+`boot_r53_round_trip_phase1` (profile `pdxb-fresh`) and then
+`boot_r53_round_trip_phase2` (profile `pdxb`), each against its own
+golden, stopping at the first failure.
 
 ### 7.5 Golden additions
 
@@ -911,11 +834,9 @@ attached.
 
 ### 7.6 Pre-push wiring
 
-Add `boot_r53_first_mount` to the pre-push matrix behind a
-`PAIDEIA_R53_DISK=1` env gate — matches the "opt-in until 5/5
-consecutive passes" discipline (see the R20b_echo pattern at
-run-smoke.sh:414+).  `boot_r53_round_trip` also opt-in.  Promote
-to the default matrix after five green runs.
+Proposed: add `boot_r53_first_mount` and `boot_r53_round_trip` to the
+push gate's smoke list after five consecutive green runs. Until then
+they run by hand.
 
 ---
 
@@ -1214,9 +1135,8 @@ against paideia-os bootloader (not this round).
 - `src/kernel/core/fs/backend_registry.pdx` — dispatch arm for backend 5 (M2)
 - `src/kernel/boot/kernel_main.pdx` — insert probe call site; call handoff factored module (M3)
 - `src/kernel/core/audit/audit_schema.pdx` — new AUD_* tags + bump upper bound (M5)
-- `tools/run-smoke.sh` — flag parsing + image lifecycle + 3 new modes (M4)
+- `tools/smoke/modes.tsv` — 3 new modes on the disk profiles (M4)
 - `tools/build.sh` — `ec_confine_one` on `_pdxb_volume_table` and any new `_*_stats` (M5)
-- `tools/gates/verify-syscall-dispatch.sh` — bump `TOTAL_CHECKS` 15 → 17 (M2)
 - `.gitignore` — add `tests/qemu/disks/*.img` (M4)
 
 **No files retired.**

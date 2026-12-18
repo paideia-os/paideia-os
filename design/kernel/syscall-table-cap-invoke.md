@@ -50,7 +50,6 @@ citable source of truth to check against instead of re-deriving it.
    first -- it is the only authority; a design doc or comment that
    disagrees with the dispatcher is wrong, not the other way around.
 2. Fix the caller to sysno 4, not the dispatcher.
-3. Re-run `tools/gates/verify-syscall-dispatch.sh` (the fingerprint /
-   bounds-check verifier already gating this cmp-chain) to confirm the
-   `TOTAL_CHECKS` count and bounds (`cmp rdi, 115; ja dispatch_enosys`)
-   are unaffected.
+3. Rebuild: the `[kernel/dispatch]` canary (`tools/gates/rules/canaries.tsv`,
+   already gating this cmp-chain) confirms the routing and bounds are
+   unaffected.

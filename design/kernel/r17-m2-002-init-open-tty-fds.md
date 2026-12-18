@@ -12,8 +12,8 @@ blocks:
   - "R17.M3 shell (#622+) — once init runs and writes to TTY"
 touching:
   - src/user/init.pdx                              (extend: add dev_tty0_path rodata + open/dup2/close sequence)
-  - tools/build/build-user.sh                            (extend: append verify-user-init.sh call)
-  - tools/gates/verify-user-init.sh                      (new: byte-pattern canary for init TTY fd init)
+  - tools/build/build-user.sh                            (extend: run the init canary)
+  - tools/gates/rules/canaries.tsv                       (new [init/wait] rows: byte-pattern canary for init TTY fd init)
   - design/kernel/r17-m2-002-init-open-tty-fds.md (this doc)
 related:
   - "#616 (R17-M2-001 init source) — base on which this extends"
@@ -210,43 +210,15 @@ At R17.M2, sys_debug_puts still works (it's a universal debug escape hatch, does
 require fd=1 to be initialized). However, once fds 0/1/2 are set up, subsequent
 writes to fd=1 via sys_write would also succeed.
 
-### 3.3 Verifier: tools/gates/verify-user-init.sh
+### 3.3 Verifier: the init canary
 
-New script (~60 LOC) performs byte-pattern canary checks on init.elf:
-
-1. **Extract syscall wrapper bytes** — verifies sys_open, sys_dup2, sys_close symbols
-   exist and match expected machine code (mov rax, ID; syscall; ret)
-2. **Count call sites in _start** — searches disassembly of _start function for
-   - call sys_open (1 expected)
-   - call sys_dup2 (3 expected)
-   - call sys_close (1 expected)
-3. **Exit with "R17 INIT FD OK"** on success, **"R17 INIT FD FAIL"** on any mismatch
-
-Pattern examples (from verify-syscall-shim.sh):
-- sys_open: `48 c7 c0 02 00 00 00 0f 05 c3` (mov rax,2; syscall; ret)
-- sys_dup2: `48 c7 c0 20 00 00 00 0f 05 c3` (mov rax,32; syscall; ret)
-- sys_close: `48 c7 c0 03 00 00 00 0f 05 c3` (mov rax,3; syscall; ret)
+The init canary (now the `[init/wait]` rows in `tools/gates/rules/canaries.tsv`) checks
+init.elf: the open/dup2/close wrappers keep the shim's byte shape (§3.2 of
+`r17-m1-001-syscall-shim.md`) and `_start` makes the expected calls.
 
 ### 3.4 build-user.sh extension
 
-Append verifier call after init.elf is linked and objcopy'd:
-
-```bash
-echo "[verify-user] byte-pattern canary on sys_open/sys_dup2/sys_close in init.elf"
-"${REPO_ROOT}/tools/gates/verify-user-init.sh" "${BUILD_DIR}/init.elf"
-```
-
-**Output** (success case):
-```
-[verify-user] byte-pattern canary on sys_open/sys_dup2/sys_close in init.elf
-[ok]   sys_open found
-[ok]   sys_dup2 found
-[ok]   sys_close found
-[ok]   call sys_open found (count: 1)
-[ok]   call sys_dup2 found (count: 3)
-[ok]   call sys_close found (count: 1)
-R17 INIT FD OK
-```
+`tools/build/build-user.sh` runs `canary.py init` after init.elf is linked.
 
 ## 4. Acceptance criteria
 
@@ -255,13 +227,13 @@ R17 INIT FD OK
    errno.o, string.o library objects.
 3. **init.bin extracts** — objcopy -O binary produces init.bin (~450 bytes, ~50 LOC
    added over #616 baseline ~393 bytes).
-4. **Verifier emits "R17 INIT FD OK"** — byte-pattern checks pass, all 5 call sites
+4. **Init canary passes** — byte-pattern checks pass, all 5 call sites
    counted correctly.
 5. **Smoke (5-mode)** — byte-identical across 3 runs (2/3 acceptable per flake
    tolerance). Verifies no non-determinism in build pipeline.
 6. **No failing tests** — all R17.M1 verification canaries pass on shell.elf
    (syscall_shim, string, errno, io, libc_test). init.elf verification canary
-   (verify-user-init.sh) passes.
+   (`[init/wait]`) passes.
 7. **Design doc present** — this file, covering scope/prereqs/design/AC/notes.
 
 ## 5. Implementation notes

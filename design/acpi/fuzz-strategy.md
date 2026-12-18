@@ -3,7 +3,7 @@
 **Status:** v1.0
 **Date:** 2026-08-16
 **Issue:** R30.M9-001 (#1085)
-**Code:** `tests/fuzz/aml/aml_fuzz.c`, `tools/gates/verify-aml-fuzz.sh`, `tests/fuzz/aml/corpus/`
+**Code:** `tests/fuzz/aml/aml_fuzz.c`, `tools/gates/verify-aml.sh`, `tests/fuzz/aml/corpus/`
 
 ---
 
@@ -228,8 +228,8 @@ itself did not fire, because no fixture gave it anything to compare.
 **A procedural hazard worth recording, because it nearly produced a false
 finding.** Mutation testing edits a `.pdx`, rebuilds, observes the
 failure, and restores the *source* — which leaves a **mutant object tree**
-on disk. A soak launched afterwards against `build/aml-fuzz/aml_fuzz`
-directly, rather than through `tools/gates/verify-aml-fuzz.sh`, runs the
+on disk. A soak launched afterwards against the fuzz binary
+directly, rather than through `tools/gates/verify-aml.sh --soak`, runs the
 mutant. During this work that produced **479 corpus entries all reporting
 I6 quiescence violations**, which read exactly like a real and serious
 defect: allocation continuing after the error latch closed.
@@ -242,8 +242,8 @@ check and the trips vanished.
 The lesson is not "be careful". It is that **a fuzzer's findings are only
 as trustworthy as the provenance of the binary that produced them**, and
 that a plausible-looking mass of failures deserves a disassembly before it
-deserves a bug report. `tools/gates/verify-aml-fuzz.sh` rebuilds every module on
-entry for this reason, and its header now says so.
+deserves a bug report. `tools/gates/verify-aml.sh` recompiles changed modules on
+entry for this reason.
 
 ---
 
@@ -282,7 +282,7 @@ the working tree dirty on a plain `git push`; and a soak seeded from the
 clock would make the verdict depend on when it ran. Replay has neither
 property: same corpus, same verdict, always.
 
-`tools/gates/verify-aml-fuzz.sh` therefore runs **replay** as the gate, plus a
+`tools/gates/verify-aml.sh` therefore runs **replay** as the gate, plus a
 short fixed-seed soak against a **scratch copy** of the corpus so that
 promotion cannot dirty the tree. The short soak exists to keep the
 *mutators themselves* under test: a mutator that silently stopped
@@ -297,7 +297,7 @@ The PRNG is splitmix64, seeded from the command line. A soak that finds
 something is reproducible from its seed alone:
 
 ```
-tools/gates/verify-aml-fuzz.sh soak <iters> <seed>
+tools/gates/verify-aml.sh --soak <iters> <seed>
 ```
 
 The tripping input is written into the corpus directory at the moment it
@@ -354,7 +354,7 @@ obvious next increment.
 ## 8. Status
 
 - Corpus committed under `tests/fuzz/aml/corpus/` with recorded outcomes.
-- `tools/gates/verify-aml-fuzz.sh` wired into `.githooks/pre-push`.
+- Replay, budget and the short soak run in `tools/gates/verify-aml.sh`.
 - Both evaluator caps witnessed at their exact value by dedicated entries.
 - **The 24-hour run has not been performed.** The soak actually run for
   this issue is recorded in the commit message; anything longer is an

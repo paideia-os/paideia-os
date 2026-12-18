@@ -14,7 +14,7 @@ related:
   - src/kernel/core/klog/keys.pdx                (kv key strings)
   - src/kernel/boot/uart.pdx                     (raw uart_puts — the concatenation source)
   - tools/run-smoke.sh                           (ordered-substring golden matcher)
-  - tools/gates/verify-fingerprint-coverage.sh         (coverage gate)
+  - tools/gates/verify-fingerprint-coverage.py         (coverage gate)
 ---
 
 # Human-readable boot transcript
@@ -486,7 +486,7 @@ bracketed legacy marker is a compile-time constant per emit site — a
 `k_message` string. When every subsystem is migrated and every golden
 is rewritten, one commit removes the legacy suffix everywhere.
 
-### 5.2 Coverage gate (`verify-fingerprint-coverage.sh`)
+### 5.2 Coverage gate (`verify-fingerprint-coverage.py`)
 
 The gate extracts `"..."` string literals from `.pdx` sources and
 checks each is asserted by some golden. It parses source syntax, not

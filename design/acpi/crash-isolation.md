@@ -79,7 +79,7 @@ re-introduced:
 
 - **`KIND_AML_SESSION` does not exist.** It was renamed `KIND_FW_SESSION`
   by #1569 *before any code was written*, because
-  `tools/gates/lint-no-kernel-aml.sh` refuses any identifier beginning `aml`
+  the `[no-aml]` row in `tools/gates/rules/forbid.tsv` refuses any identifier beginning `aml`
   under `src/kernel/**` — the Pillar 3 guardrail keeping a bytecode
   interpreter out of ring 0.
 - **`KIND_EC_*` does not exist yet.** `KIND_EC_QUERY` is a *planned* R31

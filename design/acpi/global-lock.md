@@ -3,8 +3,8 @@
 **Issue:** R30.M8-001 (#1082)
 **Implementation:** `src/user/aml/aml_glk.pdx`
 **Corpus:** `tests/user/aml/aml_harness.c` §glk (8 fixtures)
-**Gate:** `tools/gates/verify-aml-parser.sh` — storage confinement, signature
-pinning, and a byte-level assertion on the compare-exchange width.
+**Gate:** the `[aml-glk-*]` rows in `tools/gates/rules/` — storage
+confinement, signature pinning, and an assertion on the compare-exchange width.
 
 ---
 
@@ -103,11 +103,11 @@ and by one `REX.W` bit in the machine code, and the wrong one assembles,
 links, boots and works on every machine whose `Flags` never changes. So
 the claim is asserted in **two** independent places:
 
-* **Statically**, in `tools/gates/verify-aml-parser.sh`: every compare-exchange
-  emitted by `aml_glk.o` must carry the 32-bit opcode (`F0 [REX] 0F B1`)
-  and none may carry the 64-bit one (`F0 REX.W 0F B1`). A vacuity guard
-  requires at least two — the acquire loop and the release loop — so a
-  refactor that deleted the atomic cannot satisfy the check trivially.
+* **Statically**, in `[aml-glk-cmpxchg]` (`tools/gates/rules/opcodes.tsv`):
+  no compare-exchange in `aml_glk.o` may take a 64-bit operand, and both
+  `aml_glk_try` (acquire) and `aml_glk_leave` (release) must contain the
+  32-bit one, so a refactor that deleted the atomic cannot satisfy the
+  check trivially.
 
 * **Dynamically**, in the corpus: `aml_glk_facs` reserves `+20` as a
   guard word stamped `0xF1A65ED5`, and every fixture asserts it survives.
@@ -161,8 +161,8 @@ word, and a default `PM1_CNT` port is a doorbell delivered to port 0 —
 both are failures that look like success from inside. `bound` is set
 last, so no acquire can observe a half-built binding.
 
-**`enter` and `leave` take nothing, and `tools/gates/verify-aml-parser.sh` pins
-that verbatim.** There is exactly one Global Lock on a machine — it is a
+**`enter` and `leave` take nothing, and `[aml-glk-signatures]`
+(`tools/gates/rules/pins.tsv`) pins that verbatim.** There is exactly one Global Lock on a machine — it is a
 platform singleton, not a resource with instances. A caller-supplied FACS
 address would make "compare-exchange against a word that is not the
 platform's lock" expressible, and code doing it would look correct while
@@ -336,8 +336,8 @@ and this module exists to serve the AML bubble's OpRegion accesses. It
 sits in `src/user/aml/` for the reason `aml_ec.pdx` does.
 
 It contains **no port instruction**: the doorbell goes through
-`aml_region_port_out`, which `tools/gates/verify-aml-parser.sh` pins as one of
-only two sites in userspace that may emit one.
+`aml_region_port_out`, which `[aml-port-io]` pins as one of
+only two AML functions that may emit one.
 
 ## 12. Failure taxonomy
 
