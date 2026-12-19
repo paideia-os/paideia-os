@@ -122,14 +122,11 @@ paideia-os `147c1da`.
 `pdxfs_txn_commit_wal(row_id)` writes `JOP_COMMIT` + `BD_OP_FLUSH`
 via the mounted volume's KIND_BLOCK_DEVICE →
 `pdxfs_txn_row_transition(row_id, OPEN → COMMITTED)` →
-`PXT_ST_COMMITS++`.
+`pdxfs_txn_slot_close(cap_slot)` → `PXT_ST_COMMITS++`.
 
-**Deferred at this landing:**
-- Per-record undo replay is **not** run on commit (undo replay only
-  runs on abort — sysno 105).
-- Row release + cap-slot clear are **not** done here — a future
-  `sys_pdxfs_txn_close` (see `design/round-retrospectives/r90-xrepo-
-  010-substrate-live.md` §7) drops the row + clears the slot.
+The commit is the transaction's close: `pdxfs_txn_slot_close` empties the slot (through the claim
+marker, so no claimer takes it before its owner column is cleared), then frees the row. A refused
+commit keeps both, so the holder can still abort. Undo records are not replayed on commit.
 
 **Fingerprint:** `sys pdxfs txn commit ok [legacy: SYS PDXFS TXN
 COMMIT OK] txn=<row>` (`tag_sys_pdxfs_txn_commit_ok`).
@@ -144,10 +141,11 @@ R90-XREPO.010.M1-004.
 sentinels as commit.
 
 **Sequencing (body):** row-resolve → `pdxfs_txn_abort_wal(row_id)`
-writes `JOP_ABORT` → **`pdxfs_txn_undo_replay(row_id)`** replays every
-undo record in the row's buffer **in REVERSE order** (last-in / first-
-out; the ordering the I5 invariant requires) → row transition OPEN →
-ABORTED → `PXT_ST_ABORTS++`.
+writes `JOP_ABORT` → row transition OPEN → ABORTED →
+**`pdxfs_txn_undo_replay(row_id)`** replays every undo record in the
+row's buffer **in REVERSE order** (last-in / first-out; the ordering the
+I5 invariant requires) → `pdxfs_txn_slot_close(cap_slot)`, as §3.2 →
+`PXT_ST_ABORTS++`.
 
 **Fingerprints:**
 - `sys pdxfs txn abort ok [legacy: SYS PDXFS TXN ABORT OK] txn=<row>`

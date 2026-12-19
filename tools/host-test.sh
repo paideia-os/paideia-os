@@ -14,8 +14,9 @@ RUNTIME_A="$("${REPO_ROOT}/tools/lib/find-sat-runtime.sh")"
 
 # Libraries whose L1 suite is green and gated (push gate, build.sh).
 L1_LIBS=(libpdx-unicode-tables cat libpdx-audit shell libpdx-pds-parser libpdx-pipeline-rt mv)
-PFS_SUITES=("libpdx-volume" "mkfs.pdxfs libpdx-volume libpdx-argv libpdx-audit"
-            "mount.pdxfs libpdx-volume libpdx-argv libpdx-audit" "umount.pdxfs libpdx-volume libpdx-argv libpdx-audit")
+PFS_SUITES=("libpdx-volume" "mkfs.pdxfs libpdx-volume libpdx-argv libpdx-audit libpdx-elevate"
+            "mount.pdxfs libpdx-volume libpdx-argv libpdx-audit libpdx-elevate"
+            "umount.pdxfs libpdx-volume libpdx-argv libpdx-audit libpdx-elevate")
 # --gated [name...]: run the gated libraries (only those named, if any).
 if [[ "${1:-}" == --gated ]]; then
     shift; rc=0; logs=(); pids=()
@@ -25,7 +26,8 @@ if [[ "${1:-}" == --gated ]]; then
     NAMES=$#; ARGS="$*"
     for l in "${L1_LIBS[@]}"; do want "${l}" && suite "${REPO_ROOT}/tools/user/${l}"; done
     # rm, cp and libpdx-elevate: only tests/test_*.pdx are host tests; the rest are boot witnesses.
-    for l in rm cp libpdx-elevate; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${REPO_ROOT}/tools/user/${l}"/tests/test_*.pdx; done
+    for l in cp libpdx-elevate; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${REPO_ROOT}/tools/user/${l}"/tests/test_*.pdx; done
+    want rm && suite --src "${REPO_ROOT}/tools/user/rm/src" --src "${REPO_ROOT}/tools/user/libpdx-elevate/src" "${REPO_ROOT}/tools/user/rm"/tests/test_*.pdx
     want elevate-broker && suite --src "${REPO_ROOT}/src/user/elevate_broker" "${REPO_ROOT}"/tests/user/elevate_broker/test_*.pdx
     # PFS satellites: the first name owns the tests, the rest are the libraries its image links.
     for row in "${PFS_SUITES[@]}"; do
@@ -93,10 +95,20 @@ for src in "${srcs[@]}"; do
       | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${out}/src/$(tag "${src}")" \
         xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${src}" >/dev/null
 done
-# Rebuilt only when an object is newer or the source set changed.
+# An object whose source was deleted or moved would otherwise stay in the archive beside its successor.
+pruned=0
+for src in "${srcs[@]}"; do
+    objdir="${out}/src/$(tag "${src}")"
+    while IFS= read -r -d '' o; do
+        rel="${o#"${objdir}/"}"
+        [[ -f "${src}/${rel%.o}.pdx" ]] && continue
+        rm -f "${o}" "${o}.cc"; pruned=1
+    done < <(find "${objdir}" -name '*.o' -print0 2>/dev/null)
+done
+# Rebuilt only when an object is newer, one was pruned, or the source set changed.
 lib_objs() { for src in "${srcs[@]}"; do find "${out}/src/$(tag "${src}")" -name '*.o' "$@"; done; }
 prev_srcs="$(cat "${out}/lib.srcs" 2>/dev/null || true)"
-if [[ ! -f "${out}/lib.a" ]] || [[ "${prev_srcs}" != "${srcs[*]}" ]] \
+if [[ ! -f "${out}/lib.a" ]] || [[ ${pruned} -eq 1 ]] || [[ "${prev_srcs}" != "${srcs[*]}" ]] \
    || [[ -n "$(lib_objs -newer "${out}/lib.a" -print -quit)" ]]; then
     rm -f "${out}/lib.a"; lib_objs -print0 | xargs -0 ar rcs "${out}/lib.a"
     [[ "${prev_srcs}" == "${srcs[*]}" ]] || echo "${srcs[*]}" >"${out}/lib.srcs"

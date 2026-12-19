@@ -415,17 +415,25 @@ def k_require(ctx):
     for where, group, cols in ctx.rows("require", (2, 3, 5)):
         scope, pat = cols[0], cols[1]
         trig = cols[2] if len(cols) > 2 and cols[2] != "-" else None
+        src = None
+        if trig and trig.startswith("@"):  # `@<path> <re>`: the trigger reads another file
+            src, _, trig = trig[1:].partition(" ")
+            if ctx.tree.text(src) is None or not re.search(trig, ctx.tree.text(src), re.M):
+                ctx.fail(group, f"trigger /{trig}/ matches nothing in {src}; the rule is vacuous", where)
+                continue
         files = ctx.tree.files(scope)
         if not files:
             ctx.fail(group, f"scope matches no file: {scope}", where)
         for rel in files:
             text = ctx.tree.text(rel) or ""
+            ttext = ctx.tree.text(src) if src else text
             wants = {pat: None}
             if trig:
                 wants = {}
-                for m in re.finditer(trig, text, re.M):
+                for m in re.finditer(trig, ttext, re.M):
                     w = re.sub(r"\\(\d)", lambda k: re.escape(m.group(int(k.group(1)))), pat)
-                    wants.setdefault(w, (line_at(text, m.start())[0], m.group(0).strip()))
+                    at = f"{src}:{line_at(ttext, m.start())[0]}" if src else line_at(ttext, m.start())[0]
+                    wants.setdefault(w, (at, m.group(0).strip()))
                 if not wants:
                     continue
             try:

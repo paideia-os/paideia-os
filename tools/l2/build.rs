@@ -10,6 +10,8 @@ const KERNEL_SRCS: &[&str] = &[
     "src/kernel/core/fs/pdxfs/superblock_sig.pdx",
     "src/kernel/core/cap/pipeline_edge_boundary.pdx",
     "src/kernel/core/fs/pdxfs/block_crypt.pdx",
+    "src/kernel/core/cap/mint.pdx",
+    "src/kernel/core/cap/table.pdx",
 ];
 
 fn main() {
