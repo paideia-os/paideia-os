@@ -62,6 +62,12 @@ Neither library is linked into a boot image yet, so no QEMU smoke can observe th
 
 ## 4. Transport selection
 
+A line with a `|` token is a pipeline before it is a builtin call. `dispatch_line` leaves it to
+`exec_child`, and each stage runs in its own forked child: a builtin `argv[0]` runs there
+(`sh_stage_run_builtin`) and exits with its status, and anything else is exec'd. POSIX shells run a
+builtin pipeline element in a subshell for the same reason. So `cd` or `exit` in a pipeline changes only
+that child; without a `|` they still run in the shell.
+
 `a | b` runs over a typed pipe-edge boundary pair only when the two stages agree on a record schema;
 otherwise it is a byte pipe. Each typed tool declares its schema in its own image, so no environment
 setting or registry is involved. The declaration is a `PT_NOTE` from section `.pdx.pipe`: owner `PDX`,
@@ -72,11 +78,13 @@ header words.
 The shell (`sh_pipe_typed_schema`) reads both images before it forks. It picks the typed pipe when `a`'s
 output schema is nonzero and equals `b`'s input schema, and mints the pair at that schema. A stage
 without a note, an unreadable image or any mismatch falls back to the byte pipe, so `ls | cat` is
-unchanged.
+unchanged. A builtin stage has no image, so it declares no schema and always takes the byte pipe.
 
 Basis: duality of the two ends of a channel (session types, Honda 1993), with the schema checked at
 composition time, as Nushell and PowerShell do for structured pipelines.
 
 Witness: `boot_r129_kitty_probe` (`pdx-produce | pdx-consume`, golden
-`tests/pipeline/expected-shell-typed-pipe.golden`). `boot_r119_shell_fd_hygiene` keeps `echo hi | cat`
-on the byte pipe.
+`tests/pipeline/expected-shell-typed-pipe.golden`). `boot_r119_shell_fd_hygiene` pipes the `echo`
+builtin into `cat` over the byte pipe. Its golden wants cat's copy of the text between cat's exec line
+and the shell's pipe line. The inject's doubled spaces keep the typed echo of a line from matching
+that output.

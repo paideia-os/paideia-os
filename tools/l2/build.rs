@@ -6,8 +6,11 @@ use std::process::Command;
 const LIBS: &[&str] = &["libpdx-pds-parser", "libpdx-unicode-tables", "libpdx-pipeline-rt", "libpdx-volume"];
 // Kernel files a test checks against a library. The test that pulls one in defines every other kernel
 // symbol it references.
-const KERNEL_SRCS: &[&str] =
-    &["src/kernel/core/fs/pdxfs/superblock_sig.pdx", "src/kernel/core/cap/pipeline_edge_boundary.pdx"];
+const KERNEL_SRCS: &[&str] = &[
+    "src/kernel/core/fs/pdxfs/superblock_sig.pdx",
+    "src/kernel/core/cap/pipeline_edge_boundary.pdx",
+    "src/kernel/core/fs/pdxfs/block_crypt.pdx",
+];
 
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();

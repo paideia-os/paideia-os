@@ -130,7 +130,8 @@ printf '%s\0' "${tests[@]}" \
 
 sig='^\s*pub let ([A-Za-z_]\w*) : \(\) -> u64 !\{(mem)?\} @\{\}'
 [[ ${any_row} -eq 1 ]] && sig='^\s*pub let ([A-Za-z_]\w*) : \(\) -> u64 !\{[^}]*\} @\{[^}]*\}'
-# Test files without host-runnable functions are helpers: archived and linked into every test.
+# Test files without host-runnable functions are helpers: archived and linked into every test, grouped
+# with lib.a so a wrapped call inside a kernel object can still reach a __wrap_ helper.
 rm -f "${out}/helpers.a"; helpers=()
 while IFS= read -r t; do
     [[ -f "${out}/tobj/${t#/}" ]] || continue; helpers+=("${out}/tobj/${t#/}")
@@ -201,7 +202,7 @@ C
     fi
     elf="${out}/tests/${slug}.elf"
     # shellcheck disable=SC2086
-    if ! ld -t -t -static -nostdlib ${ld_defsyms} ${wrap[@]+"${wrap[@]}"} -o "${elf}" "${c%.c}.o" "${obj}" ${pobj[@]+"${pobj[@]}"} "${out}/helpers.a" "${out}/lib.a" "${out}/klog.a" "${RUNTIME_A}" \
+    if ! ld -t -t -static -nostdlib ${ld_defsyms} ${wrap[@]+"${wrap[@]}"} -o "${elf}" "${c%.c}.o" "${obj}" ${pobj[@]+"${pobj[@]}"} --start-group "${out}/helpers.a" "${out}/lib.a" --end-group "${out}/klog.a" "${RUNTIME_A}" \
             >"${out}/tests/${slug}.deps" 2>"${out}/tests/${slug}.ld.log"; then
         echo "FAIL ${name}: link ($(grep -oP "undefined reference to \`\K[^']+" "${out}/tests/${slug}.ld.log" | sort -u | head -3 | tr '\n' ' ')...; see ${out#"${REPO_ROOT}"/}/tests/${slug}.ld.log)"
         echo 1 >"${out}/tests/${slug}.rc"; return

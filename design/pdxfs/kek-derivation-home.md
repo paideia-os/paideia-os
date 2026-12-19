@@ -41,8 +41,8 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
 - `umount_pdxfs_block` scrubs the volume's `KIND_DEK` row (`dek_lookup_body` / `dek_scrub_body`) after the
   CLEAN checkpoint, so a DEK never outlives its mount.
 - `sys_dek_seal` (`sys-dek-seal-abi.md`) is the row's only source, and `keyd` is its caller.
-- Probe still accepts only superblock version 1. A version-2 (encrypted) volume is refused until PFS-11's
-  block decrypt path lands. That refusal fails closed.
+- The probe accepts superblock version 2, and an encrypted volume mounts only while its `KIND_DEK` row is live
+  (`block-crypto-contract.md` §6.1).
 
 ## What remains
 
@@ -52,10 +52,10 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
    The runtime's static bump pool cannot hold the arena. libpdx-volume's `pdxb_kek_derive` calls it
    through one shim until paideia-as lowers a trait method for it.
 3. Landed: the `keyd` image, its seed caps and its IPC protocol (`keyd-protocol.md`).
-4. Landed: mount.pdxfs unlocks through `keyd` (with the key slot from `--key-header` until step 5), and
-   mkfs.pdxfs wraps through it.
-5. PFS-11: the kernel encrypt/decrypt path (with `sys_dek_apply` v2 and gen in the block pointer), and probe
-   acceptance of version 2.
+4. Landed: mount.pdxfs unlocks through `keyd`, and mkfs.pdxfs wraps through it. mount.pdxfs still takes the key slot
+   from `--key-header`, because no kernel op serves a volume's key slot yet.
+5. Landed: the kernel encrypt/decrypt path for file data, with gen in the block pointer, and probe acceptance of
+   version 2 (`block-crypto-contract.md` §6.1).
 
 The passphrase read/wipe code and the KDF/unwrap code must live in separate modules, because
 gc-sections drops whole modules only.

@@ -135,7 +135,7 @@ The inode table is `itable_bcount` blocks of 32 inodes each, packed. Inode 0 is 
 | 32     | 8    | `mtime_ns`      | u64 LE    | Last modification timestamp.                                                |
 | 40     | 8    | `refcount`      | u64 LE    | On-disk hardlink count (userspace-visible).                                  |
 | 48     | 8    | `root_block`    | u64 LE    | Root of this inode's CoW block chain (LBA of first block-tree node).         |
-| 56     | 8    | `cow_gen`       | u64 LE    | CoW generation at which `root_block` was last rewritten.                     |
+| 56     | 8    | `cow_gen`       | u64 LE    | CoW generation at which `root_block` was last rewritten; on an encrypted volume, the nonce gen of its blocks. |
 | 64     | 8    | `content_hash`  | u64 LE    | BLAKE3-truncated hash of the CoW-tree root (used by `content_hash_cap`).     |
 | 72     | 24   | `sig_prefix`    | u8[24]    | First 24 bytes of the ML-DSA-65 signature over bytes `[0, 72)`.              |
 | 96     | 32   | `sig_hash`      | u8[32]    | BLAKE3 hash of the full 3309-byte signature; the signature lives out-of-line.|
@@ -221,7 +221,7 @@ At boot, after the R51 driver family has registered its devices, a new module `s
 
 1. For each device cap, issue `BD_OP_QUERY` to learn the LBA count and physical block size.
 2. Issue `BD_OP_READ_LBA(0)` to fetch block 0.
-3. Check the `magic == 0x42584450` and `version == 1`.
+3. Check the `magic == 0x42584450`, and `version == 1`, or `2` with `PDXB_FLAG_ENCRYPTED` (`design/pdxfs/block-crypto-contract.md` §6.1).
 4. Verify the superblock signature against the loader-supplied `KIND_SIG_KEY` (or refuse if no key has been loaded — see §6.4).
 5. If all checks pass, allocate a `KIND_VOLUME` row (§6.1), record the device cap + parsed superblock summary, and add the volume to the volume registry.
 

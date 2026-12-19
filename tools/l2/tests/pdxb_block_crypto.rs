@@ -1,7 +1,8 @@
 //! PDXB-BLK-v1 (design/pdxfs/block-crypto-contract.md §1): libpdx-volume's key derivation, nonce,
-//! seal and open against an independent Rust reference over RustCrypto `chacha20poly1305` and
-//! `hmac`/`sha2`. The thunks below stand in for the satellite runtime's and keep its contract
-//! (output written only on success); the runtime's own primitives are pinned by the L1 KATs.
+//! seal and open, and the kernel's block_crypt.pdx, against an independent Rust reference over
+//! RustCrypto `chacha20poly1305` and `hmac`/`sha2`. The thunks below stand in for the satellite
+//! runtime's and keep its contract (output written only on success); the runtime's own primitives
+//! are pinned by the L1 KATs.
 use chacha20poly1305::aead::{AeadInPlace, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce, Tag};
 use hmac::{Hmac, Mac};
@@ -24,6 +25,15 @@ extern "sysv64" {
     fn pdxb_block_nonce(lba: u64, gen: u64, out: *mut u8) -> u64;
     fn pdxb_block_encrypt(key: *const u8, block: *mut u8, lba: u64, gen: u64, rec: *mut u8) -> u64;
     fn pdxb_block_decrypt(key: *const u8, block: *mut u8, lba: u64, gen: u64, rec: *const u8) -> u64;
+    // The kernel's copy, which the encrypted-volume block path runs (block-crypto-contract.md §6.1).
+    fn pbc_seal(key: *const u8, block: *mut u8, lba: u64, gen: u64, rec: *mut u8) -> u64;
+    fn pbc_open(key: *const u8, block: *mut u8, lba: u64, gen: u64, rec: *const u8) -> u64;
+    fn pbc_record_gen(rec: *const u8) -> u64;
+    static PBC_TAG_MISMATCH: u64;
+    static PBC_STALE: u64;
+    static PBC_GEN_RANGE: u64;
+    static PBC_LBA_RANGE: u64;
+    static PBC_BAD_KEY: u64;
 }
 
 #[repr(C)]
@@ -144,6 +154,14 @@ fn seal(key: &[u8; 32], block: &mut [u8], lba: u64, gen: u64, rec: &mut [u8; 32]
 
 fn open(key: &[u8; 32], block: &mut [u8], lba: u64, gen: u64, rec: &[u8; 32]) -> u64 {
     unsafe { pdxb_block_decrypt(key.as_ptr(), block.as_mut_ptr(), lba, gen, rec.as_ptr()) }
+}
+
+fn kseal(key: &[u8; 32], block: &mut [u8], lba: u64, gen: u64, rec: &mut [u8; 32]) -> u64 {
+    unsafe { pbc_seal(key.as_ptr(), block.as_mut_ptr(), lba, gen, rec.as_mut_ptr()) }
+}
+
+fn kopen(key: &[u8; 32], block: &mut [u8], lba: u64, gen: u64, rec: &[u8; 32]) -> u64 {
+    unsafe { pbc_open(key.as_ptr(), block.as_mut_ptr(), lba, gen, rec.as_ptr()) }
 }
 
 fn nonzero_dek() -> impl Strategy<Value = [u8; 32]> {
@@ -318,4 +336,87 @@ fn other_volume_or_epoch_does_not_open() {
         assert_eq!(open(&other, &mut b, 3, 4, &rec), TAG_MISMATCH);
         assert!(b.iter().all(|&x| x == 0));
     }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    // A block the kernel seals opens in the library, and the reverse; both match the reference.
+    #[test]
+    fn kernel_and_library_interoperate(
+        key in nonzero_dek(), lba in 0..FIELD, gen in 1..FIELD,
+        pt in proptest::collection::vec(any::<u8>(), 4096),
+    ) {
+        let _g = PDX.lock().unwrap();
+        let (ct, want_rec) = ref_seal(&key, lba, gen, &pt);
+
+        let mut kb = pt.clone();
+        let mut krec = [0x55u8; 32];
+        prop_assert_eq!(kseal(&key, &mut kb, lba, gen, &mut krec), OK);
+        prop_assert_eq!(&kb, &ct);
+        prop_assert_eq!(krec, want_rec);
+        prop_assert_eq!(unsafe { pbc_record_gen(krec.as_ptr()) }, gen);
+        prop_assert_eq!(open(&key, &mut kb, lba, gen, &krec), OK);
+        prop_assert_eq!(&kb, &pt);
+
+        let mut lb = pt.clone();
+        let mut lrec = [0u8; 32];
+        prop_assert_eq!(seal(&key, &mut lb, lba, gen, &mut lrec), OK);
+        prop_assert_eq!(kopen(&key, &mut lb, lba, gen, &lrec), OK);
+        prop_assert_eq!(&lb, &pt);
+    }
+
+    // The kernel refuses what the library refuses, and leaves the block zeroed.
+    #[test]
+    fn kernel_and_library_refuse_alike(
+        key in nonzero_dek(), lba in 0..FIELD - 1, gen in 1..FIELD - 1,
+        pt in proptest::collection::vec(any::<u8>(), 4096), at in 0usize..4096 + 16, mask in 1u8..=255,
+    ) {
+        let _g = PDX.lock().unwrap();
+        let (tag, stale) = unsafe { (PBC_TAG_MISMATCH, PBC_STALE) };
+        let (ct, rec) = ref_seal(&key, lba, gen, &pt);
+        let zeroed = |b: &[u8]| b.iter().all(|&x| x == 0);
+
+        let (mut b, mut r) = (ct.clone(), rec);
+        if at < 4096 { b[at] ^= mask } else { r[12 + at - 4096] ^= mask }
+        let mut lb = b.clone();
+        prop_assert_eq!(kopen(&key, &mut b, lba, gen, &r), tag);
+        prop_assert_eq!(open(&key, &mut lb, lba, gen, &r), TAG_MISMATCH);
+        prop_assert!(zeroed(&b));
+
+        for (l, g) in [(lba + 1, gen), (lba, gen + 1)] {
+            let mut b = ct.clone();
+            prop_assert_eq!(kopen(&key, &mut b, l, g, &rec), stale);
+            prop_assert!(zeroed(&b));
+        }
+        let mut free = rec;
+        free[28] |= 1;
+        let mut b = ct.clone();
+        prop_assert_eq!(kopen(&key, &mut b, lba, gen, &free), tag);
+        prop_assert!(zeroed(&b));
+    }
+}
+
+#[test]
+fn kernel_gates() {
+    let _g = PDX.lock().unwrap();
+    let (gen_range, lba_range, bad_key) = unsafe { (PBC_GEN_RANGE, PBC_LBA_RANGE, PBC_BAD_KEY) };
+    let key = [7u8; 32];
+    let pt = vec![0x3Cu8; 4096];
+    let mut rec = [0u8; 32];
+    let mut b = pt.clone();
+    for (lba, gen, want) in [(0, 0, gen_range), (0, FIELD, gen_range), (FIELD, 1, lba_range)] {
+        assert_eq!(kseal(&key, &mut b, lba, gen, &mut rec), want);
+        assert_eq!(b, pt, "seal leaves the block alone on error");
+        assert_eq!(rec, [0u8; 32], "seal leaves the record alone on error");
+    }
+    assert_eq!(kseal(&[0u8; 32], &mut b, 1, 1, &mut rec), bad_key);
+
+    // The largest legal pair: the kernel's bytes are the library's, and they round-trip.
+    let (mut lb, mut lrec) = (pt.clone(), [0u8; 32]);
+    assert_eq!(kseal(&key, &mut b, FIELD - 1, FIELD - 1, &mut rec), OK);
+    assert_eq!(seal(&key, &mut lb, FIELD - 1, FIELD - 1, &mut lrec), OK);
+    assert_eq!((&b, rec), (&lb, lrec));
+    assert_eq!(kopen(&key, &mut b, FIELD - 1, FIELD - 1, &rec), OK);
+    assert_eq!(b, pt);
 }

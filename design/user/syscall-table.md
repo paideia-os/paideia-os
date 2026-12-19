@@ -38,13 +38,14 @@ preserved by the kernel.
 
 | # | Name | Args (rdi, rsi, rdx, r10, r8, r9) | Return semantics |
 |---|------|------------------------------------|------------------|
-| 0 | `read` | `fd`, `buf`, `count` | bytes read (0 = EOF) or `-errno` |
-| 1 | `write` | `fd`, `buf`, `count` | bytes written or `-errno` |
+| 0 | `read` | `fd`, `buf`, `count` | bytes read (0 = EOF) or `-errno`. A pipe's read end blocks while the pipe is empty and a write end is open, and returns 0 once it is drained with none left; there is no non-blocking mode (`design/kernel/pipe.md`). |
+| 1 | `write` | `fd`, `buf`, `count` | bytes written or `-errno`. A pipe's write end never blocks: it takes what fits (0 when full), or returns `-EPIPE` with no read end left. |
 | 2 | `open` | `path`, `flags`, `mode` | fd (>= 0) or `-errno` |
 | 3 | `close` | `fd` | 0 or `-errno` |
 | 4 | `cap_invoke` | `slot`, `op_arg` | op-defined; retained from R13 |
 | 12 | `debug_puts` | `buf`, `count` | bytes emitted; kernel-owned debug channel (bypasses normal fd routing) |
 | 13 | `dmesg` | `buf`, `len` | bytes copied out of the klog ring (newest-N tail per fix #2351) or `-errno` |
+| 22 | `pipe` | `fds_out` | 0 or `-errno` (`-EFAULT`, `-ENFILE`, `-EMFILE`); writes `{read_fd, write_fd}` as two u64 at `fds_out`. Semantics: `design/kernel/pipe.md`. |
 | 32 | `dup2` | `oldfd`, `newfd` | `newfd` or `-errno` |
 | 39 | `getpid` | — | current pid (always succeeds) |
 | 40 | `ipc_recv` | `endpoint`, `buf`, `cap`, `timeout` | bytes received or `-errno` |

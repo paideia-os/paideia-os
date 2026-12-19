@@ -3,7 +3,8 @@
 **Status:** construction PDXB-BLK-v1, landed in libpdx-volume 1.5.0 (paideia-os#2730, #2734).
 It replaces the v1 nonce `volume_prefix[4] || LE64(lba)`, which repeated whenever an LBA was rewritten.
 **Code:** libpdx-volume `src/pdxb_crypto.pdx` (construction), `src/pdxb_block_meta.pdx` (record, §5);
-kernel `sys_dek_apply` (sealed-key path, §2.3). Decisions the record codec needed: `block-meta-record-codec.md`.
+kernel `sys_dek_apply` (sealed-key path, §2.3), `fs/pdxfs/block_crypt.pdx` and `block_io.pdx` (block path, §6.1).
+Decisions the record codec needed: `block-meta-record-codec.md`.
 
 ---
 
@@ -192,10 +193,45 @@ The volume-level slots (§3.1) are read once at mount. The per-block records are
 | Site | State |
 |---|---|
 | libpdx-volume `pdxb_block_*` | landed (1.5.0), L1 and L2 tested |
-| kernel `sys_dek_apply` | v1 nonce. The v2 patch (modes 2/3, gen gate, nonce store) is pending; the library fails closed until it lands |
-| kernel pdxfs block path (PFS-11) | not started: encrypt on write and decrypt on read behind `PDXB_FLAG_ENCRYPTED`, gen in the block pointer |
+| kernel `sys_dek_apply` | landed: modes 2/3 with the gen gate (§2.3) |
+| kernel pdxfs block path (PFS-11) | landed for file data (§6.1), L1 and L2 tested; directory blocks wait for a name key (§3.3) |
 | `keyd` / mount.pdxfs (#2579) | `keyd` derives K_blk and seals it with `sys_dek_seal` |
 | mkfs.pdxfs | stamps the §5.3 anchors; it provisions no data region until `--size` lands |
+
+### 6.1 Kernel block path
+
+- **Probe.** `sb_validate_version` accepts version 1 without `PDXB_FLAG_ENCRYPTED` and version 2 with it; any other
+  pairing is `PDXB_SB_VERSION_BAD`.
+- **Mount.** `mount_pdxfs_block` calls `pdxb_crypt_arm` before replay or any write. An encrypted volume needs the §5.3
+  anchors to describe its data region, else `PDXB_CRYPT_LAYOUT_BAD`, and a live `KIND_DEK` row for `volume_id = row + 1`
+  (`sys-dek-seal-abi.md` §4), else `PDXB_VOLUME_LOCKED`. `sys_mount` returns that code as is: `keyd` unlocks before the
+  mount. The armed entry keeps the anchors from the probe-verified bytes; umount disarms it, then scrubs the row.
+- **Seam.** `pdxb_data_write` and `pdxb_data_read` carry every file-data block (`pdxfs_block_write`, `pdxfs_block_read`).
+  An unarmed volume goes straight to `bdev_write_at` / `bdev_read_at`, so a version-1 volume is byte-for-byte unchanged.
+  The key is read from the row for each block and zeroed after it. The L2 differential holds `block_crypt.pdx` to the
+  library's bytes in both directions.
+- **gen in the block pointer.** The inode's `cow_gen` (+56) is the gen of `root_block`'s blocks. A write takes
+  `gen = max(cow_gen, record gen) + 1`. The record is the LBA's high-water mark, so an LBA reclaimed by a new owner never
+  repeats a nonce (§4.3). A read opens only at `cow_gen` (§4.4); the inode table is not signed yet, so a rollback of
+  pointer, block and record together is the §4.4 limit.
+- **Paired record, in place.** A write reads the record block and seals into a bounce buffer. It writes the record block,
+  flushes, and writes the ciphertext; the caller then persists the inode with the new `cow_gen`. The flushed record is
+  §4.1's durable gen lease. After a crash, a read fails closed (`PBC_STALE` or `PBC_TAG_MISMATCH`) and the next write
+  takes a higher gen, so no nonce is reused. `pdxfs_block_write` has no WAL transaction yet. When it gets one, both LBAs
+  join it (`pdxb_block_meta_record_wal_pair`, §5.4), and a torn pair replays instead of refusing.
+- **Refusal.** Once the volume is armed, every read error leaves the caller's buffer zeroed. A block that does not open
+  is also logged once (`pdxb block refused`, lba, gen). The error code is returned.
+- **Concurrency.** `pdxfs_block_write` and `pdxb_data_write/read` share unlocked scratch (`_pbio_meta`, `_pbio_bounce`,
+  `_pbio_key`, `_pbc_frame`, `_itable_row_scratch`). §4.1's uniqueness holds only while writes to one volume are
+  serialised. Today the caller does that: the r55 boot witness is the only writer. The lock will live in `block_io.pdx`
+  beside `_pbio_vol`. `pdxfs_block_write` and `pdxfs_block_read` will hold it from the inode read through the inode
+  write. It stays one lock for every volume until that scratch is per volume.
+- **Scope.** Directory blocks stay plaintext until names get their own HKDF label (§3.3). The inode table, bitmap and
+  journal are outside the data region.
+- **Precedent.** dm-crypt derives each sector's IV from its number and stores nothing, so a rewrite reuses the IV, which
+  XTS tolerates but an AEAD does not. Here one record per block buys a counter nonce and a tag. Keeping `gen` with the
+  pointer follows ZFS: its block pointer holds the child's checksum (with encryption, its MAC), so a stale or misplaced
+  block fails against its parent.
 
 ## §7 Alternatives
 
@@ -216,6 +252,7 @@ The volume-level slots (§3.1) are read once at mount. The per-block records are
 
 - The rekey operation (§3.3).
 - A hardware root of trust for the KEK (`kind_kek.pdx`).
+- Directory blocks under a name key, and the data block and its record in one WAL transaction (§6.1).
 
 ## §8 References
 
