@@ -79,6 +79,10 @@ long_mode_trampoline:
     movw %ax, %fs
     movw %ax, %gs
 
+    # The PVH ABI passes the hvm_start_info PA in ebx; frame_seed.pdx reads the memory map from it.
+    movabsq $_pvh_start_info_pa, %rcx
+    movl %ebx, (%rcx)
+
     # Jump to paideia-as kernel entry
     # R14B-M3-000: absolute far jump — avoids R_X86_64_PC32 overflow
     # when kernel VMA (higher-half) is far from boot stub LMA (#489 split).
@@ -2094,6 +2098,13 @@ fire_int3:
 .global _klog_in_progress_bsp
 .align 8
 _klog_in_progress_bsp: .skip 8
+
+# In .data, not .bss: _start zeroes .bss after long_mode_trampoline has stored it. 0 on the UEFI path.
+.section .data, "aw", @progbits
+.align 8
+.global _pvh_start_info_pa
+_pvh_start_info_pa:
+    .quad 0
 
 .section .bss.boot, "aw", @nobits
 .align 4096

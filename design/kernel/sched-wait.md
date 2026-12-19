@@ -85,7 +85,7 @@ Kinds for the `(kind, obj)` key (TCB +448/+456; 0 is refused by `sched_wake_kind
 | 0    | `SCHED_WAIT_NONE`               | (anonymous: slot waits, wait4) |
 | 1    | `SCHED_WAIT_ELEVATE_CHANNEL_RX` | `sched_wake_kind`              |
 | 2    | `SCHED_WAIT_PAGE_FLIP`          | `pgfl_deliver_vblank`          |
-| 3    | `SCHED_WAIT_TIMER_NS`           | `sched_wait_ns_sweep` (+480 deadline) |
+| 3    | `SCHED_WAIT_TIMER_NS`           | `sched_wait_ns_sweep` (+480 deadline; 0 is the next tick) |
 | 4    | `SCHED_WAIT_SLOT_CAP`           | the slot-cap consumer's recv   |
 
 ## 4. Job control
@@ -104,7 +104,7 @@ commit parks it without an unlink. SIGCONT brings it back as a spurious wake, an
 
 ## 5. Cross-CPU dispatch (#2738)
 
-#2761 closed the hazards this section used to list (sched-runqueue.md):
+#2761 and #2766 closed the hazards this section used to list (sched-runqueue.md):
 
 | Hazard | Closed by |
 |---|---|
@@ -113,10 +113,9 @@ commit parks it without an unlink. SIGCONT brings it back as a spurious wake, an
 | A woken task running before its switch-out ends | `on_cpu`, and the select guard. |
 | Remote SIGSTOP, and SIGSTOP in a waker's window | The owner sweeps parked tasks before it selects. The release re-check keeps a racing SIGCONT. |
 | `prepare` under a cross-CPU SIGCONT | SIGCONT goes STOPPED->RUNNABLE, so prepare never sees WAITING. |
+| Reaping a zombie that a CPU still saves or a queue still holds | The reap waits for `on_cpu` 0 and takes the claim word. |
 
-The model in `tools/l2/tests/sched_wait_model.rs` finds nothing in either mode. `wait4` may still reap
-a child that is being saved on another CPU; this matters only once APs dispatch
-(sched-runqueue.md §6).
+The model in `tools/l2/tests/sched_wait_model.rs` finds nothing in either mode.
 
 ## 6. Fingerprints
 

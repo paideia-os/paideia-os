@@ -46,8 +46,8 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
 
 ## What remains
 
-1. mm: a frame allocator beyond `_phys_page_pool`, plus demand-zero `KIND_MEMORY` grants. With both,
-   an image can hold an arena that it does not map eagerly.
+1. Landed: a frame pool beyond `_phys_page_pool` and demand-zero memory grants (sysno 150), so an image
+   can hold an arena that it does not map eagerly (`design/kernel/frame-alloc-demand-zero.md`).
 2. paideia-as: an Argon2id thunk that writes into a caller-provided arena (`hash_password_into_with_memory`).
    The runtime's static bump pool cannot hold the arena.
 3. The `keyd` image, its seed caps, and its IPC protocol: derive+unwrap→K_blk→seal, generate+wrap.

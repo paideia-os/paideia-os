@@ -10,15 +10,18 @@
 //! cannot run inside commit or a pick (IF masked). `Concurrent` puts the wakers, the signaller and a
 //! second dispatcher (which also steals) on CPU 1; T runs on either CPU, so it races CPU 1's actors
 //! from CPU 0 and shares IF-masked exclusion with them on CPU 1. Both must find nothing; each mutant
-//! below removes one mechanism and must be caught.
+//! below removes one mechanism and must be caught. In the reap scenarios T may exit once its wait
+//! ends, and its parent, a task on the actors' CPU, reaps it (sys_wait_body).
 use std::collections::{BTreeSet, HashSet};
 
 const R: u8 = 0; // TASK_STATE_RUNNABLE
 const P: u8 = 1; // TASK_STATE_PREPARED
 const W: u8 = 2; // TASK_STATE_WAITING
 const S: u8 = 3; // TASK_STATE_STOPPED
+const Z: u8 = 4; // TASK_STATE_ZOMBIE
+const REAPED: u8 = 0xFF; // RQ_REAPED
 
-fn parked(st: u8) -> bool { st == W || st == S }
+fn parked(st: u8) -> bool { st == W || st == S || st == Z }
 // TASK_OFF_RQ: 0 on no queue, 1 + 2c in CPU c's inbox (or held by its drain), 2 + 2c on c's list.
 fn inbox_of(c: u8) -> u8 { 1 + 2 * c }
 fn list_of(c: u8) -> u8 { 2 + 2 * c }
@@ -30,6 +33,7 @@ enum Mode { Single, Concurrent }
 enum Mutant {
     None, NoRecheck, CommitPlain, NoFence, CancelNoop,
     ReleaseNoRecheck, EnqueueNoClaim, SelectIgnoresOnCpu, DequeueNoCheck, NoSweep,
+    ReapIgnoresClaim, ReapIgnoresOnCpu, ReapNoLock,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,6 +54,7 @@ struct St {
     dret: [u8; 2],            // where a dispatcher resumes after a release
     dtgt: [u8; 2],
     park: u8,                 // 1 + the CPU whose pick is T's own park
+    reaped: u8,
 }
 
 fn copies(s: &St) -> u8 { s.lists[0] + s.lists[1] + s.inbox[0] + s.inbox[1] }
@@ -64,17 +69,19 @@ fn target(s: &St, me: u8) -> u8 {
 fn enqueue(n: &mut St, me: u8, tgt: u8, m: Mutant, who: &'static str, viol: &mut BTreeSet<&'static str>) {
     if n.rq != 0 && m != Mutant::EnqueueNoClaim { return; }
     if copies(n) != 0 { viol.insert(who); }
+    if n.reaped != 0 { viol.insert("queued after reap"); }
     if tgt == me { n.rq = list_of(me); n.lists[me as usize] = (n.lists[me as usize] + 1).min(2); }
     else { n.rq = inbox_of(tgt); n.inbox[tgt as usize] = (n.inbox[tgt as usize] + 1).min(2); }
 }
 
-fn run(mode: Mode, m: Mutant, nwk: usize, script: &[char]) -> BTreeSet<&'static str> {
+fn run(mode: Mode, m: Mutant, nwk: usize, script: &[char], exits: bool) -> BTreeSet<&'static str> {
     let single = mode == Mode::Single;
     let ncpu: u8 = if single { 1 } else { 2 };
     let rc: u8 = if single { 0 } else { 1 }; // the CPU wakers and the signaller run on
     let init = St {
         st: R, rq: list_of(0), lists: [1, 0], inbox: [0, 0], cond: 0, on: 1, wpc: 0,
         wk: [(0, 0, 0); 2], kpc: 0, kold: 0, kidx: 0, ktgt: 0, dpc: [0; 2], dret: [0; 2], dtgt: [0; 2], park: 0,
+        reaped: 0,
     };
     let mut seen: HashSet<St> = HashSet::new();
     let mut q = vec![init];
@@ -87,7 +94,7 @@ fn run(mode: Mode, m: Mutant, nwk: usize, script: &[char]) -> BTreeSet<&'static 
         // the park while T runs there; wakers are ISRs that fire outside those.
         let t_on_rc = s.on == 1 + rc && s.wpc != 9;
         let kbusy = s.kpc != 0;
-        let in_commit = (3..=8).contains(&s.wpc) || s.wpc == 60;
+        let in_commit = (3..=8).contains(&s.wpc) || matches!(s.wpc, 20 | 21 | 60);
         let rc_busy = s.dpc[rc as usize] != 0;
         let wk_idle = s.wk[..nwk].iter().all(|&(p, b, _)| (p == 0 || p == 8) && b == 0);
 
@@ -135,12 +142,24 @@ fn run(mode: Mode, m: Mutant, nwk: usize, script: &[char]) -> BTreeSet<&'static 
                     if s.dpc[c as usize] == 0 { n.dpc[c as usize] = 1; n.park = 1 + c; n.wpc = 60; next.push(n) }
                 }
                 8 => { // sched_switch_r15: T is saved, so its on_cpu is cleared
-                    n.on = 0; n.wpc = 9; next.push(n)
+                    n.on = 0; n.wpc = if s.st == Z { 30 } else { 9 }; next.push(n)
                 }
                 11 => { // the wait ended; the caller loops while the condition is clear
                     if s.cond == 0 { n.wpc = 0; next.push(n) }
+                    else if exits { n.wpc = 20; next.push(n) }
                 }
-                _ => {} // 9 parked, 60 inside its own pick: other actors move T on
+                20 => { // sys_exit_body: a plain store of ZOMBIE
+                    n.st = Z; n.wpc = 21; next.push(n)
+                }
+                21 => { // dispatch_exit -> runq_dequeue, then its pick and switch (6, 60, 8)
+                    if s.rq == list_of(c) {
+                        if s.lists[c as usize] == 0 { viol.insert("dequeue of unlinked task"); }
+                        else { n.lists[c as usize] -= 1 }
+                        n.rq = 0;
+                    }
+                    n.wpc = 6; next.push(n)
+                }
+                _ => {} // 9 parked, 30 gone, 60 inside its own pick: other actors move T on
             }
         }
 
@@ -254,8 +273,8 @@ fn run(mode: Mode, m: Mutant, nwk: usize, script: &[char]) -> BTreeSet<&'static 
             let mut n = s;
             let done = |n: &mut St| { n.kpc = 0; n.kidx += 1; };
             match (op, s.kpc) {
-                ('S', 0) => { // kill_do_sigstop: load the state
-                    if s.st == S { n.kidx += 1 } else { n.kold = s.st; n.kpc = 1 }
+                ('S', 0) => { // kill_do_sigstop: load the state; a ZOMBIE is never stopped
+                    if s.st == S || s.st == Z { n.kidx += 1 } else { n.kold = s.st; n.kpc = 1 }
                     next.push(n)
                 }
                 ('S', 1) => { // lock cmpxchg old->STOPPED; a WAITING task is on no queue
@@ -300,6 +319,19 @@ fn run(mode: Mode, m: Mutant, nwk: usize, script: &[char]) -> BTreeSet<&'static 
             }
         }
 
+        // ---- the parent's wait4 (sys_wait_body), a task on the actors' CPU
+        if exits && s.reaped == 0 && s.st == Z && !t_on_rc && !kbusy && !rc_busy && wk_idle {
+            let off_cpu = s.on == 0 || m == Mutant::ReapIgnoresOnCpu;
+            let unclaimed = s.rq == 0 || m == Mutant::ReapIgnoresClaim;
+            if off_cpu && unclaimed { // otherwise it sleeps a tick and scans again
+                let mut n = s;
+                if s.on != 0 { viol.insert("reaped while still on a CPU"); }
+                if s.rq != 0 || copies(&s) != 0 { viol.insert("reaped while queued"); }
+                if s.rq == 0 && m != Mutant::ReapNoLock { n.rq = REAPED }
+                n.reaped = 1; next.push(n)
+            }
+        }
+
         // ---- terminal state
         if next.is_empty() {
             let alldone = s.wk[..nwk].iter().all(|&(p, _, _)| p == 8) && s.kidx as usize >= script.len();
@@ -322,6 +354,8 @@ fn run(mode: Mode, m: Mutant, nwk: usize, script: &[char]) -> BTreeSet<&'static 
                 if !(s.st == R && queued) && !(s.st == S && (queued || off_queue)) {
                     viol.insert("bad final state");
                 }
+            } else if s.wpc == 30 {
+                if s.reaped == 0 { viol.insert("zombie never reaped"); }
             } else if s.wpc != 9 && s.wpc != 11 { viol.insert("stuck mid-wait"); }
         }
         for n in next { if seen.insert(n) { q.push(n); } }
@@ -332,10 +366,13 @@ fn run(mode: Mode, m: Mutant, nwk: usize, script: &[char]) -> BTreeSet<&'static 
 const SCRIPTS: [&[char]; 5] = [&[], &['S'], &['S', 'C'], &['S', 'C', 'S', 'C'], &['S', 'C']];
 // (wakers, script): every scenario has a waker, so a parked waiter with the condition set is a real hang.
 const SCENARIOS: [(usize, usize); 6] = [(1, 0), (2, 0), (1, 1), (1, 2), (2, 4), (1, 3)];
+// The same, with T exiting once its wait ends and its parent reaping it.
+const REAP_SCENARIOS: [(usize, usize); 3] = [(1, 0), (1, 2), (2, 4)];
 
 fn union(mode: Mode, m: Mutant) -> BTreeSet<&'static str> {
     let mut all = BTreeSet::new();
-    for &(n, s) in SCENARIOS.iter() { all.extend(run(mode, m, n, SCRIPTS[s])); }
+    for &(n, s) in SCENARIOS.iter() { all.extend(run(mode, m, n, SCRIPTS[s], false)); }
+    for &(n, s) in REAP_SCENARIOS.iter() { all.extend(run(mode, m, n, SCRIPTS[s], true)); }
     all
 }
 
@@ -362,6 +399,9 @@ fn model_kills_each_mutant() {
         (Mutant::SelectIgnoresOnCpu, "dispatched while still switching out"),
         (Mutant::DequeueNoCheck, "dequeue of unlinked task"),
         (Mutant::NoSweep, "parked task dispatched"),
+        (Mutant::ReapIgnoresClaim, "reaped while queued"),
+        (Mutant::ReapIgnoresOnCpu, "reaped while still on a CPU"),
+        (Mutant::ReapNoLock, "queued after reap"),
     ] {
         assert!(union(Mode::Concurrent, m).contains(kind), "mutant not killed: {kind}");
     }

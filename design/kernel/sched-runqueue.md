@@ -1,13 +1,14 @@
 ---
 issue: 2761
-history: "#773 per-CPU lists, #1883 affinity wake, #1888 stealing; #2761 made them safe under concurrent access"
+history: "#773 per-CPU lists, #1883 affinity wake, #1888 stealing; #2761 made them safe under concurrent access; #2766 reap and kicks"
 subsystem: 10 -- Scheduler
 touching:
   - src/kernel/core/sched/runqueue.pdx       (claim word, inbox, drain, sweep, release, steal)
   - src/kernel/core/sched/pick_next.pdx      (drain and sweep before select; the on_cpu guard)
   - src/kernel/core/sched/switch.pdx         (on_cpu, Percpu current, per-CPU TSS RSP0)
-  - src/kernel/core/sched/wake_block.pdx     (sched_enqueue_woken placement, sched_kick_cpu)
-  - src/kernel/core/syscall/handlers/sys_kill.pdx, sys_exit.pdx
+  - src/kernel/core/sched/wake_block.pdx     (sched_enqueue_woken placement and kick, sched_kick_cpu)
+  - src/kernel/core/sched/idle.pdx           (the idle task takes kicks)
+  - src/kernel/core/syscall/handlers/sys_kill.pdx, sys_exit.pdx, sys_wait.pdx
   - tests/kernel/sched/runq_inbox.pdx, tools/l2/tests/sched_wait_model.rs
 ---
 
@@ -31,6 +32,11 @@ IBM Research Report RJ 5118, 1986).
 
 - **Claim:** anyone enqueues by CAS from 0, so a second enqueue is a no-op.
 - **Clear:** only the holder clears the word.
+- **Reap:** `sys_wait_body` reaps a zombie only once its `on_cpu` (§3) is 0, and then by CAS from
+  0 to `RQ_REAPED`. The CAS fails while a queue still holds the zombie, and a resumer that claims
+  later fails in turn, so nothing links the slab until `task_new` zeroes it. A resumer stalled
+  across a whole reuse is not covered. Nothing wakes the parent when a zombie settles, so
+  `dispatch_wait4` sleeps one tick (`sched_wait_tick`) and scans again.
 
 A queue may hold a parked task for a while:
 
@@ -69,11 +75,10 @@ TSS (Percpu `tss_ptr`, or `_tss` on the BSP).
 2. this CPU, if `cpu_mask` allows it;
 3. the lowest CPU the mask names.
 
-A remote enqueue logs `sched cross-cpu wake ok` and returns that CPU. `sched_wake` then sends it a
-reschedule IPI (`sched_kick_cpu`, which needs `boot`).
-
-Syscall bodies hold no `boot`. This covers SIGCONT and `sys_exit`'s parent wake. A remote enqueue from
-them waits for the target's next pick. An IPI entry point with `sched` rows would remove that latency.
+A remote enqueue logs `sched cross-cpu wake ok` and kicks that CPU with a reschedule IPI
+(`sched_kick_cpu`). Its row is `sched`, so every resumer kicks, syscall bodies included (SIGCONT,
+`sys_exit`'s parent wake). The IPI sets the target's Percpu `preempt_needed`. The idle task checks
+that flag before each `hlt` and picks (`idle_kick_pick`). A busy CPU still waits for its next pick.
 
 A task that is already queued when its mask changes stays where it is, as before:
 `sys_sched_setaffinity` does not requeue.
@@ -96,16 +101,18 @@ global state on every dispatch path, outside the scheduler:
 - The syscall trampoline slots (`_saved_user_rsp`, `_saved_user_rax`, `_saved_syscall_ret_rax`,
   `_execve_*`) and `_isr_scratch_rax`.
 - `handle_timer`'s BSP-only work (`_tick_count`, TCP retransmit, vblank, `sched_wait_ns_sweep`). The
-  timer tail reads the global `_preempt_needed`. The reschedule IPI sets Percpu `preempt_needed`,
-  which nothing reads.
+  timer tail reads the global `_preempt_needed`. Only the idle task reads Percpu `preempt_needed`.
 - Allocators and klog, which take no locks.
 
-Once those are per-CPU or locked, an AP arms its LAPIC timer and enables interrupts in its idle task.
+Kicks reach an AP only once it runs its idle task. Its boot park loop keeps interrupts masked: the IPI
+entry shares `_isr_scratch_rax` with the BSP, and MSI-X vectors already target APs. Once the blockers
+above are per-CPU or locked, an AP switches to its idle task and arms its LAPIC timer.
 
 ## 7. Verification
 
 - **L1**, `tests/kernel/sched/runq_inbox.pdx`. Each case runs the racing steps as separate calls on
   simulated CPUs: inbox order, foreign dequeue, remote SIGSTOP and sweep, SIGCONT inside the sweep
-  window, handoff and kick, stealing, the select guard, and `runq_init`.
-- **L2**, `tools/l2/tests/sched_wait_model.rs`. Both modes are clean. Every mechanism above has a
-  mutant that the model catches.
+  window, handoff and kick, stealing, the select guard, `runq_init`, the reap's wait and claim, and a
+  SIGCONT kick that the idle task picks up.
+- **L2**, `tools/l2/tests/sched_wait_model.rs`. Both modes are clean, with and without an exit and
+  reap. Every mechanism above has a mutant that the model catches.

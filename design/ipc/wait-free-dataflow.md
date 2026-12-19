@@ -485,22 +485,31 @@ word (`_pe_row_offer`), and the take spends both in one compare-and-swap, so a r
 lands meanwhile survives. A shell typed pipe
 offers both ends, forks and addresses each stage in turn, then drops (op 3) whatever end no stage took.
 
-Quotas: a task's live minted rows (133) are capped at `PE_QUOTA_ROWS`, and the rings it binds (134,
-145) at `PET_QUOTA_RINGS`, so one pipeline cannot drain either pool. Past the cap the call returns
-`-EDQUOT` (`PE_EDQUOT`), distinct from pool exhaustion. The charge is the task's owner key, held per row
-and per ring and cleared when the row or ring is freed. A drop or a death therefore releases it, and
-a new incarnation of the pid starts at zero. Kernel context is not charged.
+Quotas: the live rows minted (133) and rings bound (134, 145) by one account are capped at
+`PE_QUOTA_ROWS` and `PET_QUOTA_RINGS`. Past the cap the call returns `-EDQUOT` (`PE_EDQUOT`), distinct
+from pool exhaustion. The account is the process tree, not the task: a per-task charge, even one that
+moved with the take, gives each forked child a fresh allowance. Fork puts the child in its parent's
+account (`pe_account_fork`), and a child of init or of the kernel starts its own, so a shell session and
+every stage it forks share one allowance. The account is fixed at fork, so a death, and the re-parenting
+it causes, changes no one's account. Each row and ring holds the account it is charged to until it is
+freed. A take moves the row's charge to the taker's account (a change only when init hands an end out),
+so a live row is always charged to its holder's tree; a take into a full account is `-EDQUOT` and leaves
+the offer, or two accounts could pass rows along to fill the pool. Kernel context is not charged.
+Precedent: Zircon jobs and Resource Containers (Banga et al., OSDI '99) charge the activity, not the process.
 
-Reclaim: every death runs the owner sweep (`cap_owner_sweep_revoke`), and `cap_revoke_slot` sends a
+Reclaim: every death runs the owner sweep (`cap_owner_sweep_revoke`), and `cap_revoke_slot_deferred` sends a
 pipe-edge slot to `pipe_edge_slot_release`. That frees the endpoint row. Once no live row names the
 ring, it frees the ring as well: queued frame pages, the economy (including a dead producer's parked
 count) and the binding.
 
-ChannelDead: a released endpoint flags its ring (`_pet_ring_dead`); `sys_exit_body` and the 149 drop then
-run `sys_pipe_dead_wake`, which wakes the `SCHED_WAIT_SLOT_CAP` waiters of each flagged ring. Their re-check
-(`pet_ring_bound_rows` < 2) makes 142 return `-EPIPE`. A plain revoke of an edge slot flags the ring but wakes
-only at the next exit or drop. A consumer sees `-EAGAIN` once the ring drains; it never gets `-EPIPE`.
-L1 `tests/kernel/ipc/pipe_edge_owner_synth.pdx` parks a producer and runs its consumer's `sys_exit_body`.
+ChannelDead: a released endpoint flags its ring (`_pet_ring_dead`), and `pet_ring_dead_wake` wakes the
+`SCHED_WAIT_SLOT_CAP` waiters of each flagged ring. Every revoke through `cap_revoke_slot` (the 149 drop among
+them) runs it before returning. The owner sweep holds no sched capability, so it revokes through
+`cap_revoke_slot_deferred` and `driver_death_notify` drains once after it, as Linux batches wakes in a `wake_q`;
+`task_free`'s sweep needs no drain, since its task never ran. The woken producer's re-check
+(`pet_ring_bound_rows` < 2) makes 142 return `-EPIPE`. A consumer sees `-EAGAIN` once the ring drains; it never
+gets `-EPIPE`. L1 `tests/kernel/ipc/pipe_edge_owner_synth.pdx` wakes a parked producer by a plain revoke and
+by its consumer's `sys_exit_body`.
 
 ### 8.8 Boundary rings (R121.M3)
 
