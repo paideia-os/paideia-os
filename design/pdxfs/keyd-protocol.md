@@ -6,6 +6,7 @@ touching:
   - src/kernel/core/ipc/keyd_endpoints.pdx                            (endpoints claimed at boot)
   - tools/user/libpdx-volume/src/keyd_wire.pdx                        (wire numbers, client call)
   - tools/user/mount.pdxfs/src/passphrase_wire.pdx                    (UNLOCK client)
+  - src/kernel/core/syscall/handlers/sys_vol_header.pdx               (the key slot from the volume)
   - tools/user/mkfs.pdxfs/src/encrypt.pdx                             (WRAP client)
 ---
 
@@ -39,9 +40,9 @@ Endpoint caps live in the one global cap table, so none of the checks above stop
 - **Unbound UNLOCK.** An UNLOCK is not bound to the volume it names. A task can wrap a key slot
   under a passphrase of its own, then have keyd seal the resulting attacker-chosen K_blk against
   any `KIND_VOLUME` slot, the root volume's included.
-- **Leaked rows.** `KIND_DEK` rows are capped at 16, and ring 3 cannot scrub one. `sys_mount`
-  refuses v2 volumes, so every honest UNLOCK leaks a row until the volume's umount or reboot.
-  Sixteen unlocks exhaust the pool.
+- **Leaked rows.** `KIND_DEK` rows are capped at 16, and ring 3 cannot scrub one. A mounted
+  volume's row goes at its umount; an UNLOCK whose mount then fails, or a second UNLOCK of a
+  volume, leaks a row until reboot. Sixteen such unlocks exhaust the pool.
 
 The fixes that remain:
 
@@ -51,7 +52,6 @@ The fixes that remain:
   named volume cap refers to, and the volume cap travels with the request instead of being named
   by number.
 - **A ring-3 scrub path** for the row a failed mount leaves behind.
-- **PFS-11**, so an unlocked volume mounts and its umount scrubs the row.
 
 ## Requests and replies
 
@@ -81,6 +81,18 @@ reply is `LPV_KEYD_REPLY_BYTES`.
   salt) → KEK, and the DEK is wrapped. mkfs writes the record into a v2 superblock with
   `PDXB_FLAG_ENCRYPTED`. The DEK is wiped in keyd and is never seen outside it.
 - `REQ_ID` lets a client skip a reply that a dead earlier client left on its reply endpoint.
+
+## The key slot
+
+mount.pdxfs fills `REQ_UUID` and `REQ_KEYSLOT` from the volume's superblock head, which `vol_header`
+(sysno 151, `design/user/syscall-table.md`) copies out under `sys_mount`'s cap gate. `--key-header`
+names a detached header file instead, the shape of `cryptsetup --header`. Both feed the same v2 check.
+
+- The head is public. Its DEK is wrapped under an Argon2id KEK, so the head gives a cap holder what
+  read access to the disk gives: material for an offline guess at the passphrase, bounded by the KDF
+  cost, as with a LUKS header. No key byte crosses the call.
+- The kernel reads the head from the device, not from the probe's verified copy, so a locked volume
+  is served. keyd's AEAD open of the wrapped DEK is what authenticates the key slot.
 
 ## Statuses
 
@@ -114,13 +126,17 @@ neither, WRAP fails with `NO_ENTROPY` rather than wrap a guessable DEK.
 
 ## Where this stops today
 
-- PFS-11 is open: the kernel probe refuses a v2 superblock and there is no block decrypt. An UNLOCK
-  therefore seals the row, and the mount then fails at `sys_mount`. The row stays until the volume's
-  umount scrub (`umount_pdxfs_block`) or reboot. Ring 3 holds no `KIND_DEK` cap that could scrub it
-  earlier.
-- No ring-3 path reads a volume's superblock, so mount.pdxfs takes the key slot from a detached
-  header file (`--key-header`, the shape of `cryptsetup --header`). Once PFS-11 lets the kernel
-  read a v2 superblock, the key slot should come from the volume cap.
+- The smoke `keyd_enc_mount` runs the whole path on a host-formatted encrypted root. The boot logs
+  `PDXB ROOT LOCKED`, falls back to a tmpfs `/` and keeps the volume's cap at slot 176.
+  `mount.pdxfs --passphrase-fd` reads the key slot through `vol_header`, and keyd unlocks and seals
+  K_blk. `sys_mount` then arms and mounts the volume, and a file written through the VFS bridge is
+  sealed in the data region and opens on read.
+- An encrypted root does not become `/`. keyd starts after `mount_bootstrap`, so the volume mounts
+  below the tmpfs `/`. Making it the root needs keyd, or another unlock step, before
+  `mount_bootstrap`.
+- Still open: per-task cspaces and binding UNLOCK to its volume (above), the ring-3 scrub path, and
+  #2774. Under #2774 hot-plug volume caps are unowned, so `vol_header` and `sys_mount` refuse them
+  from ring 3, and a file in a block mount holds a single block.
 - keyd serves one request at a time. A busy keyd answers `EAGAIN`, and the client yields and
   retries.
 - A reply endpoint that still holds an unread frame answers keyd's reply with `EAGAIN`. keyd yields

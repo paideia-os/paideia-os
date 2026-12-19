@@ -77,9 +77,9 @@ consumer module imports the constants from `src/kernel/core/fs/vnode.pdx`
 | +16    | 8    | `size`             | u64    | #570      | File size in bytes. u64 covers tmpfs (64 KiB cap R16.M2) and any future block-backed backend without re-freeze.   |
 | +24    | 8    | `ops_ptr`          | u64    | #570      | Pointer to `vnode_ops` vtable (`_tmpfs_vops`, `_devfs_vops`, `_procfs_vops`). Hot: every read/write/close dispatch. |
 | +32    | 8    | `backend_ptr`      | u64    | #570      | Backend-owned opaque. tmpfs: pointer to inline-block header. devfs: dev_t packed as `(major<<32)\|minor`. procfs: task idx. |
-| +40    | 8    | `_reserved_mtime`  | u64    | (open)    | R17: modification time (ns since boot or ns since UTC epoch — freeze at R17-M1).                                 |
+| +40    | 8    | `cwd_holds`        | u64    | #2774     | Tasks whose cwd this vnode is (`vnode_cwd_hold`); open files count in `refcount`.                              |
 | +48    | 8    | `_reserved_atime`  | u64    | (open)    | R17: access time (or `ctime` — R17 chooses; only one of the two lives here, the other in the shadow structure).  |
-| +56    | 8    | `_reserved_c`      | u64    | (open)    | R17: `block_count` OR `generation` (NFS-style stale-handle detection) OR `mount_ptr` for MOUNTPT vnodes.          |
+| +56    | 8    | `gen`              | u64    | #2774     | Generation of the PDXB binding the vnode was looked up under, 0 elsewhere (volume-fs-substrate.md §3.5).          |
 
 **Total struct extent: [+0, +64) — 15 fields, exactly 64 bytes, one L1 cache line.**
 
@@ -115,9 +115,9 @@ VNODE_OPS_PTR_OFFSET    : u64 = 24
 
 // Field offsets (cold half, [+32, +64))
 VNODE_BACKEND_PTR_OFFSET: u64 = 32
-VNODE_RESERVED_A_OFFSET : u64 = 40   // R17 mtime
+VNODE_CWD_HOLDS_OFFSET  : u64 = 40   // #2774
 VNODE_RESERVED_B_OFFSET : u64 = 48   // R17 atime/ctime
-VNODE_RESERVED_C_OFFSET : u64 = 56   // R17 block_count/generation/mount_ptr
+VNODE_GEN_OFFSET        : u64 = 56   // #2774
 
 // Type discriminants
 VNODE_TYPE_FREE         : u8  = 0

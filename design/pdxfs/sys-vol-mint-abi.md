@@ -363,6 +363,10 @@ this by either:
 Decision deferred to the consolidation wave; both options are safe
 and the overlap is latent at PFS-09.
 
+### §5.5 Ownership
+
+Both syscalls claim the minted slot for the caller; sys-mount-abi.md §2.6 says what that admits and when it ends.
+
 ---
 
 ## §6 Future work

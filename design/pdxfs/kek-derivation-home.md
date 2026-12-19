@@ -52,10 +52,19 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
    The runtime's static bump pool cannot hold the arena. libpdx-volume's `pdxb_kek_derive` calls it
    through one shim until paideia-as lowers a trait method for it.
 3. Landed: the `keyd` image, its seed caps and its IPC protocol (`keyd-protocol.md`).
-4. Landed: mount.pdxfs unlocks through `keyd`, and mkfs.pdxfs wraps through it. mount.pdxfs still takes the key slot
-   from `--key-header`, because no kernel op serves a volume's key slot yet.
+4. Landed: mount.pdxfs unlocks through `keyd`, and mkfs.pdxfs wraps through it. mount.pdxfs reads the key slot from
+   the volume (`vol_header`, sysno 151), or from a `--key-header` file.
 5. Landed: the kernel encrypt/decrypt path for file data, with gen in the block pointer, and probe acceptance of
    version 2 (`block-crypto-contract.md` §6.1).
+
+The smoke `keyd_enc_mount` covers 1 to 5 together. On a host-formatted encrypted root that the boot left locked, it
+unlocks through keyd, mounts the volume, and writes and reads back a sealed file. Still open:
+
+- keyd before `mount_bootstrap`, so that an encrypted root can be `/` rather than a mount below the tmpfs fallback.
+- Per-task capability spaces, which make keyd's endpoints private and bind an UNLOCK to its volume
+  (`keyd-protocol.md`, "What is not enforced today").
+- A ring-3 scrub path for the `KIND_DEK` row that a failed mount leaves behind.
+- #2774: hot-plug volume caps are minted unowned, so ring 3 cannot mount them, and block-mount files hold one block.
 
 The passphrase read/wipe code and the KDF/unwrap code must live in separate modules, because
 gc-sections drops whole modules only.

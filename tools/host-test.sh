@@ -13,7 +13,7 @@ export PAIDEIA_AS PAIDEIA_AS_ID
 RUNTIME_A="$("${REPO_ROOT}/tools/lib/find-sat-runtime.sh")"
 
 # Libraries whose L1 suite is green and gated (push gate, build.sh).
-L1_LIBS=(libpdx-unicode-tables cat libpdx-audit shell libpdx-pds-parser libpdx-pipeline-rt)
+L1_LIBS=(libpdx-unicode-tables cat libpdx-audit shell libpdx-pds-parser libpdx-pipeline-rt mv)
 PFS_SUITES=("libpdx-volume" "mkfs.pdxfs libpdx-volume libpdx-argv libpdx-audit"
             "mount.pdxfs libpdx-volume libpdx-argv libpdx-audit" "umount.pdxfs libpdx-volume libpdx-argv libpdx-audit")
 # --gated [name...]: run the gated libraries (only those named, if any).

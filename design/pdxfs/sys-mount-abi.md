@@ -188,9 +188,19 @@ every task's root filesystem, which the boot mounted and keeps for the
 whole boot; binding it gives no task more than the namespace already
 promises them all. Any other kernel-held volume cap is refused.
 
-Open: `sys_vol_mint` and `sys_volume_mint` mint their caps unowned, so a
-hot-plug volume is not mountable from ring 3 until they claim the cap for
-the caller; and a dedicated mount right
+A root the boot leaves locked (`PDXB ROOT LOCKED`) keeps that standing:
+`mount_bootstrap` mints its cap at slot 176 all the same, and
+`pdxb_boot_volume_row` names it until its row is reused. Any task may then
+mount it below the tmpfs `/`, but only once keyd has sealed its K_blk;
+before that the mount is `PDXB_VOLUME_LOCKED`. `vol_header` (sysno 151)
+uses this gate too.
+
+`sys_vol_mint` and `sys_volume_mint` claim the cap they mint for the
+caller (`cap_owner_claim_caller`), so a hot-plug volume is mountable by
+the task that minted it; the owner sweep at that task's death clears the
+slot, while the volume row stays with its mount.
+
+Open: a dedicated mount right
 (`volume-lifecycle-mechanism.md` §6.3's `VOL_RIGHT_MOUNT`) lands with R125.
 
 ### §2.7 Error-return convention
