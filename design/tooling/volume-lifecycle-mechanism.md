@@ -304,6 +304,10 @@ superblock, closes.  Zero kernel involvement; zero QEMU
 involvement; the image is byte-identical for a given
 `(size, uuid, key)` triple.
 
+`--encrypt --passphrase-file <path>` writes a version-2 volume instead
+(`design/pdxfs/block-crypto-contract.md` §5); its DEK, salt and nonce
+are drawn fresh, so that image is not reproducible.
+
 **Why this is the R53 primary path.**
 
 1. **Deterministic + checkable.**  A given repo state produces a

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Formats a scratch image with tools/image/mkfs-pdxb.sh and checks its superblock against the PDXB
 # contract (design/filesystem/volume-fs-substrate.md §2.1), reading every constant from the kernel's
-# superblock_fmt.pdx. A second run must give the same bytes. Run by tools/build.sh; fails closed.
+# superblock_fmt.pdx. A second run must give the same bytes. An --encrypt image is checked against
+# design/pdxfs/block-crypto-contract.md §5, with libpdx-volume's offsets. Run by tools/build.sh; fails closed.
 import os
 import re
 import struct
@@ -17,6 +18,7 @@ MKFS_BIN = REPO_ROOT / "build" / "tools" / "mkfs-pdxb"
 FMT = REPO_ROOT / "src" / "kernel" / "core" / "fs" / "pdxfs" / "superblock_fmt.pdx"
 ITABLE = REPO_ROOT / "src" / "kernel" / "core" / "fs" / "pdxfs" / "inode_table.pdx"
 SIG_KEY = REPO_ROOT / "tests" / "qemu" / "keys" / "pdxb-dev.mldsa65.priv"
+LPV = REPO_ROOT / "tools" / "user" / "libpdx-volume" / "src"
 SIZE_MIB = 8
 REGIONS = ("ITABLE", "ALLOC", "JOURNAL", "SCRATCH", "DATA")
 
@@ -34,6 +36,10 @@ K = {m[1]: int(m[2], 0) for m in re.finditer(r"pub let (PDXB_SB_\w+)\s*:\s*u64\s
 INODE = {m[1]: int(m[2], 0) for m in re.finditer(r"pub let (INODE_ROOT\w*|ITABLE_ROW_BYTES)\s*:\s*u64\s*=\s*(0x[0-9A-Fa-f]+|\d+)",
                                                  ITABLE.read_text())}
 
+# The key slot and record anchors are libpdx-volume's (mkfs.pdxfs writes them through the same setters).
+LV = {m[1]: int(m[2], 0) for f in ("pdxb_superblock.pdx", "pdxb_block_meta.pdx")
+      for m in re.finditer(r"pub let (PDXB_\w+)\s*:\s*u64\s*=\s*(0x[0-9A-Fa-f]+|\d+)", (LPV / f).read_text())}
+
 
 def field(name: str, fmt: str, sb: bytes) -> int:
     return struct.unpack_from(fmt, sb, K[f"PDXB_SB_{name}_OFFSET"])[0]
@@ -44,13 +50,14 @@ def span(sb: bytes, name: str) -> bytes:
     return sb[off:off + K[f"PDXB_SB_{name}_LEN"]]
 
 
-def mkfs(workdir: str, uuid: str | None = None) -> bytes:
-    image = Path(workdir) / "scratch.img"
+def mkfs(workdir: str, uuid: str | None = None, *args: str, name: str = "scratch.img") -> bytes:
+    image = Path(workdir) / name
     env = {k: v for k, v in os.environ.items() if k != "PDXB_UUID"}  # exercise the derived UUID
     env.update(PDXB_IMAGE_SIZE_MIB=str(SIZE_MIB), PDXB_SIG_KEY=str(SIG_KEY))
     if uuid is not None:
         env["PDXB_UUID"] = uuid
-    proc = subprocess.run(["bash", str(MKFS), str(image)], cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+    proc = subprocess.run(["bash", str(MKFS), str(image), *args], cwd=REPO_ROOT, env=env, capture_output=True,
+                          text=True)
     if proc.returncode != 0:
         print(f"FAIL wrapper: {MKFS.relative_to(REPO_ROOT)} exited {proc.returncode}\n{proc.stderr}", end="")
         sys.exit(1)
@@ -70,9 +77,64 @@ def uuid_of(sb: bytes) -> bytes:
 
 
 def expected_flags(args: tuple[str, ...]) -> int:
-    # Only bits an option asks for: mkfs-pdxb has none for quota or encryption.
+    # Only bits an option asks for: mkfs-pdxb has none for quota.
     root = K["PDXB_SB_FLAG_ROOT_VOLUME"] if "--set-root-flag" in args else 0
-    return K["PDXB_SB_FLAG_CLEAN_UNMOUNT"] | root
+    enc = K["PDXB_SB_FLAG_ENCRYPTED"] if "--encrypt" in args else 0
+    return K["PDXB_SB_FLAG_CLEAN_UNMOUNT"] | root | enc
+
+
+def check_regions(sb: bytes, label: str) -> int:
+    """Returns total_blocks after checking that the regions are in bounds and disjoint."""
+    total = field("TOTAL_BLOCKS", "<Q", sb)
+    if total != (SIZE_MIB << 20) // K["PDXB_SB_BLOCK_SIZE"]:
+        fail(f"{label}total_blocks", f"got {total} for a {SIZE_MIB} MiB image")
+    extents = sorted((field(f"{r}_LBA", "<Q", sb), field(f"{r}_BCOUNT", "<Q", sb), r) for r in REGIONS)
+    for lba, count, name in extents:
+        if lba < 1 or count < 1 or lba + count > total:
+            fail(f"{label}{name.lower()}", f"lba={lba} bcount={count} outside blocks [1, {total})")
+    for (lba, count, name), (next_lba, _, next_name) in zip(extents, extents[1:]):
+        if lba + count > next_lba:
+            fail(f"{label}regions", f"{name.lower()} overlaps {next_name.lower()}")
+    return total
+
+
+def lv_span(sb: bytes, off: str, size: str) -> bytes:
+    return sb[LV[f"PDXB_D_OFF_{off}"]:LV[f"PDXB_D_OFF_{off}"] + LV[size]]
+
+
+def check_encrypted(workdir: str) -> None:
+    """Two --encrypt images: version 2, records right after the data region (contract §5.2-5.3), a key
+    slot drawn afresh each time. The L1 suite (tests/tools/mkfs_pdxb/encrypt_l1.pdx) unwraps it."""
+    passphrase = Path(workdir) / "passphrase"
+    passphrase.write_text("test-mkfs-pdxb\n")
+    args = ("--encrypt", "--passphrase-file", str(passphrase))
+    a, b = (mkfs(workdir, None, *args, name=n)[:K["PDXB_SB_SIZE"]] for n in ("enc-a.img", "enc-b.img"))
+    if (got := field("VERSION", "<I", a)) != K["PDXB_SB_VERSION_ENCRYPTED"]:
+        fail("enc:version", f"got {got}, expected {K['PDXB_SB_VERSION_ENCRYPTED']}")
+    if (got := field("FLAGS", "<I", a)) != (want := expected_flags(args)):
+        fail("enc:flags", f"{got:#x}, expected {want:#x}")
+    total = check_regions(a, "enc:")
+    q = lambda off: struct.unpack_from("<Q", a, LV[f"PDXB_D_OFF_{off}"])[0]
+    data_end = field("DATA_LBA", "<Q", a) + (data := field("DATA_BCOUNT", "<Q", a))
+    meta, count = q("META_REGION_LBA_START"), q("META_BLOCK_COUNT")
+    if meta != data_end or count != -(-data // LV["PDXB_BMETA_RECORDS_PER_BLOCK"]) or meta + count > total:
+        fail("enc:records", f"data ends {data_end} ({data} blocks), records [{meta}, {meta + count}) of {total}")
+    if q("EPOCH_COUNTER") != 0:
+        fail("enc:epoch", "non-zero at mkfs")
+    for off, size in (("WRAPPED_DEK", "PDXB_WRAPPED_DEK_BYTES"), ("KDF_SALT", "PDXB_KDF_SALT_BYTES"),
+                      ("WRAP_NONCE", "PDXB_WRAP_NONCE_BYTES")):
+        if not any(lv_span(a, off, size)):
+            fail("enc:keyslot", f"{off.lower()} is all zero")
+        if lv_span(a, off, size) == lv_span(b, off, size):
+            fail("enc:keyslot", f"{off.lower()} repeated across two images; the draw is not fresh")
+    if any(span(a, "RESERVED")):
+        fail("enc:_reserved", "non-zero bytes; mount refuses them")
+    # Refused before the image is opened: usage (2), or an unreadable passphrase (8).
+    for bad, want in ((("--encrypt",), 2), (("--passphrase-file", str(passphrase)), 2),
+                      (("--encrypt", "--passphrase-file", str(Path(workdir) / "missing")), 8)):
+        proc, direct = mkfs_bin(workdir, *bad)
+        if proc.returncode != want or direct.exists():
+            fail("enc:refusal", f"{' '.join(bad)} exited {proc.returncode} (want {want}), image left: {direct.exists()}")
 
 
 with tempfile.TemporaryDirectory(prefix="mkfs-pdxb-a-") as a, tempfile.TemporaryDirectory(prefix="mkfs-pdxb-b-") as b:
@@ -101,6 +163,7 @@ with tempfile.TemporaryDirectory(prefix="mkfs-pdxb-a-") as a, tempfile.Temporary
         proc, direct = mkfs_bin(a, "--uuid", value)
         if proc.returncode != 2 or "UUID PARSE ERROR" not in proc.stderr or direct.exists():
             fail("uuid", f"malformed --uuid {value!r} not refused (exit {proc.returncode})")
+    check_encrypted(b)
 sb = image[:K["PDXB_SB_SIZE"]]
 
 if image != again:
@@ -121,16 +184,9 @@ elif uuid[6] >> 4 != 4 or uuid[8] >> 6 != 0b10:
 if (flags := field("FLAGS", "<I", sb)) != (want := expected_flags(())):
     fail("flags", f"{flags:#x}, expected exactly {want:#x} for the wrapper's options")
 
-total = field("TOTAL_BLOCKS", "<Q", sb)
-if total != (SIZE_MIB << 20) // K["PDXB_SB_BLOCK_SIZE"]:
-    fail("total_blocks", f"got {total} for a {SIZE_MIB} MiB image")
-extents = sorted((field(f"{r}_LBA", "<Q", sb), field(f"{r}_BCOUNT", "<Q", sb), r) for r in REGIONS)
-for lba, count, name in extents:
-    if lba < 1 or count < 1 or lba + count > total:
-        fail(name.lower(), f"lba={lba} bcount={count} outside blocks [1, {total})")
-for (lba, count, name), (next_lba, _, next_name) in zip(extents, extents[1:]):
-    if lba + count > next_lba:
-        fail("regions", f"{name.lower()} overlaps {next_name.lower()}")
+total = check_regions(sb, "")
+if any(sb[K["PDXB_SB_EXT_OFFSET"]:K["PDXB_SB_SCRATCH_LBA_OFFSET"]]):
+    fail("ext", "a plaintext volume carries key-slot or record anchors")
 
 if (root := field("ROOT_INODE", "<Q", sb)) != K["PDXB_SB_ROOT_INODE_DEFAULT"]:
     fail("root_inode", f"got {root}, expected {K['PDXB_SB_ROOT_INODE_DEFAULT']}")

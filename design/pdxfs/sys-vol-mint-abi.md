@@ -25,11 +25,9 @@ userland `mount.pdxfs` can bring up a mount against a probed
 
 ### §1.1 What the syscall is for
 
-`sys_mount` (sysno 75) takes a `/dev/pdxvolN` path string, resolves
-it to a volume-registry row via the kernel's `volume_tail_valid` +
-`volume_row_device_slot` chain, and routes to
-`mount_pdxfs_block(cap_slot, bdev_cap, 0, 0)`.  That path works ONLY
-when the volume row ALREADY exists in the registry -- which, at this
+`sys_mount` (sysno 75) takes a `KIND_VOLUME` cap slot as
+`cap:volume:0x<HHHH>` (`sys-mount-abi.md` §2.8) and mounts the row that
+cap names.  That path works ONLY when the caller holds such a cap -- which, at this
 landing, happens exclusively via the boot-time `_init_caps` seed for
 the founder-home volume (slot 176 / MBOT_ROOT_VOLUME_CAP_SLOT) and
 the handful of boot-witness mints landed under

@@ -25,7 +25,7 @@ BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,uart,shell,paced,release,uefi,seq,exits,q35,"
+KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,release,uefi,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
@@ -58,8 +58,8 @@ lint_table() {
             echo "modes.tsv:${n}: vga-std and vga-virtio conflict" >&2; bad=1
         fi
         f=0
-        for p in nvme-blank pdxb pdxb-fresh; do qemu_has "${profile}" "${p}" && f=$((f + 1)); done
-        (( f <= 1 )) || { echo "modes.tsv:${n}: nvme-blank, pdxb and pdxb-fresh all claim nvme0; pick one" >&2; bad=1; }
+        for p in nvme-blank pdxb pdxb-fresh pdxb-enc; do qemu_has "${profile}" "${p}" && f=$((f + 1)); done
+        (( f <= 1 )) || { echo "modes.tsv:${n}: nvme-blank, pdxb, pdxb-fresh and pdxb-enc each claim nvme0; pick one" >&2; bad=1; }
         if (( f )) && ! qemu_has "${profile}" q35 && ! qemu_has "${profile}" uefi; then
             echo "modes.tsv:${n}: an NVMe disk needs q35 or uefi; the default pc machine has no MCFG, so PCI stays dark" >&2; bad=1
         fi
@@ -138,6 +138,7 @@ lint_self_test() {
         $'boot_x\t-\t5\tr8/expected-boot-min.txt\t-\t3'
         $'boot_x\tvga-std,vga-virtio\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tnvme-blank,pdxb\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tq35,pdxb-fresh,pdxb-enc\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tseq\t-\tboot_min no_such_mode\t-\t-'
         $'boot_x\tseq,smp\t-\tboot_min\t-\t-'
         $'boot_x\tpdxb\t5\tr8/expected-boot-min.txt\t-\t-'
@@ -340,7 +341,7 @@ if has seq; then
 fi
 
 # --- resolve the mode (no side effects) ---------------------------------------------------
-if (( WITH_DISK )) && ! has pdxb && ! has pdxb-fresh; then PROFILE+="${PROFILE:+,}pdxb"; fi
+if (( WITH_DISK )) && ! has pdxb && ! has pdxb-fresh && ! has pdxb-enc; then PROFILE+="${PROFILE:+,}pdxb"; fi
 if (( WITH_DISK )) && ! has q35 && ! has uefi; then PROFILE+=",q35"; fi
 TIMEOUT=$((TIMEOUT * ${SMOKE_TIMEOUT_SCALE:-1}))
 SMOKE_LOG_DIR="${SMOKE_LOG_DIR:-${REPO_ROOT}/build/smoke}"
@@ -370,13 +371,17 @@ if has uart || has shell; then
 fi
 
 MKFS_ARGS=()
-if has pdxb || has pdxb-fresh; then
+if has pdxb || has pdxb-fresh || has pdxb-enc; then
     if [[ -n "${CLAUDE_JOB_DIR:-}" ]]; then
         QEMU_DISK_IMG="${DISK_IMAGE_PATH:-${CLAUDE_JOB_DIR}/tmp/pdxb-smoke.img}"
     else
         QEMU_DISK_IMG="${DISK_IMAGE_PATH:-/tmp/paideia-pdxb-smoke.img}"
     fi
-    if (( WIPE )) || has pdxb-fresh; then
+    if has pdxb-enc; then
+        # Its own file, so the persistent image the phase-2 smokes reopen survives.
+        QEMU_DISK_IMG="${QEMU_DISK_IMG%.img}-enc.img"
+        MKFS_ARGS=(--force "${QEMU_DISK_IMG}" --encrypt --passphrase-file "${REPO_ROOT}/tests/pdxb/enc-smoke.passphrase")
+    elif (( WIPE )) || has pdxb-fresh; then
         MKFS_ARGS=(--force "${QEMU_DISK_IMG}")
     elif [[ ! -f "${QEMU_DISK_IMG}" ]]; then
         MKFS_ARGS=("${QEMU_DISK_IMG}")

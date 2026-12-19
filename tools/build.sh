@@ -291,12 +291,20 @@ kernel_tree "${KERNEL_SRC}" "${KERNEL_SRC}"
 kernel_tree "${REPO_ROOT}" "${REPO_ROOT}/tests/kernel" \
     -not -path '*/drivers/elaborator/*' -not -path '*/compositor/*' -not -path '*/postui-desktop/*'
 
-# Host tools under src/tools/<tool>/: static Linux ELFs the disk smokes run.
+# Host tools under src/tools/<tool>/: static Linux ELFs the disk smokes run. A tool's `links` file names the
+# satellite sources it also links; the runtime archive supplies their crypto thunks.
 mkdir -p "${BUILD_DIR}/tools"
 for dir in "${REPO_ROOT}"/src/tools/*/; do
     tool="$(basename "${dir}")"
     find "${dir}" -name '*.pdx' -print0 | compile "${dir%/}" "${BUILD_DIR}/tools-obj/${tool}"
-    ld -static -nostdlib -o "${BUILD_DIR}/tools/${tool}" "${BUILD_DIR}/tools-obj/${tool}"/*.o
+    links=()
+    if [[ -f "${dir}links" ]]; then
+        mapfile -t links < <(sed -e '/^#/d' -e '/^$/d' "${dir}links")
+        printf '%s\0' "${links[@]/#/${REPO_ROOT}/}" | compile "${REPO_ROOT}" "${BUILD_DIR}/tools-obj/${tool}/links"
+        links=("${links[@]/#/${BUILD_DIR}/tools-obj/${tool}/links/}")
+        links=("${links[@]/%.pdx/.o}")
+    fi
+    ld -static -nostdlib -o "${BUILD_DIR}/tools/${tool}" "${BUILD_DIR}/tools-obj/${tool}"/*.o ${links[@]+"${links[@]}"} "${SAT_RUNTIME_A}"
 done
 
 # Object rules (confine, relocs, opcodes in tools/gates/rules/): one pass over every object, AML's included.

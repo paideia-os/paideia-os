@@ -1,0 +1,886 @@
+// src/kernel/core/fs/pdxfs/vfs_bridge.pdx -- a mounted PDXB volume in the VFS (volume-fs-substrate.md §3.5).
+// A vnode's backend_ptr is a handle, volume row << 12 | inode number, so it fits the 16 bits path_resolve keeps.
+// A file holds one data block (pdxfs_block_write), so reads and writes stop at 4 KiB.
+
+module VfsBridge = structure {
+
+  // Inode numbers a handle carries: 1 .. PDXB_VFS_INO_LIMIT - 1.
+  pub let PDXB_VFS_INO_LIMIT    : u64 = 0xFFF
+  // The mount point is no directory, or is already a mount's mount point or root. 0xFFFFE622..2F are free.
+  pub let PDXB_MOUNT_POINT_BAD  : u64 = 0xFFFFE620
+  // The volume cap is held by another task, or is kernel-held and not the boot's root volume.
+  pub let PDXB_MOUNT_CAP_DENIED : u64 = 0xFFFFE621
+
+  // Serializes the scratch the adapters share with the PDXB directory, inode and superblock code, and makes
+  // sys_mount's live-mount check, mount and bind one step. 0 free, 1 held.
+  pub let mut _pbv_lock   : u64 = 0
+  let mut _pbv_bounce : [u64; 512] = uninit @align(4096)   // one file or directory block, under _pbv_lock
+
+  pub let pdxb_vfs_lock : () -> () !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "pipe_backend's idiom: xchg to take it, spin on plain loads so the line is not hammered. Not reentrant: no holder may reach path_resolve.",
+      block: {
+        lea r10, [rip + _pbv_lock];
+      pvl_retry:
+        mov rax, 1;
+        xchg [r10], rax;
+        cmp rax, 0;
+        je  pvl_out;
+      pvl_spin:
+        pause;
+        mov rax, [r10];
+        cmp rax, 0;
+        jne pvl_spin;
+        jmp pvl_retry;
+      pvl_out:
+        ret
+      }
+    }
+
+  pub let pdxb_vfs_unlock : () -> () !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "A plain store releases it: x86 keeps every earlier store ahead of it.",
+      block: {
+        lea r10, [rip + _pbv_lock];
+        xor rax, rax;
+        mov [r10], rax;
+        ret
+      }
+    }
+
+  // pbv_handle(row, ino) -> the handle | 0 when row or ino is out of range.
+  pub let pbv_handle : (u64, u64) -> u64 !{} @{} =
+    fn (row: u64) (ino: u64) -> unsafe {
+      effects: {}, capabilities: {},
+      justification: "Directory-code errors sit far above the limit, so they map to 0, the answer path_resolve reads as absent.",
+      block: {
+        xor eax, eax;
+        cmp rdi, 16;                     // VOL_MAX
+        jae pbh_out;
+        cmp rsi, 0;
+        je  pbh_out;
+        cmp rsi, 0xFFF;                  // PDXB_VFS_INO_LIMIT
+        jae pbh_out;
+        mov rax, rdi;
+        shl rax, 12;
+        or  rax, rsi;
+      pbh_out:
+        ret
+      }
+    }
+
+  // pbv_name_len(name_ptr) -> 1..255 | 0 for an empty name or one with no NUL in 256 bytes.
+  pub let pbv_name_len : (u64) -> u64 !{mem} @{} =
+    fn (name_ptr: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Names longer than a getdents record can carry are not served.",
+      block: {
+        xor eax, eax;
+      pbnl_top:
+        xor rcx, rcx;
+        mov_b rcx, [rdi + rax * 1];
+        cmp rcx, 0;
+        je  pbnl_out;
+        add rax, 1;
+        cmp rax, 256;
+        jb  pbnl_top;
+        xor eax, eax;
+      pbnl_out:
+        ret
+      }
+    }
+
+  // pbv_row_mounted(row) -> 1 while the row has a mount entry (a draining one included), else 0.
+  pub let pbv_row_mounted : (u64) -> u64 !{mem} @{} =
+    fn (row: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "A handle outlives its mount; without this a vnode kept past unmount would still reach the device. Open files keep working while a lazy unmount drains.",
+      block: {
+        push rbx;
+        mov rbx, rdi;
+        call volume_row_mount_slot;
+        cmp rax, 8;                      // MOUNT_MAX; VOL_DECODE_BAD is above
+        jae prm_no;
+        lea r10, [rip + _mount_table];
+        mov rdi, [r10 + rax * 8];
+        call pdxb_mount_entry_row;
+        cmp rax, rbx;
+        jne prm_no;
+        mov rax, 1;
+        jmp prm_out;
+      prm_no:
+        xor eax, eax;
+      prm_out:
+        pop rbx;
+        ret
+      }
+    }
+
+  let pbv_bounce_scrub : () -> () !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "An encrypted volume's plaintext does not outlive the call that read it.",
+      block: {
+        lea rdi, [rip + _pbv_bounce];
+        xor eax, eax;
+        mov rcx, 512;
+        cld;
+        rep_stosq;
+        ret
+      }
+    }
+
+  // read(vn, buf, len, off) -> bytes copied | 0 at or past the end | VOPS_ERR_NOT_SUPPORTED.
+  pub let _pdxfs_block_read_adapter : (u64, u64, u64, u64) -> u64 !{crypto, mem, sysreg} @{cap, paideia.crypto} =
+    fn (vn: u64) (buf: u64) (len: u64) (off: u64) -> unsafe {
+      effects: {crypto, mem, sysreg}, capabilities: {cap, paideia.crypto},
+      justification: "The block comes through pdxfs_block_read, so an encrypted volume opens it at the inode's gen. rbx=row, r12=ino, r13=buf, r14=len then the result, r15=off.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        mov rax, [rdi + 32];             // handle
+        mov rbx, rax;
+        shr rbx, 12;
+        and rbx, 0xF;
+        mov r12, rax;
+        and r12, 0xFFF;
+        mov r13, rsi;
+        mov r14, rdx;
+        mov r15, rcx;
+
+        call pdxb_vfs_lock;
+        mov rdi, rbx;
+        call pbv_row_mounted;
+        cmp rax, 0;
+        je  pbr_err;
+        mov rdi, rbx;
+        mov rsi, r12;
+        lea rdx, [rip + _pbv_bounce];
+        call pdxfs_block_read;
+        mov r10, 4096;                   // byte_len never exceeds it; errors do
+        cmp rax, r10;
+        ja  pbr_err;
+        cmp r15, rax;
+        jae pbr_eof;
+        sub rax, r15;                    // bytes after off
+        cmp r14, rax;
+        jbe pbr_copy;
+        mov r14, rax;
+      pbr_copy:
+        mov rdi, r13;
+        lea rsi, [rip + _pbv_bounce];
+        add rsi, r15;
+        mov rcx, r14;
+        cld;
+        rep_movsb;
+        jmp pbr_done;
+      pbr_eof:
+        xor r14, r14;
+        jmp pbr_done;
+      pbr_err:
+        mov r14, 0xFFFFFFFFFFFFFFFF;     // VOPS_ERR_NOT_SUPPORTED: sys_read's EIO
+      pbr_done:
+        call pbv_bounce_scrub;
+        call pdxb_vfs_unlock;
+        mov rax, r14;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // write(vn, buf, len, off) -> bytes written (short at the block's end) | VOPS_ERR_NOT_SUPPORTED.
+  pub let _pdxfs_block_write_adapter : (u64, u64, u64, u64) -> u64 !{crypto, mem, sysreg} @{cap, paideia.crypto} =
+    fn (vn: u64) (buf: u64) (len: u64) (off: u64) -> unsafe {
+      effects: {crypto, mem, sysreg}, capabilities: {cap, paideia.crypto},
+      justification: "Read-modify-write of the file's block under the lock; bytes between the old end and off read back as zero. rbx=row, rbp=old byte_len, r12=ino, r13=buf, r14=len then the result, r15=off.",
+      block: {
+        push rbx;
+        push rbp;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 8;
+        mov rax, [rdi + 32];             // handle
+        mov rbx, rax;
+        shr rbx, 12;
+        and rbx, 0xF;
+        mov r12, rax;
+        and r12, 0xFFF;
+        mov r13, rsi;
+        mov r14, rdx;
+        mov r15, rcx;
+
+        cmp r14, 0;
+        je  pbw_out;                     // nothing to write: 0, no lock taken
+        mov r10, 4096;
+        cmp r15, r10;
+        jae pbw_refuse;                  // past the file's one block
+        mov rax, r10;
+        sub rax, r15;                    // room left in the block
+        cmp r14, rax;
+        jbe pbw_len_ok;
+        mov r14, rax;
+      pbw_len_ok:
+        call pdxb_vfs_lock;
+        mov rdi, rbx;
+        call pbv_row_mounted;
+        cmp rax, 0;
+        je  pbw_err;
+        mov rdi, rbx;
+        mov rsi, r12;
+        lea rdx, [rip + _pbv_bounce];
+        call pdxfs_block_read;
+        mov r10, 4096;
+        cmp rax, r10;
+        ja  pbw_err;
+        mov rbp, rax;
+
+        lea rdi, [rip + _pbv_bounce];
+        add rdi, rbp;
+        mov rcx, 4096;
+        sub rcx, rbp;
+        xor eax, eax;
+        cld;
+        rep_stosb;
+        lea rdi, [rip + _pbv_bounce];
+        add rdi, r15;
+        mov rsi, r13;
+        mov rcx, r14;
+        rep_movsb;
+
+        mov rcx, r15;
+        add rcx, r14;                    // byte_len = max(old, off + len)
+        cmp rcx, rbp;
+        jae pbw_len_new;
+        mov rcx, rbp;
+      pbw_len_new:
+        mov rdi, rbx;
+        mov rsi, r12;
+        xor rdx, rdx;
+        lea r8, [rip + _pbv_bounce];
+        call pdxfs_block_write;
+        cmp rax, 0;
+        je  pbw_unlock;
+      pbw_err:
+        mov r14, 0xFFFFFFFFFFFFFFFF;     // VOPS_ERR_NOT_SUPPORTED: sys_write's EIO
+      pbw_unlock:
+        call pbv_bounce_scrub;
+        call pdxb_vfs_unlock;
+        jmp pbw_out;
+      pbw_refuse:
+        mov r14, 0xFFFFFFFFFFFFFFFF;
+      pbw_out:
+        mov rax, r14;
+        add rsp, 8;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbp;
+        pop rbx;
+        ret
+      }
+    }
+
+  // lookup(dir_vn, name_ptr) -> the child's handle | 0 (absent, unmounted, or an inode no handle carries).
+  pub let _pdxfs_block_lookup_adapter : (u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (dir_vn: u64) (name_ptr: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "Every refusal is 0, which path_resolve already treats as not found. rbx=row, r12=directory ino, r13=name, r14=name length then the result.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        sub rsp, 8;
+        mov rax, [rdi + 32];
+        mov rbx, rax;
+        shr rbx, 12;
+        and rbx, 0xF;
+        mov r12, rax;
+        and r12, 0xFFF;
+        mov r13, rsi;
+
+        mov rdi, r13;
+        call pbv_name_len;
+        mov r14, rax;
+        cmp rax, 0;
+        je  pbl_out;
+        call pdxb_vfs_lock;
+        mov rdi, rbx;
+        call pbv_row_mounted;
+        cmp rax, 0;
+        je  pbl_none;
+        mov rdi, rbx;
+        call volume_row_device_slot;
+        mov r10, 0xFFFFFFFFFFFFFFFF;     // VOL_DECODE_BAD
+        cmp rax, r10;
+        je  pbl_none;
+        mov rdi, rax;
+        mov rsi, r12;
+        mov rdx, r13;
+        mov rcx, r14;
+        call pdxfs_dir_lookup;
+        mov rdi, rbx;
+        mov rsi, rax;
+        call pbv_handle;
+        mov r14, rax;
+        jmp pbl_unlock;
+      pbl_none:
+        xor r14, r14;
+      pbl_unlock:
+        call pdxb_vfs_unlock;
+      pbl_out:
+        mov rax, r14;
+        add rsp, 8;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // create(dir_vn, name_ptr, mode) -> the new regular file's handle | 0. mode must be VNODE_TYPE_REG.
+  pub let _pdxfs_block_create_adapter : (u64, u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (dir_vn: u64) (name_ptr: u64) (mode: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "pdxfs_file_create names the inode only after writing it. A file whose inode no handle carries stays on disk but is reported as a failed create. rbx=row, r12=directory ino, r13=name, r14=name length then the result.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        sub rsp, 8;
+        xor r14, r14;
+        cmp rdx, 1;                      // VNODE_TYPE_REG: directories go through mkdir
+        jne pbc_out;
+        mov rax, [rdi + 32];
+        mov rbx, rax;
+        shr rbx, 12;
+        and rbx, 0xF;
+        mov r12, rax;
+        and r12, 0xFFF;
+        mov r13, rsi;
+
+        mov rdi, r13;
+        call pbv_name_len;
+        mov r14, rax;
+        cmp rax, 0;
+        je  pbc_out;
+        call pdxb_vfs_lock;
+        mov rdi, rbx;
+        call pbv_row_mounted;
+        cmp rax, 0;
+        je  pbc_none;
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, r13;
+        mov rcx, r14;
+        call pdxfs_file_create;
+        mov rdi, rbx;
+        mov rsi, rax;
+        call pbv_handle;
+        mov r14, rax;
+        jmp pbc_unlock;
+      pbc_none:
+        xor r14, r14;
+      pbc_unlock:
+        call pdxb_vfs_unlock;
+      pbc_out:
+        mov rax, r14;
+        add rsp, 8;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // readdir(dir_vn, buf, nbytes, cursor) -> bytes written | VOPS_ERR_NOT_SUPPORTED. A directory block's
+  // records already have sys_getdents' layout; the terminator's ino is the resume cursor (vops_readdir).
+  pub let _pdxfs_block_readdir_adapter : (u64, u64, u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (dir_vn: u64) (buf: u64) (nbytes: u64) (cursor: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "A record is copied whole or not at all, and room for the terminator is always kept. rbx=row then block offset, rbp=byte_len, r12=ino then record index, r13=buf, r14=buf end, r15=cursor.",
+      block: {
+        push rbx;
+        push rbp;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 8;
+        mov rax, [rdi + 32];
+        mov rbx, rax;
+        shr rbx, 12;
+        and rbx, 0xF;
+        mov r12, rax;
+        and r12, 0xFFF;
+        mov r13, rsi;
+        mov r14, rsi;
+        add r14, rdx;
+        mov r15, rcx;
+
+        call pdxb_vfs_lock;
+        mov rdi, rbx;
+        call pbv_row_mounted;
+        cmp rax, 0;
+        je  pbrd_err;
+        mov rdi, rbx;
+        call volume_row_device_slot;
+        mov r10, 0xFFFFFFFFFFFFFFFF;     // VOL_DECODE_BAD
+        cmp rax, r10;
+        je  pbrd_err;
+        mov rdi, rax;
+        mov rsi, r12;
+        lea rdx, [rip + _pbv_bounce];
+        call pdxfs_dir_read;
+        mov r10, 4096;
+        cmp rax, r10;
+        ja  pbrd_err;
+        mov rbp, rax;
+
+        xor rbx, rbx;                    // offset in the block
+        xor r12, r12;                    // record index
+        mov rdi, r13;                    // write cursor
+        xor r9, r9;                      // records emitted
+      pbrd_rec:
+        cmp rbx, rbp;
+        jae pbrd_term;
+        lea rsi, [rip + _pbv_bounce];
+        add rsi, rbx;
+        xor r11, r11;
+        mov_w r11, [rsi + 8];            // name length
+        add r11, 12;                     // record size
+        cmp r12, r15;
+        jb  pbrd_next;
+        mov rax, rdi;
+        add rax, r11;
+        add rax, 12;                     // the terminator after it
+        cmp rax, r14;
+        ja  pbrd_term;
+        mov rcx, r11;
+        cld;
+        rep_movsb;
+        add r9, 1;
+      pbrd_next:
+        add rbx, r11;
+        add r12, 1;
+        jmp pbrd_rec;
+
+      pbrd_term:
+        mov rax, rdi;
+        add rax, 12;
+        cmp rax, r14;
+        ja  pbrd_len;
+        mov rax, r15;
+        add rax, r9;
+        mov [rdi + 0], rax;
+        xor rax, rax;
+        mov_d [rdi + 8], rax;            // name_len, type, reserved
+        add rdi, 12;
+      pbrd_len:
+        mov rax, rdi;
+        sub rax, r13;
+        jmp pbrd_out;
+      pbrd_err:
+        mov rax, 0xFFFFFFFFFFFFFFFF;     // VOPS_ERR_NOT_SUPPORTED: sys_getdents' EIO
+      pbrd_out:
+        mov rbx, rax;
+        call pbv_bounce_scrub;
+        call pdxb_vfs_unlock;
+        mov rax, rbx;
+        add rsp, 8;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbp;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxb_mount_cross(vnode) -> the root vnode of the PDXB mount bound at vnode | vnode.
+  pub let pdxb_mount_cross : (u64) -> u64 !{mem} @{} =
+    fn (vnode: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Only PDXB mounts are crossed: a tmpfs submount shares the one tmpfs inode tree, so its root would alias '/'. A mount draining for unmount is no longer entered.",
+      block: {
+        lea r8, [rip + _mount_table];
+        xor rcx, rcx;
+      pmc_scan:
+        cmp rcx, 8;                      // MOUNT_MAX
+        jae pmc_none;
+        mov rax, [r8 + rcx * 8];
+        mov r10, rax;
+        shr r10, 32;
+        and r10, 0xFF;
+        cmp r10, 5;                      // MOUNT_BACKEND_PDXFS_BLOCK
+        jne pmc_next;
+        mov r10, rax;
+        shr r10, 40;
+        and r10, 5;                      // MOUNT_FLAG_VALID | MOUNT_FLAG_PENDING_UNMOUNT
+        cmp r10, 1;
+        jne pmc_next;
+        mov r10, rax;
+        and r10, 0xFFFF;
+        cmp r10, rdi;
+        jne pmc_next;
+        shr rax, 16;
+        and rax, 0xFFFF;
+        ret;
+      pmc_next:
+        add rcx, 1;
+        jmp pmc_scan;
+      pmc_none:
+        mov rax, rdi;
+        ret
+      }
+    }
+
+  // pdxb_vnode_is_mount(vnode) -> 1 when a mount entry names vnode as its mount point or its root, else 0.
+  pub let pdxb_vnode_is_mount : (u64) -> u64 !{mem} @{} =
+    fn (vnode: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Every occupied entry counts, a draining one and the tmpfs '/' included. Unbound PDXB entries hold 0xFFFF, which names no vnode.",
+      block: {
+        lea r8, [rip + _mount_table];
+        xor rcx, rcx;
+      pvim_scan:
+        cmp rcx, 8;                      // MOUNT_MAX
+        jae pvim_no;
+        mov rax, [r8 + rcx * 8];
+        mov r10, rax;
+        shr r10, 32;
+        and r10, 0xFF;
+        cmp r10, 0;                      // MOUNT_BACKEND_NONE
+        je  pvim_next;
+        mov r10, rax;
+        and r10, 0xFFFF;                 // mount point
+        cmp r10, rdi;
+        je  pvim_yes;
+        shr rax, 16;
+        and rax, 0xFFFF;                 // root
+        cmp rax, rdi;
+        je  pvim_yes;
+      pvim_next:
+        add rcx, 1;
+        jmp pvim_scan;
+      pvim_yes:
+        mov rax, 1;
+        ret;
+      pvim_no:
+        xor eax, eax;
+        ret
+      }
+    }
+
+  // pdxb_vfs_path_is_mount(path_ptr) -> 1 when the NUL-terminated path resolves to a mount point, else 0.
+  pub let pdxb_vfs_path_is_mount : (u64) -> u64 !{mem} @{} =
+    fn (path_ptr: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "rmdir, unlink and rename ask before touching the name: a bound mount point whose inode is freed and reused would show the volume under another name. path_resolve crosses, so a bound one reads as the volume's root.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        mov rbx, rdi;
+        call mount_root_vnode;
+        cmp rax, 0;
+        je  pvpm_no;
+        mov r12, rax;
+        xor rdx, rdx;
+        mov rax, [rip + _current_tcb];
+        cmp rax, 0;
+        je  pvpm_resolve;
+        mov rdx, [rax + 160];            // TASK_OFF_CWD
+      pvpm_resolve:
+        mov rdi, rbx;
+        mov rsi, r12;
+        call path_resolve;
+        cmp rax, 0;
+        je  pvpm_no;
+        cmp rax, 256;                    // VNODE_MAX: PATH_LOOKUP_PENDING_UNMOUNT is above
+        jae pvpm_no;
+        mov rdi, rax;
+        call pdxb_vnode_is_mount;
+        jmp pvpm_out;
+      pvpm_no:
+        xor eax, eax;
+      pvpm_out:
+        add rsp, 8;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxb_mount_cap_row(slot) -> the volume row the cap names | VOL_ROW_NONE (no KIND_VOLUME cap with
+  // R_VOL_INVOKE over a live row) | PDXB_MOUNT_CAP_DENIED.
+  pub let pdxb_mount_cap_row : (u64) -> u64 !{mem} @{cap} =
+    fn (slot: u64) -> unsafe {
+      effects: {mem}, capabilities: {cap},
+      justification: "The caller must hold the cap. The kernel-held cap of the boot's root volume is the one exception: no task can hold it, and that volume is every task's root filesystem (sys-mount-abi.md §2.6). rbx=slot then owner, r12=row.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        mov rbx, rdi;
+        call volume_row_of_slot;         // slot < 256 and KIND_VOLUME over a live row, or VOL_ROW_NONE
+        cmp rax, 16;                     // VOL_MAX
+        jae pmcr_none;
+        mov r12, rax;
+        lea r10, [rip + cap_table];
+        mov rax, rbx;
+        shl rax, 3;
+        mov rcx, rbx;
+        shl rcx, 4;
+        add rax, rcx;                    // slot * 24 (CAP_DESC_BYTES)
+        add r10, rax;
+        mov rax, [r10 + 8];              // rights
+        and rax, 8;                      // R_VOL_INVOKE
+        cmp rax, 0;
+        je  pmcr_none;
+        mov rdi, rbx;
+        call cap_owner_get;
+        mov rbx, rax;
+        call cap_owner_caller_key;
+        cmp rax, rbx;
+        je  pmcr_ok;
+        cmp rbx, 0;                      // CAP_OWNER_NONE: kernel-held
+        jne pmcr_denied;
+        call pdxb_root_row;
+        cmp rax, r12;
+        jne pmcr_denied;
+      pmcr_ok:
+        mov rax, r12;
+        jmp pmcr_out;
+      pmcr_none:
+        mov rax, 0xFF;                   // VOL_ROW_NONE
+        jmp pmcr_out;
+      pmcr_denied:
+        mov rax, 0xFFFFE621;             // PDXB_MOUNT_CAP_DENIED
+      pmcr_out:
+        add rsp, 8;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxb_row_live_slot(row) -> the mount slot of the row's live mount | MOUNT_MAX (8).
+  pub let pdxb_row_live_slot : (u64) -> u64 !{mem} @{} =
+    fn (row: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "The row's mount_slot back-pointer counts only while that slot still holds this row and is not draining. rbx=row, r12=slot.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        mov rbx, rdi;
+        call volume_row_mount_slot;
+        cmp rax, 8;                      // MOUNT_MAX; VOL_DECODE_BAD is above
+        jae prls_none;
+        mov r12, rax;
+        lea r10, [rip + _mount_table];
+        mov rdi, [r10 + r12 * 8];
+        call pdxb_root_entry_row;
+        cmp rax, rbx;
+        jne prls_none;
+        mov rax, r12;
+        jmp prls_out;
+      prls_none:
+        mov rax, 8;
+      prls_out:
+        add rsp, 8;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxb_vfs_mp_resolve(path_ptr, path_len) -> the mount point's vnode | PDXB_MOUNT_POINT_BAD.
+  pub let pdxb_vfs_mp_resolve : (u64, u64) -> u64 !{mem} @{} =
+    fn (path_ptr: u64) (path_len: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "The path is absolute and its bytes carry no NUL; the copy is on the stack, since path_resolve may take the bridge lock. A tmpfs vnode with no type byte is typed from its inode, as sys_chdir does. rbx=VFS root then the mount point, r12=its vnode.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 280;                    // [rsp, rsp+264): the path, NUL-terminated
+        cmp rsi, 0;
+        je  pbmr_bad;
+        cmp rsi, 256;                    // SYS_MOUNT_PATH_MAX
+        ja  pbmr_bad;
+        mov rcx, rsi;
+        mov rsi, rdi;
+        mov rdi, rsp;
+        cld;
+        rep_movsb;
+        xor eax, eax;
+        mov_b [rdi + 0], rax;
+
+        call mount_root_vnode;
+        cmp rax, 0;
+        je  pbmr_bad;
+        mov rbx, rax;
+        mov rdi, rsp;
+        mov rsi, rbx;
+        xor rdx, rdx;                    // no cwd: a relative path fails
+        call path_resolve;
+        cmp rax, 0;
+        je  pbmr_bad;
+        cmp rax, 256;                    // VNODE_MAX: PATH_LOOKUP_PENDING_UNMOUNT is above
+        jae pbmr_bad;
+        mov rbx, rax;
+        mov rdi, rbx;
+        call pdxb_vnode_is_mount;        // '/', a bound mount's root, a draining mount's point
+        cmp rax, 0;
+        jne pbmr_bad;
+
+        mov rdi, rbx;
+        call vnode_slot;
+        mov r12, rax;
+        xor rcx, rcx;
+        mov_b rcx, [r12 + 0];            // VNODE_TYPE_OFFSET
+        cmp rcx, 0;
+        jne pbmr_typed;
+        lea r10, [rip + _tmpfs_vops];
+        mov r11, [r12 + 24];
+        cmp r10, r11;
+        jne pbmr_bad;                    // untyped and not tmpfs: unknown
+        mov rdi, [r12 + 32];
+        and rdi, 0xFFFF;
+        call tmpfs_inode_slot;
+        xor rcx, rcx;
+        mov_b rcx, [rax + 0];            // TMPFS_INODE_TYPE_OFFSET
+      pbmr_typed:
+        cmp rcx, 2;                      // VNODE_TYPE_DIR
+        jne pbmr_bad;
+        mov rax, rbx;
+        jmp pbmr_out;
+      pbmr_bad:
+        mov rax, 0xFFFFE620;             // PDXB_MOUNT_POINT_BAD
+      pbmr_out:
+        add rsp, 280;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxb_vfs_bind(mount_slot, mp_vnode) -> 0 | PDXB_VOLUME_BUSY (bound already)
+  //   | MOUNT_BACKEND_UNKNOWN (no live PDXB mount, or a root inode no handle carries) | VNODE_ALLOC_OOM.
+  // The caller holds pdxb_vfs_lock, so the busy check and the store are one step.
+  pub let pdxb_vfs_bind : (u64, u64) -> u64 !{mem} @{} =
+    fn (mount_slot: u64) (mp_vnode: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "The volume's root vnode takes the mount point's parent and name, so '..' and getcwd leave the volume where they entered it. rbx=slot, r12=mount point, r13=row then root vnode, r14=handle, r15=ops.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 16;
+        mov rbx, rdi;
+        mov r12, rsi;
+        cmp rbx, 8;                      // MOUNT_MAX
+        jae pbvb_unknown;
+        lea r10, [rip + _mount_table];
+        mov rdi, [r10 + rbx * 8];
+        call pdxb_root_entry_row;
+        cmp rax, 16;                     // VOL_MAX: PDXB_ROOT_NONE
+        jae pbvb_unknown;
+        mov r13, rax;
+        lea r10, [rip + _mount_table];
+        mov rax, [r10 + rbx * 8];
+        and rax, 0xFFFF;
+        cmp rax, 0xFFFF;                 // mountpoint field: VNODE_IDX_NONE until bound
+        jne pbvb_busy;
+
+        mov rdi, r13;
+        call volume_row_root_inode;
+        mov rdi, r13;
+        mov rsi, rax;
+        call pbv_handle;
+        cmp rax, 0;
+        je  pbvb_unknown;
+        mov r14, rax;
+        call pdxfs_block_vops_init;      // no boot path fills the table; the first bind does
+        call pdxfs_block_vops_ptr;
+        mov r15, rax;
+        call vnode_alloc;
+        cmp rax, 0xFFFF;                 // VNODE_ALLOC_OOM
+        je  pbvb_oom;
+        mov r13, rax;
+
+        mov rdi, r12;
+        call vnode_slot;
+        mov rcx, [rax + 8];
+        and rcx, 0xFFFF;                 // the mount point's parent
+        mov [rsp + 0], rcx;
+        mov rdi, r13;
+        call vnode_slot;
+        mov rcx, 2;                      // VNODE_TYPE_DIR; flags, mode, refcount, link_count 0
+        mov [rax + 0], rcx;
+        mov rcx, [rsp + 0];
+        mov [rax + 8], rcx;
+        xor rcx, rcx;
+        mov [rax + 16], rcx;
+        mov [rax + 40], rcx;
+        mov [rax + 48], rcx;
+        mov [rax + 56], rcx;
+        mov [rax + 24], r15;
+        mov [rax + 32], r14;
+        mov rdi, r13;
+        lea rsi, [rip + _vnode_name_table];
+        mov rax, r12;
+        shl rax, 6;                      // VNODE_NAME_SLOT_BYTES
+        add rsi, rax;
+        call vnode_name_set;
+
+        lea r10, [rip + _mount_table];
+        mov rax, [r10 + rbx * 8];
+        shr rax, 32;
+        shl rax, 32;                     // keep backend, flags and row
+        mov rcx, r13;
+        shl rcx, 16;
+        or  rax, rcx;
+        or  rax, r12;
+        mov [r10 + rbx * 8], rax;
+        xor eax, eax;
+        jmp pbvb_out;
+
+      pbvb_busy:
+        mov rax, 0xFFFFED5A;             // PDXB_VOLUME_BUSY
+        jmp pbvb_out;
+      pbvb_oom:
+        mov rax, 0xFFFF;                 // VNODE_ALLOC_OOM
+        jmp pbvb_out;
+      pbvb_unknown:
+        mov rax, 0xFFFFED27;             // MOUNT_BACKEND_UNKNOWN
+      pbvb_out:
+        add rsp, 16;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+}

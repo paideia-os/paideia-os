@@ -89,8 +89,7 @@ module Dispatch = structure {
   //                                   and _execve_path_scratch (sys_execve_shim.pdx)
   //   _dispatch_read_buf_scratch    : 4096 = tmpfs single-page cap
   //                                   (tmpfs/read.pdx §4.7 cross-page reject)
-  //   _dispatch_write_buf_scratch   : 4096 = tmpfs single-page cap
-  //                                   (tmpfs/write.pdx §4.5 cross-page reject)
+  //   The write bounce is on the writer's kernel stack (dispatch_write_body).
   //
   // Design: design/kernel/r16-m3-kpti-sweep-733-734-738-739.md
   // ==========================================================================
@@ -98,7 +97,6 @@ module Dispatch = structure {
   pub let DISPATCH_IO_MAX    : u64 = 4096
   pub let mut _dispatch_open_path_scratch  : [u8; 256]  = uninit @align(8)
   pub let mut _dispatch_read_buf_scratch   : [u8; 4096] = uninit @align(8)
-  pub let mut _dispatch_write_buf_scratch  : [u8; 4096] = uninit @align(8)
 
   // logging-m9-002 (#709): sys_dmesg scratch. Symmetric to the read/write
   // scratches above — dispatch_dmesg copies ring bytes into this kernel
@@ -1288,74 +1286,34 @@ module Dispatch = structure {
         // from them exactly as it did on the fd>=3 fall-through).
 
         dispatch_write_body:
-
-        // R16-M3-KPTI-sweep (#734): real body path for fd >= 3.
-        //
-        // Prior code passed rdx (raw user buf VA) straight through to
-        // sys_write_body → vfs_write → tmpfs_write, whose rep_movsb src =
-        // rsi = user_va executed under kernel CR3 — same defect class as
-        // #724 D4 / #730 D10c / #730 D10d / #737. Latent because no user
-        // code exercises fd>=3 writes at R17.M0 (init uses only fd 1/2 via
-        // UART fast path + sys_debug_puts). Would silently corrupt file
-        // contents the moment a user program grows a real write() call.
-        //
-        // Fix: cap len at DISPATCH_IO_MAX (4096 — matches tmpfs single-page
-        // ceiling, so no legal write is truncated), walk-copy buf bytes
-        // into _dispatch_write_buf_scratch via user_read_bytes_via_walk,
-        // then pass the scratch VA (not the user VA) to sys_write_body.
-        // sys_write_body → vfs_write → tmpfs_write's rep_movsb src now
-        // reads from the kernel scratch (safe under kernel CR3), and its
-        // dst = allocated page (kernel VA, safe).
-        //
-        // Length cap semantics: POSIX permits short writes (write may
-        // accept fewer bytes than requested and return the accepted count).
-        // sys_write_body's own advance-offset logic uses `rax` (bytes
-        // written), so a cap at 4096 correctly advances by up to 4096 —
-        // user re-issues write for the remainder. At R17.M0 no caller
-        // requests >4096.
-        //
-        // Alignment: entry rsp%16==8 (SysV call from syscall_entry). We
-        // need to preserve rsi (fd) and the capped len across the walk
-        // call; user_ptr_ok's push/pop discipline restored them already so
-        // we start clean. Push rsi + push rcx pair (16 bytes) keeps
-        // rsp%16==8 for the nested walk call — WRONG, walk needs %16==0.
-        // Use push rsi + push rcx + sub rsp, 8 = 24 bytes → rsp%16==0. Pop
-        // in reverse plus add rsp, 8 to restore.
-        push rsi;                             // save fd across walk + body
-        push rcx;                             // save orig len (for cap)
-        sub rsp, 8;                           // align rsp%16==0 for nested call
-
-        // Cap len at DISPATCH_IO_MAX (4096).
-        mov rax, 4096;
+        // Under KPTI the user VA is unmapped here, so the bytes are walk-copied into a bounce (#734).
+        // The bounce is on this task's kernel stack: a pipe write may park, and another task's write
+        // would overwrite a shared buffer meanwhile. Longer writes than DISPATCH_IO_MAX return short.
+        push rsi;                             // fd
+        push rcx;                             // len, then the capped len
+        sub rsp, 4104;                        // DISPATCH_IO_MAX bounce + 8: rsp%16 == 0
+        mov rax, 4096;                        // DISPATCH_IO_MAX
         cmp rcx, rax;
         jbe dispatch_write_len_ok;
         mov rcx, rax;
       dispatch_write_len_ok:
-        // Overwrite the saved orig-len slot with the capped len so it
-        // matches what we pass to sys_write_body.
-        mov [rsp + 8], rcx;
-
-        // user_read_bytes_via_walk(dst=_dispatch_write_buf_scratch, user=buf, len=capped)
-        lea rdi, [rip + _dispatch_write_buf_scratch];
+        mov [rsp + 4104], rcx;
+        mov rdi, rsp;                         // bounce
         mov rsi, rdx;                         // user_va
-        mov rdx, rcx;                         // len
+        mov rdx, rcx;
         call user_read_bytes_via_walk;        // rax = 0 or -EFAULT
-
-        add rsp, 8;                           // undo alignment pad
-        pop rcx;                              // restore capped len
-        pop rsi;                              // restore fd
-
         cmp rax, 0;
-        jne dispatch_write_efault;            // walker failed → -EFAULT (matches -EFAULT convention)
-
-        mov rax, [rip + _current_tcb];
-        mov rdi, rax;                         // rdi = current
-        // rsi=fd, rcx=len (capped) already restored
-        lea rdx, [rip + _dispatch_write_buf_scratch]; // rdx = buf (kernel scratch)
-        sub rsp, 8;                           // #672 MEDIUM: SysV alignment pad
+        jne dispatch_write_bounce_efault;
+        mov rdi, [rip + _current_tcb];
+        mov rsi, [rsp + 4112];                // fd
+        mov rdx, rsp;                         // bounce
+        mov rcx, [rsp + 4104];                // capped len
         call sys_write_body;
-        add rsp, 8;
+        add rsp, 4120;
         ret;
+      dispatch_write_bounce_efault:
+        add rsp, 4120;
+        jmp dispatch_write_efault;
 
         dispatch_write_uart:
         // R17-M0-730 D10c (#730): route through user_puts_via_walk instead
@@ -3220,7 +3178,7 @@ module Dispatch = structure {
         // shim grows the same user_ptr_ok + user_read_bytes_via_walk
         // KPTI-bounce dispatch_write / dispatch_open already carry
         // (target: 4 B for dst, up to 256 B for payload; scratches sized
-        // like _dispatch_open_path_scratch / _dispatch_write_buf_scratch).
+        // like _dispatch_open_path_scratch / dispatch_write_body's bounce).
         // ============================================================
         dispatch_icmp_echo:
         mov rdi, rsi;                              // dst_addr_ptr

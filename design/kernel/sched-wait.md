@@ -87,7 +87,7 @@ Kinds for the `(kind, obj)` key (TCB +448/+456; 0 is refused by `sched_wake_kind
 | 2    | `SCHED_WAIT_PAGE_FLIP`          | `pgfl_deliver_vblank`          |
 | 3    | `SCHED_WAIT_TIMER_NS`           | `sched_wait_ns_sweep` (+480 deadline; 0 is the next tick) |
 | 4    | `SCHED_WAIT_SLOT_CAP`           | the slot-cap consumer's recv   |
-| 5    | `SCHED_WAIT_PIPE`               | `pipe_write`, the write end's close (pipe.md) |
+| 5    | `SCHED_WAIT_PIPE`               | `pipe_write`, `pipe_read`, the other end's close (pipe.md) |
 
 ## 4. Job control
 

@@ -258,6 +258,19 @@ Non-root volumes are mounted lazily: they exist in the volume registry from prob
 
 The volume registry is a 16-row table (`_pdxfs_volume_table`) at `core/fs/pdxfs/volume_registry.pdx`, each row: `{uuid[16], device_slot:u16, superblock_summary:{itable_lba, alloc_lba, journal_lba, data_lba, root_inode, mount_gen}, mount_slot:u16, refcount:u32}`. The 16-row cap matches the analogous limits at `KIND_PDXFS_FILE` (16 rows) and `KIND_PDXFS_TXN` (16 rows).
 
+### 3.5 VFS presence
+
+A PDXB mount serves files by path only once `sys_mount` binds it under a directory of the tmpfs `/` (`design/pdxfs/sys-mount-abi.md` §2.8). The bridge is `core/fs/pdxfs/vfs_bridge.pdx`.
+
+- **Bind.** `pdxb_vfs_bind` gives the mount a root vnode (a directory with `_pdxfs_block_vops`, and the mount point's parent and name, so `..` and getcwd leave the volume where they entered it) and writes the mount point and that vnode into the entry's two index fields, which `mount_pdxfs_block` leaves at `0xFFFF`. A mount binds once (`PDXB_VOLUME_BUSY`). The boot's root volume (§3.3) stays mounted and unbound until a `sys_mount` names its cap.
+- **Crossing.** `path_resolve` passes every looked-up vnode through `pdxb_mount_cross`: the mount point of a bound PDXB mount that is not draining becomes that mount's root vnode. tmpfs submounts are not crossed; they share the one tmpfs inode tree.
+- **Handles.** A block vnode's `backend_ptr` is `row << 12 | ino`, so it fits the 16 bits `path_resolve` and `vnode_cache_or_alloc` keep. An inode at or above `PDXB_VFS_INO_LIMIT` is not served: lookup reports it absent, and create reports failure after the file exists.
+- **Bridged.** lookup (`pdxfs_dir_lookup`); create of regular files (`pdxfs_file_create`); read and write through `pdxfs_block_read`/`pdxfs_block_write`, so an encrypted volume seals and opens on the §6.1 seam; readdir, which copies the directory block's records (they already have `sys_getdents`' layout). open and close keep no per-open state.
+- **Contract of this step.** A file is one 4 KiB block: a write at or past 4 KiB fails, one crossing it is short, and a write is a read-modify-write of that block. O_TRUNC is ignored. stat is still the zero-fill adapter. unlink, mkdir, rmdir, rename, symlink and readlink inside the volume return `MOUNT_BACKEND_UNKNOWN`. The create is ordered (inode, directory block, then `byte_len`, so a torn create leaves no visible name) but not journaled; `PXT_OP_CREATE` is the journaled path. The root volume, once bound, stays bound for the boot (`sys_umount` refuses its slot).
+- **Lock.** `pdxb_vfs_lock`, one spin lock, is held by every adapter across the PDXB call and the shared scratch it uses (the bridge's bounce block, and the directory, inode and superblock buffers behind it), and by `sys_mount` from its live-mount check through mount and bind, so two CPUs cannot both pass the busy check. Nothing that holds it reaches `path_resolve`, which can re-enter the lookup adapter; the mount-point copy is on the stack for that reason.
+- **Pinned mount points.** rmdir, unlink and rename refuse (`-EBUSY`) a path that resolves to a vnode a mount entry names as its mount point or root (`pdxb_vfs_path_is_mount`), so a bound directory's tmpfs inode is never freed and reused under another name.
+- **After unmount.** Every adapter first checks that the handle's row still has a mount entry (a draining one included), so a vnode kept past unmount reaches nothing. The root vnode and the vnodes looked up beneath it are not freed: `sys_chdir` stores a cwd without a hold, so freeing could hand a task's cwd to an unrelated vnode. They are leaked, at most one per bind plus one per file looked up, and a later mount into the same row makes them live again, on whatever volume then holds the row (`volume_cap_revoke` can free a row for reuse). Follow-up #2774: per-mount generation in the vnode, and holds on cwd, before vnodes are freed at unmount.
+
 ---
 
 ## 4. Journal + TXN semantics

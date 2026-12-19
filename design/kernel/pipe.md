@@ -1,12 +1,13 @@
 ---
-issue: 2770
-history: "#2471 landed the ring, whose empty reads returned 0; #2770 made them block and counted the ends"
+issue: 2772
+history: "#2471 landed the ring; #2770 made empty reads block and counted the ends; #2772 made full writes block"
 subsystem: 11 — VFS abstract layer
 touching:
   - src/kernel/core/fs/pipe_backend.pdx            (ring, lock, read/write/close, pipe_release_task)
   - src/kernel/core/syscall/handlers/sys_pipe.pdx   (the two end vnodes)
   - src/kernel/core/syscall/handlers/sys_exit.pdx   (closes the dying task's pipe ends)
   - src/kernel/core/syscall/handlers/sys_write.pdx  (a backend's -errno passes through)
+  - src/kernel/core/syscall/dispatch.pdx            (the write bounce on the writer's kernel stack)
   - tests/kernel/fs/pipe_block_l1.pdx
 ---
 
@@ -32,8 +33,9 @@ adapter clears `PIPE_OFF_WRITE_OPEN` or `PIPE_OFF_READ_OPEN` and frees the vnode
 are closed, it also frees the descriptor, so `PIPE_MAX_PIPES` bounds the pipes open at once.
 
 Exit closes only pipe ends; other backends' fds stay referenced after exit. A dead writer must end
-its readers' wait, which makes this release necessary. A general close-all at exit would also fire
-the tty and file-system close hooks, whose refcount balance at exit has not been audited.
+its readers' wait, and a dead reader its writers' wait, which makes this release necessary. A
+general close-all at exit would also fire the tty and file-system close hooks, whose refcount
+balance at exit has not been audited.
 
 ## 3. Read
 
@@ -43,29 +45,46 @@ waits on (`SCHED_WAIT_PIPE`, pipe index) using the prepare / re-check / commit p
 sched-wait.md. It re-checks the count and the write end after prepare. Wakes come from
 `pipe_write`, once it has published at least one byte, and from the write end's close. The wakers'
 barrier is the `mfence` in `sched_wake_kind`. Every reader parked on the pipe is woken, and each
-one re-checks.
+one re-checks. Once a read has freed space, it wakes the writers parked on the pipe (§4).
+
+`PIPE_OFF_PARKED` counts the readers and the writers that have registered a wait and not yet ended
+it. A waiter adds itself under the lock before prepare, and removes itself only after its commit or
+cancel returns. So the count never falls below the number of tasks actually waiting. A waker reads
+the count under the lock that publishes its condition. When the count for the other side is 0, it
+skips `sched_wake_kind`, whose scan of every task slab would find nobody. The lock orders the
+waker's read after the registration of any waiter that missed the condition.
 
 fd entries carry no flags apart from close-on-exec, so there is no non-blocking mode. A pipe read
 never returns -EAGAIN.
 
 ## 4. Write
 
-`pipe_write` never parks. It copies as much as fits, and its return is the whole contract a writer
-sees:
+`pipe_write` returns `len` once every byte is in the ring, `PIPE_ERR_EPIPE` when no read end is
+left, and 0 for `len` 0. A write of at most `PIPE_RING_BYTES` waits until it fits and goes in
+whole, so it never interleaves with another writer's bytes (POSIX `PIPE_BUF` atomicity, with
+`PIPE_BUF` = `PIPE_RING_BYTES`). A longer write copies whatever space there is, wakes the readers,
+and waits for more, so it streams through the ring.
 
-| Return | Meaning | The writer |
-|---|---|---|
-| 1..`len` | that many bytes were taken | writes the rest again; a short count is normal |
-| 0 (`len` > 0) | the pipe is full, and a read end is open | tries again later |
-| `PIPE_ERR_EPIPE` | no read end is left | stops |
+A writer waits on (`SCHED_WAIT_PIPE`, idx | `PIPE_END_WRITE`), so readers and writers of one pipe
+never wake each other's waits. It uses the protocol of §3 and re-checks the free space and
+`PIPE_OFF_READ_OPEN` after prepare. Wakes come from `pipe_read` once it has freed space, and from
+the read end's close. A writer woken by the close returns `PIPE_ERR_EPIPE`. Any bytes a streaming
+write took before then are lost with the readers, so it reports none of them.
 
-A call that took at least one byte never returns 0. A writer that drops a short count loses data
-once more than `PIPE_RING_BYTES` are in flight.
+A task that holds both ends and writes more than the free space parks forever, as in POSIX. No
+other reader exists to free space, and the task's own read end keeps `PIPE_OFF_READ_OPEN` set. So
+a pipeline stage's output must never be written before its consumer exists. A builtin stage runs in
+its own forked child, and the shell forks both stages before it waits on either
+(design/shell/pipeline-stage-runtime.md). So a producer that parks is woken once the consumer runs.
 
-Writes do not park because the source buffer is the dispatcher's single `_dispatch_write_buf_scratch`,
-and another task's write would overwrite it while this one slept. A blocking write needs a per-task
-bounce buffer or a copy straight from user memory after the wake. `sys_write_body` passes any
-return above `len` through as an errno and does not advance the fd offset.
+The source buffer has to survive the park. `dispatch_write_body` copies the user bytes into a
+`DISPATCH_IO_MAX` bounce on the writer's own kernel stack (`KSTACK_BYTES_PER_TASK`), never into a
+shared buffer. The other choice was to copy from user pages after each wake. That needs the user
+VA below `vfs_write`, which changes the kernel-buffer contract of every backend, the witnesses and
+the L1 tests; the bounce changes only the dispatcher. A user write is capped at `DISPATCH_IO_MAX`,
+so it always goes in whole. Writers still loop on short counts, because other backends return them.
+`sys_write_body` passes any return above `len` through as an errno and does not advance the fd
+offset.
 
 `sys_pipe`'s rollback closes any end vnode it made with `vfs_close`, so a failed call frees the
 descriptor through `_pipe_close_adapter`. It uses `pipe_free` only while no end vnode exists yet.

@@ -36,7 +36,9 @@ if [[ "${1:-}" == --gated ]]; then
     # Kernel-runner suites (design/testing/kernel-test-runner.md), run natively.
     want compositor && suite --src "${REPO_ROOT}/src/user/compositor" --src "${REPO_ROOT}/src/user/a11y" \
         --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx
-    want mkfs-pdxb && suite --name mkfs-pdxb --src "${REPO_ROOT}/src/tools/mkfs-pdxb" "${REPO_ROOT}"/tests/tools/mkfs_pdxb/*.pdx
+    # The host formatter against the library it links and the kernel validators that must accept its images.
+    want mkfs-pdxb && suite --any-row --name mkfs-pdxb --src "${REPO_ROOT}/src/tools/mkfs-pdxb" \
+        --src "${REPO_ROOT}/tools/user/libpdx-volume/src" --src "${REPO_ROOT}/src/kernel" "${REPO_ROOT}"/tests/tools/mkfs_pdxb/*.pdx
     # Every kernel witness, linked against the whole kernel archive; the xfail file is a ratchet.
     want kernel && suite --any-row --xfail "${REPO_ROOT}/tools/gates/rules/l1-kernel-xfail.tsv" --src "${REPO_ROOT}/src/kernel" \
         $(find "${REPO_ROOT}/tests/kernel" -name '*.pdx' -not -path '*/drivers/elaborator/*' \

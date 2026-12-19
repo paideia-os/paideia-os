@@ -146,17 +146,23 @@ Header size: 8 bytes. All multi-byte scalars little-endian. `payload_len` MUST N
 
 ### 4.2 Endpoint payload buffer
 
-Each endpoint owns exactly one 4 KiB page (allocated at kernel boot in `_ipc_payload_arena`, static .bss). The page is layout as `[hdr:8 | payload:payload_len | pad]`. The kernel copies request bytes into the page on `sys_ipc_send`; the receiver reads them out on `sys_ipc_recv`; reply bytes overwrite the page on `sys_ipc_reply`. A single in-flight message per endpoint at R20b (no multi-slot ring). Multi-slot upgrade is a phase-2 concern (introduces the slot-cap economy).
+Each endpoint owns exactly one 4 KiB page (allocated at kernel boot in `_ipc_payload_arena`, static .bss). The header lives in the endpoint row's `pending_hdr`; the page holds `[payload:payload_len | zero]`, the tail zeroed on every publish (§4.3). The kernel copies request bytes into the page on `sys_ipc_send`; the receiver reads them out on `sys_ipc_recv`; reply bytes overwrite the page on `sys_ipc_reply`. A single in-flight message per endpoint at R20b (no multi-slot ring). Multi-slot upgrade is a phase-2 concern (introduces the slot-cap economy).
 
 ### 4.3 Message boundary semantics
 
 `sys_ipc_send(cap_slot, hdr, payload_va, payload_len)`:
 1. Cap-lookup + rights-gate (R_IPC_WRITE | R_IPC_INVOKE).
-2. Reject if `payload_len > 4088` (E2BIG).
+2. Reject if `payload_len > 4088` (E2BIG), and with `-EBADMSG` if `hdr.payload_len != payload_len`.
 3. Reject if endpoint's `flags.has_pending_msg` is set (EAGAIN — endpoint busy; upgrade to WOULD_BLOCK-and-wait in M3).
 4. Write hdr into `endpoint.pending_hdr`.
-5. Bounce user payload into `endpoint.payload_buf_pa` via `user_read_bytes_via_walk` (KPTI-aware, per the dispatch layer's #737 pattern).
+5. Bounce user payload into `endpoint.payload_buf_pa` via `user_read_bytes_via_walk` (KPTI-aware, per the dispatch layer's #737 pattern), then zero the rest of the page.
 6. Set `flags.has_pending_msg = 1`; wake `endpoint.waiter_tcb` if non-NULL.
+
+**Length agreement (#2771).** The header and the length argument must name the same byte count; `sys_ipc_reply` inherits the rule.
+A mismatch is refused, not clamped: copying `min` and zero-padding would hand the receiver a frame its sender never declared and hide
+the sender's bug (a stale fourth-argument register is the usual cause). With the gate, `hdr.payload_len` is always the number of bytes
+the sender published, and the zeroed tail means no byte of an earlier message or endpoint owner is ever readable.
+`endpoint_write_pending` is the only writer of `pending_hdr`, so the gate and the zeroing live there and cover kernel callers too.
 
 `sys_ipc_recv(cap_slot, out_hdr_va, out_payload_va, out_payload_cap)`:
 1. Cap-lookup + rights-gate (R_IPC_READ | R_IPC_INVOKE).
@@ -164,7 +170,7 @@ Each endpoint owns exactly one 4 KiB page (allocated at kernel boot in `_ipc_pay
 3. Read `endpoint.pending_hdr` into user's `out_hdr_va` via `user_write_u64_via_walk`.
 4. Read `min(hdr.payload_len, out_payload_cap)` bytes from `endpoint.payload_buf_pa` into `out_payload_va` via `user_write_bytes_via_walk`.
 5. Clear `flags.has_pending_msg`.
-6. Return `hdr.payload_len` (bytes actually available; user's copy may be short).
+6. Return `hdr.payload_len`: the bytes the sender published (send step 2 makes them equal); the user's copy may be short.
 
 ---
 

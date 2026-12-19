@@ -197,6 +197,7 @@ The volume-level slots (§3.1) are read once at mount. The per-block records are
 | kernel pdxfs block path (PFS-11) | landed for file data (§6.1), L1 and L2 tested; directory blocks wait for a name key (§3.3) |
 | `keyd` / mount.pdxfs (#2579) | `keyd` derives K_blk and seals it with `sys_dek_seal` |
 | mkfs.pdxfs | stamps the §5.3 anchors; it provisions no data region until `--size` lands |
+| host `mkfs-pdxb --encrypt` | version 2 with a data region and its records (§5.2: the largest data region whose records fit), the §5.3 anchors through the same libpdx-volume setters, and the key slot as `keyd` wraps it |
 
 ### 6.1 Kernel block path
 
@@ -206,6 +207,7 @@ The volume-level slots (§3.1) are read once at mount. The per-block records are
   anchors to describe its data region, else `PDXB_CRYPT_LAYOUT_BAD`, and a live `KIND_DEK` row for `volume_id = row + 1`
   (`sys-dek-seal-abi.md` §4), else `PDXB_VOLUME_LOCKED`. `sys_mount` returns that code as is: `keyd` unlocks before the
   mount. The armed entry keeps the anchors from the probe-verified bytes; umount disarms it, then scrubs the row.
+  At boot no row exists yet, so a locked root logs `PDXB ROOT LOCKED` and `/` falls back to tmpfs (`mount_bootstrap`).
 - **Seam.** `pdxb_data_write` and `pdxb_data_read` carry every file-data block (`pdxfs_block_write`, `pdxfs_block_read`).
   An unarmed volume goes straight to `bdev_write_at` / `bdev_read_at`, so a version-1 volume is byte-for-byte unchanged.
   The key is read from the row for each block and zeroed after it. The L2 differential holds `block_crypt.pdx` to the

@@ -146,8 +146,8 @@ semantics internally.  sys_mount's body does NOT NUL-terminate — its
 backend arms consume the buffer by `(ptr, len)` throughout.
 
 **UTF-8 posture:** path bytes are opaque to sys_mount — the kernel
-performs byte-by-byte comparison for the `/dev/pdxvol<H>` prefix match
-(backend_id=5, see §2.7) and byte-by-byte feeds for the tmpfs
+performs byte-by-byte comparison for the `cap:volume:0x` prefix match
+(backend_id=5, see §2.8) and byte-by-byte feeds for the tmpfs
 `mount()` call.  UTF-8 interpretation (if any) is the responsibility
 of the next layer; this ABI treats paths as uninterpreted byte
 sequences.
@@ -171,31 +171,27 @@ by the body's doc header (`sys_mount.pdx` L245-L249).
 
 ### §2.6 Permission / rights model
 
-**Current landing (as of commit `c49a4bff`):** `sys_mount` has NO
-caller-side authority gate.  Any ring-3 caller with a valid user-VA
-path pair and a legal backend_id can invoke the syscall and reach
-either `mount()` (tmpfs path) or `mount_pdxfs_block()` (block path).
+The tmpfs arm (backend_id=0) has no authority gate. The block arm
+(backend_id=5) is gated by the cap its dev_path names (§2.8),
+`pdxb_mount_cap_row` in `vfs_bridge.pdx`:
 
-Rationale for the no-cap posture:
+- the slot reaches its row only through `volume_row_of_slot` (a live
+  `KIND_VOLUME`), and the cap must carry `R_VOL_INVOKE`, the right both
+  volume-mint syscalls grant; otherwise `SYS_MOUNT_ENODEV`;
+- the caller must hold it: `cap_owner_get(slot) == cap_owner_caller_key()`;
+  otherwise `PDXB_MOUNT_CAP_DENIED` (0xFFFFE621), forwarded as is.
 
-- `volume-lifecycle-mechanism.md §6.3`'s aspirational `VOL_RIGHT_MOUNT`
-  on a per-caller KIND_VOLUME cap-slot gate was retracted when the
-  landing shifted to the dev-path-string ABI (dispatch.pdx L2429-L2431
-  explicitly retracts the earlier cap-slot design).
-- For backend_id=5, authority is enforced *downstream*: the
-  `/dev/pdxvol<H>` parser routes through the volume registry
-  (`kind_volume.pdx` → `volume_tail_valid` + `volume_row_device_slot`)
-  which only admits rows that a R51 block-device driver minted at
-  probe time.  A ring-3 caller cannot forge a row_id outside [0..16)
-  that resolves to a bdev_cap; forging a row_id *inside* that range
-  that no probe populated yields `SYS_MOUNT_ENODEV`.
+One kernel-held cap passes without an owner match: the boot's root
+volume's (slot 176, `CAP_OWNER_NONE`). No task can hold it — `KIND_VOLUME`
+is not loader-seedable and nothing claims slot 176 — and that volume is
+every task's root filesystem, which the boot mounted and keeps for the
+whole boot; binding it gives no task more than the namespace already
+promises them all. Any other kernel-held volume cap is refused.
 
-**Follow-up:** PFS-11 (per the dispatch map) wires a
-`VOL_OP_QUERY_DEVICE_SLOT`-style capability check at the `<volume-cap>`
-→ dev_path resolution step inside `mount.pdxfs`.  That is a *tool-side*
-gate, not a kernel-side cap check — the kernel's position at this
-freeze is "all ring-3 callers are equal; authority comes from
-whichever bdev_cap the volume registry hands back."
+Open: `sys_vol_mint` and `sys_volume_mint` mint their caps unowned, so a
+hot-plug volume is not mountable from ring 3 until they claim the cap for
+the caller; and a dedicated mount right
+(`volume-lifecycle-mechanism.md` §6.3's `VOL_RIGHT_MOUNT`) lands with R125.
 
 ### §2.7 Error-return convention
 
@@ -219,12 +215,10 @@ sys_mount in `sys_mount.pdx` L151-L191 and §Failure taxonomy block).
                                           (either dev_path_va or
                                           mount_point_va unmapped under
                                           current TCB's PML4)
-0xFFFFED66  SYS_MOUNT_ENODEV             R107.M1: dev_path did not
-                                          resolve to a live KIND_BLKDEV
-                                          cap (bad prefix, non-hex
-                                          index, or syntactically-valid
-                                          row_id that no probe
-                                          registered)
+0xFFFFED66  SYS_MOUNT_ENODEV             dev_path is not a cap URI
+                                          (§2.8), or its slot holds no
+                                          KIND_VOLUME cap with
+                                          R_VOL_INVOKE over a live row
 0xFFFFED67  SYS_MOUNT_ENOMEM_CAP         R107.M1: sys_mount block-arm
                                           cap-slot pool [224..232)
                                           exhausted (8 active block
@@ -246,26 +240,31 @@ PFS-10 wires this mapping inside `mount.pdxfs/src/mount_op.pdx`.
 
 ### §2.8 dev_path convention for backend_id=5 (pdxfs_block)
 
-Syntactic shape (`sys_mount.pdx` L193-L209):
-
 ```
-/dev/pdxvol<H>   —   12 bytes total
-                    H = one hex digit '0'..'9' or 'a'..'f'
-                    encodes a volume-registry row_id in [0..16)
+cap:volume:0x<HHHH>   —   17 bytes: the caller's KIND_VOLUME cap slot,
+                          four hex digits, either case
 ```
 
-The parser is a syntactic bridge until the R107.M2 devfs landing
-replaces it with a proper tmpfs_lookup chain through a mounted `/dev`
-subtree.  Lifting from row_id to KIND_BLKDEV cap happens inside the
-kernel via `volume_tail_valid(row_id)` +
-`volume_row_device_slot(row_id)` (both landed at R52.M5).
+The string is the `<volume-cap>` URI `mount.pdxfs` already takes, with
+the slot it narrowed to. The kernel (`sys_mount.pdx`, block arm):
 
-**For PFS-10 (mount.pdxfs rewrite):** the client's `<volume-cap>`
-positional (e.g. `cap:volume:0x42`) must be translated into
-`/dev/pdxvol4` before the sys_mount syscall.  The mapping is: hex
-nibble of the volume cap slot → single-hex-digit of the dev_path.
-PFS-11 lands the real `VOL_OP_QUERY_DEVICE_SLOT` wire-through that
-builds this string from the volume cap handle.
+1. parses the slot and applies §2.6's gate;
+2. resolves the mount point, without the bridge lock, to a directory vnode
+   that no mount entry names as its mount point or root (so not `/`),
+   else `PDXB_MOUNT_POINT_BAD` (0xFFFFE620, `vfs_bridge.pdx`), forwarded;
+3. under the bridge lock (`volume-fs-substrate.md` §3.5): reuses the row's
+   live mount when the boot made one (the PDXB root, §3.3 there),
+   otherwise mounts the row's device through `mount_pdxfs_block`, whose
+   own handle goes to the [224..232) pool; then binds the mount at the
+   mount point and releases the lock. A mount already bound is refused
+   (`SYS_MOUNT_MOUNT_FAIL`). A bind that fails after a fresh mount leaves
+   the volume mounted, and the next `sys_mount` of the same cap binds it.
+
+The earlier `/dev/pdxvol<H>` form carried one hex digit, read as a
+volume row while `mount.pdxfs` wrote a device slot's low nibble into it
+(slot 179 became row 3). Naming the cap removes both the 16-value limit
+and the device-slot round trip; hot-plug volumes get their cap from
+`sys_vol_mint` and pass it here unchanged.
 
 ### §2.9 Fingerprint tag emission on success
 
@@ -802,11 +801,8 @@ NOT close.  Each has a follow-up ticket shape; none blocks PFS-02..17.
    `sys_mount.pdx` L664-L678 and `sys_umount.pdx` L584-L598 collapses
    to a single call site with 24-bit truncation preserved.
 
-2. **R107.M2 devfs** — the `/dev/pdxvol<H>` syntactic bridge in
-   `sys_mount_body` is replaced by a proper devfs walker (tmpfs_lookup
-   chain through a mounted `/dev` subtree).  The dev_path convention
-   stays identical from the client's view; the kernel-side resolver
-   swaps.  Tracked under R107.M2 roadmap.
+2. **Mount right** — the block arm accepts any `KIND_VOLUME` cap with
+   `R_VOL_INVOKE` (§2.6); a dedicated right lands with R125.
 
 3. **Handle binding at open** — the count is real (§5.4), but no open
    path stamps a volume on its handle row yet, so it reads 0 in practice.
@@ -860,6 +856,10 @@ NOT close.  Each has a follow-up ticket shape; none blocks PFS-02..17.
   `dev_cap = 0` gap is CLOSED.  See the new §PFS-11 section below for
   the resolver contract, call-site topology, and the matching
   tool-side `caps.decl` fix.
+
+- **2026-12-19 (paideia-os#2579)** — §2.8: backend 5's dev_path is
+  `cap:volume:0x<HHHH>`, the caller's `KIND_VOLUME` cap; the kernel binds
+  the mount into the VFS. `mount.pdxfs` 1.4.0 builds it.
 
 ## §9 Status
 
@@ -1096,13 +1096,9 @@ cleared).  The new code specifically names the
 
 Not in PFS-11 scope (tracked separately):
 
-- Kernel-side `sys_mount` dev-path interpretation (today the `<H>`
-  digit is decoded as a volume registry `row_id`, not a device_slot
-  — see `sys_mount.pdx` step (c)/(e)).  At current `_volume_table`
-  sizes (16 rows) the two coincide numerically in practice, but a
-  future wave should either rename the kernel-side variable to
-  `device_slot` and route through `volume_registry_lookup_by_device`
-  or expose a parallel `VOL_OP_QUERY_ROW_ID` op.
+- Superseded for the mount (paideia-os#2579, §2.8): `sys_mount` now
+  takes the cap itself, so `mount_op_invoke` no longer queries the
+  device slot. `volume_device_slot_query` stays for the elevate arm.
 - `_init_caps`-style seeding of `KIND_ELEVATE_CHANNEL` for standalone
   CLI tools (lifts `mint_wire_invoke`'s refuse-gate; a mount.pdxfs
   change is already not needed — the mint call now carries a real

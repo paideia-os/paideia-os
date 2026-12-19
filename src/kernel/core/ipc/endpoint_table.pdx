@@ -100,6 +100,7 @@
 //   PENDING_WRITE_ERR_BAD_ID      (2) — id >= 128 or endpoint not live.
 //   PENDING_WRITE_ERR_PAYLOAD_LEN (3) — payload_len > FRAME_MAX_PAYLOAD
 //                                        (E2BIG per design §4.3 step 2).
+//   PENDING_WRITE_ERR_BADMSG          — hdr.payload_len != payload_len.
 // endpoint_take_pending returns:
 //   PENDING_TAKE_EMPTY (0xFFFFFFFFFFFFFFFF) — no pending message; caller
 //                                              blocks/retries per §4.3
@@ -146,6 +147,7 @@ module EndpointTable = structure {
   pub let PENDING_WRITE_ERR_EAGAIN      : u64 = 1
   pub let PENDING_WRITE_ERR_BAD_ID      : u64 = 2
   pub let PENDING_WRITE_ERR_PAYLOAD_LEN : u64 = 3
+  pub let PENDING_WRITE_ERR_BADMSG      : u64 = 0xFFFFFFFFFFFFFFB6   // -EBADMSG; passes through to the syscall
 
   pub let PENDING_TAKE_EMPTY            : u64 = 0xFFFFFFFFFFFFFFFF
 
@@ -494,11 +496,12 @@ module EndpointTable = structure {
   //
   // Publishes a single in-flight message on endpoint `id`:
   //   1. Reject id >= 128 or row-not-live -> PENDING_WRITE_ERR_BAD_ID (2).
-  //   2. Reject payload_len > 4088 -> PENDING_WRITE_ERR_PAYLOAD_LEN (3).
+  //   2. Reject payload_len > 4088 -> PENDING_WRITE_ERR_PAYLOAD_LEN (3),
+  //      and hdr.payload_len != payload_len -> PENDING_WRITE_ERR_BADMSG.
   //   3. Reject pending_hdr already non-zero -> PENDING_WRITE_ERR_EAGAIN (1)
   //      (endpoint busy — single-slot at R20b, per design §4.3 step 3).
   //   4. rep_movsb payload_len bytes from payload_ptr into payload_arena[id]
-  //      (4 KiB page at _ipc_payload_arena + id * 4096).
+  //      (4 KiB page at _ipc_payload_arena + id * 4096); zero the rest.
   //   5. Store hdr into row +24 (pending_hdr) as the publish barrier —
   //      makes the endpoint "full" for concurrent readers.
   //   Return PENDING_WRITE_OK (0).
@@ -524,7 +527,7 @@ module EndpointTable = structure {
     fn (id: u64, hdr: u64, payload_ptr: u64, payload_len: u64) -> unsafe {
       effects: {mem},
       capabilities: {},
-      justification: "R20b.M2-002 (#1556): publish an in-flight message on endpoint id. Register plan: rdi=id, rsi=hdr (saved to r11 across rep_movsb since rsi becomes rep_movsb src), rdx=payload_ptr (moved into rsi for rep_movsb), rcx=payload_len (kept as rep_movsb count). r8=row addr (survives across rep_movsb; rep_movsb touches only rdi/rsi/rcx). r9=temp for id*32 during row-addr math, reused as scratch for the in_use mask. r10=payload_pa (rep_movsb dst; moved into rdi for the copy). r11=saved hdr (survives across rep_movsb -> stored into [row+24] after copy). Gate order: (a) `cmp rdi,128; jae bad_id` — out-of-range. (b) `cmp rcx,4088; ja bad_len` — over-limit (matches Frame.FRAME_MAX_PAYLOAD; ja for unsigned compare). (c) Compute row via shl-4 + shl-5 + add (matches endpoint_free/lookup). (d) Liveness gate: `mov rax,[r8]; shr rax,16; and rax,0xFF; cmp rax,0; je bad_id` — treats not-live as bad_id (an alloc'd endpoint that got freed underfoot is indistinguishable to the caller from an invalid id). (e) Full gate: `mov rax,[r8+24]; cmp rax,0; jne eagain` — pending_hdr slot non-zero means a prior message is still in flight (single-slot at R20b). (f) Compute payload_pa: `mov r10,rdi; shl r10,12; lea r9,[rip+_ipc_payload_arena]; add r10,r9` — same id*4096 arithmetic as payload_buf_pa_for; base is @align(4096) so alignment holds by construction. (g) Save hdr: `mov r11,rsi`. (h) rep_movsb setup: `mov rdi,r10; mov rsi,rdx; cld; rep_movsb` — rcx already holds payload_len; cld ensures forward direction (SysV requires DF=0 at call boundary but re-issuing is a proven safety pattern per libc_test.pdx L137, pdxfs_lite/read.pdx). rcx=0 fast-exits per SDM Vol 2A REP semantics. (i) Publish barrier: `mov [r8+24],r11` stores hdr LAST — payload-then-hdr order preserves 'hdr!=0 ⇒ payload fully published' for R21+ SMP readers. (j) `xor rax,rax; ret` returns PENDING_WRITE_OK. Error paths use single `mov rax,imm; ret`. Leaf function; no callee-save writes; no stack frame. cross-file `[rip + _ipc_payload_arena]` reference proven in kernel_main.pdx's cross-file RIP-relative refs (e.g. [rip + _boot_env_pa] at L146).",
+      justification: "Publish one message on endpoint id: refuse a header whose payload_len is not the byte count copied, copy the payload, zero the rest of the arena page, and store hdr last, so a non-zero pending_hdr always names exactly the bytes a receiver may read.",
       block: {
         // ---- Gate A: id in range ----
         cmp rdi, 128;                       // ENDPOINT_TABLE_SLOTS
@@ -533,6 +536,10 @@ module EndpointTable = structure {
         // ---- Gate B: payload_len <= FRAME_MAX_PAYLOAD ----
         cmp rcx, 4088;                      // PENDING_PAYLOAD_MAX_BYTES
         ja  ep_wp_bad_len;
+        mov rax, rsi;
+        shr rax, 32;                        // hdr.payload_len
+        cmp rax, rcx;
+        jne ep_wp_badmsg;
 
         // ---- Compute row addr in r8 ----
         mov r8, rdi;
@@ -571,6 +578,15 @@ module EndpointTable = structure {
         cld;
         rep_movsb;
 
+        // ---- Zero the rest of the page: no earlier message or owner stays readable ----
+        mov rcx, r11;
+        shr rcx, 32;                        // payload_len (the gate above made them equal)
+        mov rax, 4096;                      // PAYLOAD_PAGE_BYTES
+        sub rax, rcx;
+        mov rcx, rax;
+        xor eax, eax;
+        rep_stosb;                          // rdi = payload_pa + payload_len
+
         // ---- Publish barrier: store hdr LAST into pending_hdr slot ----
         mov [r8 + 24], r11;
 
@@ -583,6 +599,10 @@ module EndpointTable = structure {
 
       ep_wp_bad_len:
         mov rax, 3;                         // PENDING_WRITE_ERR_PAYLOAD_LEN
+        ret;
+
+      ep_wp_badmsg:
+        mov rax, 0xFFFFFFFFFFFFFFB6;        // PENDING_WRITE_ERR_BADMSG
         ret;
 
       ep_wp_eagain:

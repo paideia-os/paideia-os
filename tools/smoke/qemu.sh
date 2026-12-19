@@ -87,7 +87,7 @@ qemu_cmd() {
         -drive "file=${QEMU_NVME_IMG},if=none,id=nvme0,format=raw"
         -device "nvme,drive=nvme0,serial=deadbeef")
     # PDXB v1 refuses any LBA size but 4096; the fixed serial keeps the device grep-stable.
-    if qemu_has "${profiles}" pdxb || qemu_has "${profiles}" pdxb-fresh; then
+    if qemu_has "${profiles}" pdxb || qemu_has "${profiles}" pdxb-fresh || qemu_has "${profiles}" pdxb-enc; then
         QEMU_CMD+=(-drive "file=${QEMU_DISK_IMG},if=none,id=nvme0,format=raw"
                    -device "nvme,drive=nvme0,serial=PDXB0001,logical_block_size=4096,physical_block_size=4096")
     fi

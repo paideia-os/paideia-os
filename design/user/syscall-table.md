@@ -48,9 +48,9 @@ preserved by the kernel.
 | 22 | `pipe` | `fds_out` | 0 or `-errno` (`-EFAULT`, `-ENFILE`, `-EMFILE`); writes `{read_fd, write_fd}` as two u64 at `fds_out`. Semantics: `design/kernel/pipe.md`. |
 | 32 | `dup2` | `oldfd`, `newfd` | `newfd` or `-errno` |
 | 39 | `getpid` | — | current pid (always succeeds) |
-| 40 | `ipc_recv` | `endpoint`, `buf`, `cap`, `timeout` | bytes received or `-errno` |
-| 41 | `ipc_reply` | `endpoint`, `buf`, `len`, `flags` | 0 or `-errno` |
-| 42 | `ipc_send` | `endpoint`, `buf`, `len`, `flags` | 0 or `-errno` |
+| 40 | `ipc_recv` | `endpoint_cap`, `hdr_out`, `payload_out`, `payload_cap` | `hdr.payload_len`, the bytes the sender published (the copy stops at `payload_cap`), or `-errno` (`-EFAULT`, `-EBADF`, `-EACCES`, `-ECONNRESET`). Blocks while the endpoint is empty. Contract: `design/ipc/userspace-server-substrate.md` §4.3. |
+| 41 | `ipc_reply` | `endpoint_cap`, `hdr`, `payload`, `len` | as `ipc_send`, plus `-EINVAL` unless `hdr.op` has bit 7 set; a non-zero `hdr.reply_endpoint_id` redirects the reply (§4.4). |
+| 42 | `ipc_send` | `endpoint_cap`, `hdr`, `payload`, `len` | 0; 1 (endpoint busy), 2 (no such endpoint) or 3 (`len` > 4088); or `-errno`: `-EBADMSG` when `hdr.payload_len` ≠ `len`, `-EFAULT`, `-EBADF`, `-EACCES`, `-ECONNRESET`. §4.3. |
 | 43 | `svc_lookup` | `name_ptr`, `name_len` | endpoint id or `-errno` |
 | 56 | `fork` | — (SC+ names it `clone`) | child pid to parent, `0` to child, `-errno` on failure |
 | 59 | `execve` | `path`, `argv`, `envp` | does not return on success; `-errno` on failure |
