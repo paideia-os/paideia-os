@@ -112,7 +112,9 @@ Absolute slots in the single global `cap_table`, partitioned by image.
 | 17 | `keyd` | own endpoint (ep 25, `R_IPC_ALL`) |
 | 18–19 | `mount.pdxfs` | 18 = keyd (ep 25, `WRITE\|INVOKE`); 19 = own reply endpoint (ep 26, `READ\|INVOKE`) |
 | 20–21 | `mkfs.pdxfs` | 20 = keyd (ep 25, `WRITE\|INVOKE`); 21 = own reply endpoint (ep 27, `READ\|INVOKE`) |
-| 22–98 | free | |
+| 22–23 | `mv` (tools/user/mv) | 22 = elevate broker (ep 16, `WRITE\|INVOKE`); 23 = own reply endpoint (ep 28, `READ\|INVOKE`) |
+| 24 | `mount.pdxfs` | `KIND_ROOT_PIVOT` (`R_ROOT_PIVOT`), found by owner by `root_pivot` (`design/pdxfs/encrypted-root-designation.md`) |
+| 25–98 | free | |
 | 99 | **kernel boot witness** | `kind_pdxfs_mount_table_witness` stages its parent here and scrubs it before init runs |
 | 100–127 | **kernel**: `KIND_POWER` | first free slot in [`POWER_SLOT_BASE`, `POWER_SLOT_LIMIT`) at mint (`core/power/power.pdx`); sidecars stay below 100 |
 | 128–129 | **kernel boot witness** (R106.SHELL, paideia-os#2425) | 128 = synthetic `KIND_IPC_ENDPOINT` parent, 129 = live `KIND_TTY(write)` cap over the seeded row -- both stay live for the rest of the boot. Body: `src/kernel/boot/witness/r106_shell_tty_seed.pdx`. |

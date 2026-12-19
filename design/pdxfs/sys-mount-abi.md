@@ -269,6 +269,8 @@ the slot it narrowed to. The kernel (`sys_mount.pdx`, block arm):
    mount point and releases the lock. A mount already bound is refused
    (`SYS_MOUNT_MOUNT_FAIL`). A bind that fails after a fresh mount leaves
    the volume mounted, and the next `sys_mount` of the same cap binds it.
+4. `umount_pdxfs_block` clears that pool slot and releases the row
+   (`mount_block_cap_end`); the kernel-held root's slot 176 is never cleared.
 
 The earlier `/dev/pdxvol<H>` form carried one hex digit, read as a
 volume row while `mount.pdxfs` wrote a device slot's low nibble into it
@@ -491,9 +493,9 @@ UMOUNT_LAZY = 0x1  (sys_umount.pdx L218)
 ```
 
 - With `flags & UMOUNT_LAZY == 0`: **immediate branch** — call
-  `umount_pdxfs_block(mount_slot)` to drive the six-step clean-unmount
-  pipeline (block-cache flush, txn drain, CLEAN checkpoint,
-  superblock re-sign, final flush, row clear).  Forwarded return.
+  `umount_pdxfs_block(mount_slot)`: data flush, persisted checkpoint,
+  clean bit, DEK scrub, row clear, unbind, then the mount's own cap
+  and its row (§2.8 step 4).  Forwarded return.
 - With `flags & UMOUNT_LAZY == 1`: **lazy branch** — set
   `MOUNT_FLAG_PENDING_UNMOUNT` (0x04) in the mount-table row's flags
   byte, which causes `path_resolve`'s `path_pending_scan` arm
@@ -694,7 +696,7 @@ L798-L810 (dispatch).
 can now issue a real `cap_invoke` against the mount-table cap with
 `op_arg = PMT_OP_REMOVE_ROW`.  The kernel accepts the call and
 returns 0; the actual row-zeroing happens implicitly as part of
-`umount_pdxfs_block`'s own step 10 (which is already wired
+`umount_pdxfs_block`'s row clear (which is already wired
 kernel-side).  The user-space tool should NOT expect the cap
 invoke to be the thing that zeroes the row — it's the authoritative
 ABI edge, with the underlying work already done.

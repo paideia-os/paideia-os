@@ -367,7 +367,7 @@ and the overlap is latent at PFS-09.
 
 Both syscalls claim the minted slot for the caller; sys-mount-abi.md §2.6 says what that admits and when it ends.
 
-A device has one volume row: a mint of a device that already has one (`volume_row_of_device`) returns a cap on it. When a `KIND_VOLUME` cap is revoked, the owner sweep included, its row is freed once nothing reaches it: no cap names it, it is unmounted, no handle is bound to it, and it is not the boot's volume (`volume_row_release`, a cap-table scan, so no count can drift). Mints hold `pdxb_vfs_lock` from the row claim to the cap's publish, so a release never frees a row a cap is being written for.
+A device has one volume row: a mint of a device that already has one (`volume_row_of_device`) returns a cap on it. When a `KIND_VOLUME` cap is revoked, the owner sweep included, or a mount of its row ends (`umount_pdxfs_block`), the row is freed once nothing reaches it: no cap names it, it is unmounted, no handle is bound to it, and it is not the boot's volume (`volume_row_release`, a cap-table scan, so no count can drift). Mints hold `pdxb_vfs_lock` from the row claim to the cap's publish, so a release never frees a row a cap is being written for.
 
 ---
 

@@ -24,6 +24,8 @@ if [[ "${1:-}" == --gated ]]; then
     suite() { local log; log="$(mktemp)"; logs+=("${log}"); "$0" "$@" >"${log}" 2>&1 & pids+=($!); }
     NAMES=$#; ARGS="$*"
     for l in "${L1_LIBS[@]}"; do want "${l}" && suite "${REPO_ROOT}/tools/user/${l}"; done
+    # rm and cp: only tests/test_*.pdx are host tests; the rest boot in QEMU.
+    for l in rm cp; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${REPO_ROOT}/tools/user/${l}"/tests/test_*.pdx; done
     # PFS satellites: the first name owns the tests, the rest are the libraries its image links.
     for row in "${PFS_SUITES[@]}"; do
         read -ra s <<<"${row}"; want "${s[0]}" || continue

@@ -130,9 +130,10 @@ neither, WRAP fails with `NO_ENTROPY` rather than wrap a guessable DEK.
   `mount.pdxfs --passphrase-fd` reads the key slot through `vol_header`, and keyd unlocks and seals
   K_blk. `sys_mount` then arms and mounts the volume, and a file written through the VFS bridge is
   sealed in the data region and opens on read.
-- An encrypted root does not become `/`. keyd starts after `mount_bootstrap`, so the volume mounts
-  below the tmpfs `/`. Making it the root needs keyd, or another unlock step, before
-  `mount_bootstrap`.
+- keyd starts after `mount_bootstrap`, so an encrypted root first mounts below the tmpfs `/`.
+  `mount.pdxfs --pivot` then makes it `/` through `root_pivot` (`encrypted-root-designation.md`);
+  keyd keeps running from the tmpfs. Only the root the boot chose can be pivoted to; the seeded
+  `KIND_ROOT_PIVOT` is no authority until sidecars are authenticated.
 - Still open: per-task cspaces and binding UNLOCK to its volume (above), and
   #2774. Under #2774 hot-plug volume caps are unowned, so `vol_header` and `sys_mount` refuse them
   from ring 3, and a file in a block mount holds a single block.

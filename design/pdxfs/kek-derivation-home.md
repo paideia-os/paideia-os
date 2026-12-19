@@ -58,9 +58,9 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
    version 2 (`block-crypto-contract.md` §6.1).
 
 The smoke `keyd_enc_mount` covers 1 to 5 together. On a host-formatted encrypted root that the boot left locked, it
-unlocks through keyd, mounts the volume, and writes and reads back a sealed file. Still open:
+unlocks through keyd, mounts the volume, and writes and reads back a sealed file. `root_pivot` (sysno 153) then
+makes that volume `/` (`encrypted-root-designation.md`, smoke `keyd_enc_root_pivot`). Still open:
 
-- An encrypted root as `/` rather than a mount below the tmpfs fallback (`encrypted-root-designation.md`).
 - Per-task capability spaces, which make keyd's endpoints private and bind an UNLOCK to its volume
   (`keyd-protocol.md`, "What is not enforced today").
 - #2774: hot-plug volume caps are minted unowned, so ring 3 cannot mount them, and block-mount files hold one block.

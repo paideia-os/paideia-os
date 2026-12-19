@@ -123,6 +123,13 @@ draining the endpoint, `elevate_client_request` returns `ELVC_OK`
 (or an `ELVC_STUB_ACK` code introduced at §4.M3) rather than
 `ELVC_ERR_LOOKUP_FAIL`.
 
+A ring-3 client does not look the name up. Its `_init_caps` holds a send cap on
+`ELEVATE_BROKER_ENDPOINT_ID` and a receive cap on its own reply endpoint, which
+`elevate_reply_endpoints_bringup` claims at boot (keyd's clients have the same shape,
+`design/pdxfs/keyd-protocol.md`). The daemon decides on payload word 0 alone, an `R_*` policy kind
+of `src/user/elevate_broker_daemon.pdx`. libpdx-elevate's REQ frame puts its op word there, which
+the daemon would misread as a kind; that library's client links only kernel-side and never reaches it.
+
 ## 3. What "svc.elevate-broker registration" means concretely
 
 Registration is the pairing of:

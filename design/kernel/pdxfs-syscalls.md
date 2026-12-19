@@ -332,7 +332,7 @@ The R90-XREPO.010 wave closes the I5 (undo-on-failure) invariant at
 the syscall layer for cp / mv / rm. The full recipe:
 
 ```
-1. txn = sys_pdxfs_txn_open(parent_slot, mode)              -- sysno 70
+1. txn = sys_pdxfs_txn_open(vol_slot, mode)                 -- sysno 70
 2. FOR each mutation:
      a. sys_pdxfs_undo_write(txn, inode, off, len, snapshot) -- sysno 107
      b. <perform the mutation via the appropriate write path>
@@ -340,6 +340,20 @@ the syscall layer for cp / mv / rm. The full recipe:
 3b. failure => sys_pdxfs_txn_abort(txn)                      -- sysno 105
      -- pdxfs_txn_undo_replay runs automatically in the abort body
 ```
+
+**The parent (#2778).** `vol_slot` is a `KIND_VOLUME` cap with `R_VOL_WRITE` on the volume txn records
+journal into (`pdxb_root_row`): the caller's own, or the root's kernel-held cap at `MBOT_ROOT_VOLUME_CAP_SLOT`,
+which any task may name (`design/pdxfs/sys-mount-abi.md` §2.6). A volume cap binds the txn to the volume it
+changes; a `KIND_MEMORY` mint parent names no volume, and no task holds one. Kernel witnesses keep that parent
+through `pdxfs_txn_open_kernel`. The caller holds the txn cap, so its death frees the row.
+
+Slot 176 is kernel-held, and `pdxb_mount_cap_row` admits any caller for it, so today any ring-3 task can open a
+transaction on the root volume; before #2778 none could, for want of a memory parent. That is the per-task cspace
+gap (one global cap_table, no per-task cspace yet), not a property to rely on: once caps are per task, only tasks
+granted the root's cap open transactions on it.
+
+Gaps: no syscall maps a path to its volume's cap, so rm and cp name the root's; the txn row does not record
+its volume, so only the root opens one; undo records name tmpfs inodes, so cp stages none.
 
 `sys_pdxfs_fault_inject` (527) is available to test harnesses under
 the `_pdxfs_fault_enabled` boot flag to force step (2b) or the

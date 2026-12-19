@@ -100,7 +100,7 @@ errno on failure (§6). All other GP registers preserved.
 | 67 | `sched_setaffinity` | 1 | write TCB cpu-mask field | none — ambient (TCB field write) | #1582 part B; **not tabulated as its own row in `syscall-table.md`'s table** — only in its prose References list |
 | 68 | `sched_getaffinity` | 0 | read TCB cpu-mask field | none — ambient (TCB field read) | #1582 part B; same tabulation gap |
 | 69 | `reserve_lpe_class` | 1 | claim the global LP-E reservation for a pid | none — ambient (global reservation) | #1582 part B; same tabulation gap |
-| 70 | `pdxfs_txn_open` | 2 | mint a KIND_PDXFS_TXN | `parent_slot` gated as **KIND_MEMORY** carrying `RIGHT_MINT` — CONFIRMED, `pdxfs_txn_cap_mint_inner` (`PXT_MINT_BAD_PARENT` on mismatch) | R42-PREP-007 #1629 |
+| 70 | `pdxfs_txn_open` | 2 | mint a KIND_PDXFS_TXN | `vol_slot` gated as a **KIND_VOLUME** with `R_VOL_WRITE` on the root volume, owned by the caller or the root's kernel-held cap (`pdxb_mount_cap_row`) — `sys_pdxfs_txn_open.pdx` | R42-PREP-007 #1629; #2778 |
 | 71 | `pdxfs_open` | 2 | mint a KIND_PDXFS_FILE | `parent_slot` gated as **KIND_MEMORY** carrying `RIGHT_MINT` — CONFIRMED, `sys_pdxfs_open.pdx:8,23` | R42-PREP-008 #1630 |
 | 72 | `pdxfs_dir_readnext` | 2 | advance a directory cursor | `dir_cap_slot` gated as a held **KIND_PDXFS_FILE** cap in DIR posture — CONFIRMED, `sys_pdxfs_dir_readnext.pdx:16,23-26` | #1630 |
 | 74 | `blkdev_cap_request` | 1 | resolve `bdev_id` against `_blkdev_index_table` + attestation, mint | none required on input (`bdev_id` is a raw registration key, not a cap slot); body performs an internal attestation check then **mints** a **KIND_BLKDEV (0x42)** cap — CONFIRMED, `src/kernel/core/cap/blkdev_cap_request.pdx:1-40` | R51.M8-001 #1675 |
