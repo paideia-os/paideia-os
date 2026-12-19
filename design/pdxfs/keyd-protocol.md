@@ -40,9 +40,9 @@ Endpoint caps live in the one global cap table, so none of the checks above stop
 - **Unbound UNLOCK.** An UNLOCK is not bound to the volume it names. A task can wrap a key slot
   under a passphrase of its own, then have keyd seal the resulting attacker-chosen K_blk against
   any `KIND_VOLUME` slot, the root volume's included.
-- **Leaked rows.** `KIND_DEK` rows are capped at 16, and ring 3 cannot scrub one. A mounted
-  volume's row goes at its umount; an UNLOCK whose mount then fails, or a second UNLOCK of a
-  volume, leaks a row until reboot. Sixteen such unlocks exhaust the pool.
+- **Leaked rows.** `KIND_DEK` rows are capped at 16. A mounted volume's rows go at its umount, and
+  mount.pdxfs drops the rows of a mount that failed (`dek_scrub`, `sys-dek-seal-abi.md` §12). A client
+  that unlocks and never mounts or scrubs still holds a row until reboot.
 
 The fixes that remain:
 
@@ -51,7 +51,6 @@ The fixes that remain:
 - **Binding the request to the volume.** keyd checks the key slot against the superblock that the
   named volume cap refers to, and the volume cap travels with the request instead of being named
   by number.
-- **A ring-3 scrub path** for the row a failed mount leaves behind.
 
 ## Requests and replies
 
@@ -134,7 +133,7 @@ neither, WRAP fails with `NO_ENTROPY` rather than wrap a guessable DEK.
 - An encrypted root does not become `/`. keyd starts after `mount_bootstrap`, so the volume mounts
   below the tmpfs `/`. Making it the root needs keyd, or another unlock step, before
   `mount_bootstrap`.
-- Still open: per-task cspaces and binding UNLOCK to its volume (above), the ring-3 scrub path, and
+- Still open: per-task cspaces and binding UNLOCK to its volume (above), and
   #2774. Under #2774 hot-plug volume caps are unowned, so `vol_header` and `sys_mount` refuse them
   from ring 3, and a file in a block mount holds a single block.
 - keyd serves one request at a time. A busy keyd answers `EAGAIN`, and the client yields and

@@ -332,7 +332,7 @@ The R90-XREPO.010 wave closes the I5 (undo-on-failure) invariant at
 the syscall layer for cp / mv / rm. The full recipe:
 
 ```
-1. txn = sys_pdxfs_txn_open(vol_slot, flags)                 -- sysno 70
+1. txn = sys_pdxfs_txn_open(parent_slot, mode)              -- sysno 70
 2. FOR each mutation:
      a. sys_pdxfs_undo_write(txn, inode, off, len, snapshot) -- sysno 107
      b. <perform the mutation via the appropriate write path>

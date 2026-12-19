@@ -198,7 +198,7 @@ uses this gate too.
 `sys_vol_mint` and `sys_volume_mint` claim the cap they mint for the
 caller (`cap_owner_claim_caller`), so a hot-plug volume is mountable by
 the task that minted it; the owner sweep at that task's death clears the
-slot, while the volume row stays with its mount.
+slot. When the row goes is `sys-vol-mint-abi.md` §5.5.
 
 Open: a dedicated mount right
 (`volume-lifecycle-mechanism.md` §6.3's `VOL_RIGHT_MOUNT`) lands with R125.

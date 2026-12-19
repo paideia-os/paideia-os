@@ -236,14 +236,19 @@ the call, which discharges S3 (§5.2). mount.pdxfs records the returned row id i
   companion wave that composes `dek_lookup_body` + the paideia-as
   `chacha20_poly1305` intrinsic into real `pdxb_block_encrypt` /
   `pdxb_block_decrypt`.
-- **Scrub-on-mount-failure path.** If mount succeeds in sealing a
-  DEK but a later mount step fails (bad root inode, journal
-  replay refused, etc.), the KIND_DEK row needs a scrub via
-  `DEK_OP_SCRUB` on the KIND_VOLUME cap. The umount hook already
-  reaches this; the mount-failure fallback is a one-liner in
-  `main.pdx` deferred until the whole mount-table composition
-  lands.
 - **klog fingerprint emission.** Add a `tag_sys_dek_seal_ok` key
   to `klog/keys.pdx` and emit a `klog_s1_d2(volume_id, row_id)`
   on the success funnel. Omitted at PFS-W10 to keep the
   registration churn small (matches `sys_vol_mint_body`).
+
+## 12. Who scrubs
+
+A row lives until one of two scrubs takes every row sealed for its volume (`dek_scrub_volume`):
+
+- **umount** (`umount_pdxfs_block`), for a mounted volume.
+- **`dek_scrub`** (sysno 152, `design/user/syscall-table.md`), for one that is not mounted. Its gate is
+  `sys_mount`'s, so a task drops only the keys of a volume it could mount. mount.pdxfs calls it on every
+  failure after keyd sealed, so a failed mount leaves no row.
+
+A mounted volume answers `-EBUSY`: its mount reads the row on every block. A row another client sealed for the
+same volume and has not mounted yet goes too, and that mount reports `VOLUME_LOCKED`.

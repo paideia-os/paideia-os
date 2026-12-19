@@ -38,7 +38,7 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
 
 ## Kernel side (landed)
 
-- `umount_pdxfs_block` scrubs the volume's `KIND_DEK` row (`dek_lookup_body` / `dek_scrub_body`) after the
+- `umount_pdxfs_block` scrubs the volume's `KIND_DEK` rows (`dek_scrub_volume`) after the
   CLEAN checkpoint, so a DEK never outlives its mount.
 - `sys_dek_seal` (`sys-dek-seal-abi.md`) is the row's only source, and `keyd` is its caller.
 - The probe accepts superblock version 2, and an encrypted volume mounts only while its `KIND_DEK` row is live
@@ -60,10 +60,9 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
 The smoke `keyd_enc_mount` covers 1 to 5 together. On a host-formatted encrypted root that the boot left locked, it
 unlocks through keyd, mounts the volume, and writes and reads back a sealed file. Still open:
 
-- keyd before `mount_bootstrap`, so that an encrypted root can be `/` rather than a mount below the tmpfs fallback.
+- An encrypted root as `/` rather than a mount below the tmpfs fallback (`encrypted-root-designation.md`).
 - Per-task capability spaces, which make keyd's endpoints private and bind an UNLOCK to its volume
   (`keyd-protocol.md`, "What is not enforced today").
-- A ring-3 scrub path for the `KIND_DEK` row that a failed mount leaves behind.
 - #2774: hot-plug volume caps are minted unowned, so ring 3 cannot mount them, and block-mount files hold one block.
 
 The passphrase read/wipe code and the KDF/unwrap code must live in separate modules, because
