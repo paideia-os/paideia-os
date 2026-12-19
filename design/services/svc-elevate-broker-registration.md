@@ -126,9 +126,28 @@ draining the endpoint, `elevate_client_request` returns `ELVC_OK`
 A ring-3 client does not look the name up. Its `_init_caps` holds a send cap on
 `ELEVATE_BROKER_ENDPOINT_ID` and a receive cap on its own reply endpoint, which
 `elevate_reply_endpoints_bringup` claims at boot (keyd's clients have the same shape,
-`design/pdxfs/keyd-protocol.md`). The daemon decides on payload word 0 alone, an `R_*` policy kind
-of `src/user/elevate_broker_daemon.pdx`. libpdx-elevate's REQ frame puts its op word there, which
-the daemon would misread as a kind; that library's client links only kernel-side and never reaches it.
+`design/pdxfs/keyd-protocol.md`).
+
+### 2.5 The wire
+
+The numbers are the `ELVBD_*` and `ELVJ_*` constants of `src/user/elevate_broker/policy.pdx`. A request
+is an `ELV_OP_REQ` frame; the reply keeps its op, version and reply endpoint and sets `FRAME_OP_REPLY_BIT`.
+
+| Frame | Offset | Field |
+|---|---|---|
+| request, `ELVBD_REQ_BYTES` | `ELVBD_REQ_KIND` | an `R_*` kind with a row in `_elvbd_policy_table` |
+| | `ELVBD_REQ_KEY` | the `KIND_USER` key `R_USER_SIGN` signs under, else 0 |
+| | `ELVBD_REQ_WINDOW` | how long the grant is wanted, ns |
+| | `ELVBD_REQ_RSV` | 0 |
+| | `ELVBD_REQ_ID` | chosen by the client, monotonic across processes (TSC or HPET ns) |
+| reply, `ELVBD_REPLY_BYTES` | `ELVBD_REP_VERDICT` | `ELVJ_APR` grants. `ELVJ_DENY` (the row says no), `ELVJ_BAD_REQ` (another length, or the reserved word set), `ELVJ_BAD_KIND` (no row) and, for other ops, the kernel's `ELVB_DISPATCH_STUB` / `ELVB_DISPATCH_BAD_OP` refuse |
+| | `ELVBD_REP_ID` | the request's id, or 0 from a request too short to carry one |
+
+- Every refusal is a verdict, so no frame falls through to a grant. Because the length is checked, an
+  older layout cannot be read as a kind: libpdx-elevate 1.x put its op word in word 0, and a USER_CREATE
+  request packed to `R_ELEVATE_BROKER`, the one ALLOW row.
+- A client drops a reply whose id is not its own: an unread verdict a dead client left on the same
+  reply endpoint. An id of 0 matches nothing.
 
 ## 3. What "svc.elevate-broker registration" means concretely
 

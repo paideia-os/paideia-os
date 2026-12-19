@@ -125,7 +125,7 @@ of cap_table:
 - `[192, 256)` — R125.M2 cap-minter.
 
 When the real slab lands with lineage tracking, both reserved ranges
-collapse: the slab hands back any free slot and `es_find_free_cap_slot`
+collapse: the slab hands back any free slot and `es_claim_cap_slot`
 becomes a no-op. The reserved-range comment in both modules names the
 retirement path.
 

@@ -115,10 +115,10 @@ paideia-os `147c1da`.
 **Signature:** `sys_pdxfs_txn_commit(cap_slot: u64) -> u64`.
 
 - `cap_slot` — KIND_PDXFS_TXN slot from `sys_pdxfs_txn_open` (sysno 70).
-- Return: 0 on success, `-EBADF` on a bad cap slot, WAL / transition
-  sentinels forwarded verbatim.
+- Return: 0 on success, `-EBADF` on a bad cap slot, `-EACCES` when another
+  task holds it (§4), WAL / transition sentinels forwarded verbatim.
 
-**Sequencing (body):** `pdxfs_txn_row_of_slot(cap_slot)` →
+**Sequencing (body):** `pdxfs_txn_held_row(cap_slot)` →
 `pdxfs_txn_commit_wal(row_id)` writes `JOP_COMMIT` + `BD_OP_FLUSH`
 via the mounted volume's KIND_BLOCK_DEVICE →
 `pdxfs_txn_row_transition(row_id, OPEN → COMMITTED)` →
@@ -208,7 +208,7 @@ sys_pdxfs_undo_write(cap_slot: u64,
   the dispatch shim performs the KPTI bounce into a bounded kernel
   scratch; a boot witness passes a `.rodata` pointer directly.
 
-Errors: `-EBADF` (bad cap slot), `-EINVAL` (row not OPEN, or bad
+Errors: `-EBADF` (bad cap slot), `-EACCES` (another task holds it, §4), `-EINVAL` (row not OPEN, or bad
 `len`), `-ENOSPC` (per-row buffer or record cap exhausted).
 
 **Substrate (`src/kernel/core/fs/pdxfs/undo.pdx`):** 4 KiB per-row
@@ -346,6 +346,11 @@ journal into (`pdxb_root_row`): the caller's own, or the root's kernel-held cap 
 which any task may name (`design/pdxfs/sys-mount-abi.md` §2.6). A volume cap binds the txn to the volume it
 changes; a `KIND_MEMORY` mint parent names no volume, and no task holds one. Kernel witnesses keep that parent
 through `pdxfs_txn_open_kernel`. The caller holds the txn cap, so its death frees the row.
+
+**Only the holder acts on a transaction (#2782).** Commit, abort, undo-write and `cap_invoke` on a
+KIND_PDXFS_TXN slot resolve it through `pdxfs_txn_held_row`: a slot whose owner key is not the caller's is
+refused (`-EACCES`; `INVOKE_DENIED` from `cap_invoke`), a kernel-held txn included. Kernel context, which has
+no caller key, acts on any, as the boot witnesses do. A bad slot is still `-EBADF`.
 
 Slot 176 is kernel-held, and `pdxb_mount_cap_row` admits any caller for it, so today any ring-3 task can open a
 transaction on the root volume; before #2778 none could, for want of a memory parent. That is the per-task cspace

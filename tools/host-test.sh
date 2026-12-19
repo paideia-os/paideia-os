@@ -24,8 +24,9 @@ if [[ "${1:-}" == --gated ]]; then
     suite() { local log; log="$(mktemp)"; logs+=("${log}"); "$0" "$@" >"${log}" 2>&1 & pids+=($!); }
     NAMES=$#; ARGS="$*"
     for l in "${L1_LIBS[@]}"; do want "${l}" && suite "${REPO_ROOT}/tools/user/${l}"; done
-    # rm and cp: only tests/test_*.pdx are host tests; the rest boot in QEMU.
-    for l in rm cp; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${REPO_ROOT}/tools/user/${l}"/tests/test_*.pdx; done
+    # rm, cp and libpdx-elevate: only tests/test_*.pdx are host tests; the rest are boot witnesses.
+    for l in rm cp libpdx-elevate; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${REPO_ROOT}/tools/user/${l}"/tests/test_*.pdx; done
+    want elevate-broker && suite --src "${REPO_ROOT}/src/user/elevate_broker" "${REPO_ROOT}"/tests/user/elevate_broker/test_*.pdx
     # PFS satellites: the first name owns the tests, the rest are the libraries its image links.
     for row in "${PFS_SUITES[@]}"; do
         read -ra s <<<"${row}"; want "${s[0]}" || continue

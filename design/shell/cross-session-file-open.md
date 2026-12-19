@@ -451,7 +451,7 @@ When any of the following land, this module becomes narrower:
   retires.
 - **Slab allocator with lineage tracking** (R128.M*): the cap_table
   reserved range `[128, 192)` (owned by R139.M5) collapses and
-  M5's `es_find_free_cap_slot` disappears, but M6 is unaffected
+  M5's `es_claim_cap_slot` disappears, but M6 is unaffected
   (it never touches cap_table directly).
 - **Session-shutdown wiring for shares and allowances**
   (R139.M7+): a sid teardown triggers automatic revoke of every

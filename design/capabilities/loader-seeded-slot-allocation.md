@@ -163,6 +163,46 @@ silently paper over whatever the column said:
    is also called on `boot_spawn`'s failure-teardown path — and is filed
    separately rather than made here.
 
+### 3.3 Free-slot allocation (#2784)
+
+A kernel allocator that wants "a free slot" claims it with
+`cap_slot_claim` / `cap_slot_claim_in(lo, hi)` (`cap/slot_claim.pdx`): a
+`lock cmpxchg` of the kind word from `KIND_NULL` to `CAP_KIND_CLAIMED`,
+then `cap_mint_write`, or `cap_slot_release` on an exit that did not mint.
+A CAS rather than a table lock, because some claimers hold
+`pdxb_vfs_lock` and a lock would need an order against it. Slot 0 is
+never claimed. A claimed slot is no capability: `cap_verify_read` refuses
+it and `cap_revoke_slot_deferred` passes over it.
+
+Whole-table claimers: `blkdev_cap_request`, `a11y_node_cap_mint`,
+`pty_cap_mint`, `tcp_socket_new`, `tcp_socket_mint_child`,
+`udp_socket_new`, and the bodies of `sys_volume_mint`,
+`sys_framebuffer_create`, `sys_pdxfs_open`, `pdxfs_txn_open_publish`,
+`sys_pipe_edge_mint` and `sys_svc_lookup`.
+
+Bands, claimed with `cap_slot_claim_in` over the owner's constants:
+
+| band | claimer |
+|---|---|
+| `POWER_SLOT_BASE`..`POWER_SLOT_LIMIT` | `power_claim_slot` (`core/power/power.pdx`) |
+| `ES_SLOT_BASE`..`ES_SLOT_LIMIT` | `es_claim_cap_slot` (`core/svc/env_sharing.pdx`) |
+| `KS_SLOT_BASE`..`KS_SLOT_LIMIT` | `ks_claim_cap_slot` (`core/cap/kind_shell_session.pdx`) |
+| `CM_SLOT_BASE`..`CM_SLOT_LIMIT` | `cmnt_claim_cap_slot` (`core/svc/cap_minter.pdx`) |
+| `SM_CAP_POOL_LO`..`SM_CAP_POOL_HI` | `sys_mount_body`, block arm |
+| `SL_GRANT_SLOT_BASE`..`SL_GRANT_SLOT_LAST` | `scanout_grant` (`core/drivers/dpy/scanout.pdx`) |
+| `SVM_CAP_POOL_LO`..`SVM_CAP_POOL_HI` | `sys_vol_mint_body` |
+
+Bands overlap one another and whole-table claimers may land inside any of
+them; claims keep them from sharing a slot, nothing more.
+
+Fixed slots are written by number, never claimed: the image sidecars of
+the §3 table, the syscall staging slots (`SYSFB_STAGING_SLOT`,
+`SYSVM_STAGING_SLOT`, `SVM_STAGING_SLOT`, `SDS_STAGING_SLOT`),
+`MBOT_ROOT_VOLUME_CAP_SLOT`, the driver attach slots, `DRV_CHAOS_CAP_*`
+and the boot witnesses. A claim can take a fixed slot that is free at the
+time, and the fixed writer then overwrites it. That hazard predates the
+claim and goes with per-task capability spaces (§4).
+
 ---
 
 ## 4. Why this is interim, and what replaces it

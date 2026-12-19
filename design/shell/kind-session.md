@@ -398,7 +398,7 @@ KS_MINT_ENOSPC      [KS_SLOT_BASE, KS_SLOT_LIMIT) exhausted
 
 1. `ss_row_in_use(shell_session_row_id)` — else `KS_ERR_BAD_SESSION`
 2. `ks_rights_valid(rights)` — else `KS_ERR_RIGHTS`
-3. `ks_find_free_cap_slot()` scan `[184, 192)` — else `KS_MINT_ENOSPC`
+3. `ks_claim_cap_slot()` scan `[184, 192)` — else `KS_MINT_ENOSPC`
 4. `cap_mint_write(slot, KIND_SHELL_SESSION, rights, shell_session_row_id)`
 5. `[out_slot_ptr] = slot`
 6. Emit `KIND_SHELL_SESSION MINT OK sid=0x<hex>` via `klog_s1_x1`
@@ -556,7 +556,7 @@ Stack discipline (SysV, entry `rsp%16==8`):
 | `ks_op_set_state`                  | 2      | 8       | 0                  |
 | `ks_op_read_name`                  | 3      | 8       | 0                  |
 | `cap_handler_shell_session`        | 3      | 0       | 0                  |
-| `ks_find_free_cap_slot`            | 0      | 0       | pure leaf          |
+| `ks_claim_cap_slot`            | 0      | 0       | pure leaf          |
 | `kind_shell_session_mint_body`     | 4      | 8       | 0                  |
 
 ---

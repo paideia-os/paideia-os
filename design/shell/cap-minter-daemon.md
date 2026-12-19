@@ -210,7 +210,7 @@ available for early-boot kernel-side mints, witness fixtures, and
 ring-3 syscall-minted descriptors. A landing-time audit (`grep
 '*24+0]' src/kernel/`) showed zero live producers in `[192, 256)`.
 
-**Allocation:** linear scan `cmnt_find_free_cap_slot` finds the first
+**Allocation:** linear scan `cmnt_claim_cap_slot` finds the first
 slot where `kind` (at offset +0) is zero. The .bss zero-init of
 `cap_table` guarantees fresh slots satisfy this. There is no slab-free
 at M2 (slot reuse is bounded by chaos-restart or process death, both
@@ -384,7 +384,7 @@ Stack discipline (SysV, entry rsp%16==8):
 - `_cap_minter_get_active_env`       : pure leaf, 0 pushes.
 - `cmnt_note`                        : pure leaf, 0 pushes.
 - `cmnt_find_free_env_slot`          : 2 pushes + `sub rsp, 8` realign.
-- `cmnt_find_free_cap_slot`          : pure leaf, 0 pushes.
+- `cmnt_claim_cap_slot`          : pure leaf, 0 pushes.
 - `_cap_minter_derive`               : 5 pushes + `sub rsp, 16` spill.
 
 ## 13. What lands at M2 and what deferred
