@@ -3,7 +3,7 @@
 # qemu_cmd PROFILES SERIAL sets the array QEMU_CMD. PROFILES is a comma list whose names
 # tools/smoke/modes.tsv documents; SERIAL is stdio, file:PATH or pipe:BASE. Inputs:
 # QEMU_KERNEL and QEMU_MEM_MB, plus QEMU_NVME_IMG (nvme-blank), QEMU_DISK_IMG (pdxb),
-# QEMU_ESP and QEMU_FIRMWARE from qemu_ovmf_args (uefi), QEMU_HOSTFWD (extra hostfwd specs).
+# QEMU_ESP and QEMU_FIRMWARE from qemu_ovmf_args (uefi).
 #
 # Environment:
 #   PAIDEIA_NIC=virtio|e1000e|rtl8139|none  NIC of the dev and net profiles (default virtio)
@@ -94,7 +94,7 @@ qemu_cmd() {
 
     # pc adds an e1000 and a std VGA of its own, which the kernel would enumerate: name none of them.
     if qemu_has "${profiles}" dev || qemu_has "${profiles}" net; then
-        IFS=',' read -ra specs <<< "${PAIDEIA_HOSTFWD:-},${QEMU_HOSTFWD:-}"
+        IFS=',' read -ra specs <<< "${PAIDEIA_HOSTFWD:-}"
         for spec in "${specs[@]}"; do [[ -n "${spec}" ]] && fwd+=",hostfwd=${spec}"; done
         case "${PAIDEIA_NIC:-virtio}" in
             none)    (( pc )) && QEMU_CMD+=(-nic none)

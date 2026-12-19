@@ -388,7 +388,6 @@ if has pdxb || has pdxb-fresh || has pdxb-enc; then
     fi
 fi
 has nvme-blank && QEMU_NVME_IMG="<mktemp paideia-pdxfs-smoke-XXXXXX.img>"
-has responder && QEMU_HOSTFWD="tcp::5555-:5555"
 if has uefi; then
     QEMU_ESP="${REPO_ROOT}/build/uefi/paideia-esp.img"
     OVMF_VARS_COPY="${REPO_ROOT}/build/uefi/OVMF_VARS-run.fd"
@@ -505,6 +504,7 @@ fi
 
 RESPONDER="" READER="" WRITER=""
 if has responder; then
+    # The guest dials 10.0.2.2:5555, SLIRP's alias for host loopback; a hostfwd of 5555 would collide with this listener.
     PORT=5555 PAYLOAD=PONG HANG=15 "${REPO_ROOT}/tools/smoke/net-smoke-httpd.sh" &
     RESPONDER=$!
     sleep 0.3   # let the listener bind before the guest connects

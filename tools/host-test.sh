@@ -110,7 +110,8 @@ lib_objs() { for src in "${srcs[@]}"; do find "${out}/src/$(tag "${src}")" -name
 prev_srcs="$(cat "${out}/lib.srcs" 2>/dev/null || true)"
 if [[ ! -f "${out}/lib.a" ]] || [[ ${pruned} -eq 1 ]] || [[ "${prev_srcs}" != "${srcs[*]}" ]] \
    || [[ -n "$(lib_objs -newer "${out}/lib.a" -print -quit)" ]]; then
-    rm -f "${out}/lib.a"; lib_objs -print0 | xargs -0 ar rcs "${out}/lib.a"
+    # P: members are matched by full path, so two sources with one basename (cap/table.pdx, syscall/table.pdx) both stay.
+    rm -f "${out}/lib.a"; lib_objs -print0 | xargs -0 ar rcsP "${out}/lib.a"
     [[ "${prev_srcs}" == "${srcs[*]}" ]] || echo "${srcs[*]}" >"${out}/lib.srcs"
 fi
 
