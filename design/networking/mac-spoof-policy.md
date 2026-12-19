@@ -54,23 +54,11 @@ already enforced structurally today. The `l2_tx_send` signature is:
 
     l2_tx_send(bar0, tx_ring_pa, dst_mac, ethertype, payload_pa, payload_len) -> u64
 
-Six arguments, none of which is `src_mac`. Inside the body (L255-256):
-
-    lea rdx, [rip + _e1000e_devices];
-    add rdx, 24;                             // src_mac ptr
-
-The `eth_build` call receives `src_ptr = &_e1000e_devices[0] + 24`
-verbatim. `_e1000e_devices` is populated by `e1000e_read_mac` during
-driver attach (R91.M2-002, paideia-os #2016); record `+24` is the
-burned-in 6-byte MAC read out of RAL/RAH at probe.
-
-The L2 module already documents this as a "KNOWN deferred sub-scope"
-(L157-166) — deferred meaning "the multi-NIC dispatcher
-`nic_dispatch_mac(kind, out)` will replace this hardcoded e1000e read
-once its per-driver arms wire up in R91.M2 / R91.M3-006 / R91.M4-004."
-The MAC-spoof-refuse property survives that later refactor: the caller
-still supplies no `src_mac` and `nic_dispatch_mac` will pull from the
-active NIC's burned-in address just as `_e1000e_devices+24` does today.
+Six arguments, none of which is `src_mac`. The body takes the source MAC
+from `nic_dispatch_mac_ptr()` (`net/nic_dispatch.pdx`), which returns the
+active NIC's MAC slot in its driver record, filled at probe or attach.
+ARP and DHCP (chaddr) read the same pointer, so every frame and lease
+request carries one identity.
 
 ## 5. What R96.M1-002 (#2087) adds
 
@@ -85,9 +73,9 @@ observably:
   the API does not accept the candidate.
 * Reads the emitted frame back out of the TX pool at bytes `[6..11]`
   (Ethernet II header `src_mac` field, per `net/ethernet.pdx` L13).
-* Asserts the six bytes equal the six bytes at `&_e1000e_devices[0]+24`.
+* Asserts the six bytes equal the six bytes at `nic_dispatch_mac_ptr()`.
 
-Under `PAIDEIA_NIC=none` the MAC field at `_e1000e_devices+24` is zero
+Under `PAIDEIA_NIC=none` the pointer names the e1000e record, which is zero
 (probe never ran). The assertion still holds — the emitted frame
 carries six zero bytes, matching the (zero) burned-in address. The
 property is invariant to whether a NIC is attached; the witness runs
@@ -111,9 +99,9 @@ unconditionally and is meaningful in every boot mode.
 ## 7. Cross-references
 
 * `design/networking/r91-plan.md` §10.M1 — planning row for R96.M1.
-* `src/kernel/core/net/l2_tx.pdx` — hardcoded src_mac source.
+* `src/kernel/core/net/nic_dispatch.pdx` — `nic_dispatch_mac_ptr`, the one src_mac source.
 * `src/kernel/core/net/ethernet.pdx` — `eth_build` frame layout.
-* `src/kernel/core/drivers/e1000e/probe.pdx` + `mac.pdx` — where
-  the burned-in MAC is read at probe and staged at `_e1000e_devices+24`.
+* `src/kernel/core/drivers/{e1000e,virtio_net,rtl8139}/mac.pdx` — where
+  each driver reads its MAC into its record.
 * `src/kernel/boot/witness/r96_mac_spoof_refuse.pdx` (new) —
   the R96.M1-002 witness.
