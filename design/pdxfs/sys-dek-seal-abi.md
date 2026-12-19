@@ -162,9 +162,7 @@ have documented owners; a repo-wide grep for `138` as a
   read; doing so would require either a `user_write_bytes_via_walk`
   reverse variant with scrub semantics (not currently in the
   kernel) or a separate cap-table authority this body does not
-  take. `mount.pdxfs`'s `passphrase_wire_unlock` therefore scrubs
-  both the 32-byte `.bss` DEK scratch and the 4KiB staging page it
-  owned on every return path. See the user-side section below.
+  take. The caller (`keyd`) therefore wipes its page after the call (§9).
 
 ## 6. Interaction with KIND_DEK (Wave 96 / PFS-12)
 
@@ -208,33 +206,10 @@ kernel-only block crypto.
   (no dispatch-layer KPTI scratch), mirroring `sys_vol_mint_body`'s
   shim pattern.
 
-## 9. User-side wiring (mount.pdxfs)
+## 9. User-side wiring
 
-`tools/user/mount.pdxfs/src/passphrase_wire.pdx`:
-
-- **Return codes.** `PW_ERR_SEAL_FAILED = 0x0F10`. Band
-  `0x0F10..0x0F1F` is reserved for `sys_dek_seal` failure classes;
-  only one surface code is defined at the PFS-W10 landing (kernel's
-  three distinct status values collapse into one mount.pdxfs
-  class). A future refinement that cares about the distinction
-  widens the band at `0x0F11+` without touching callers that
-  already dispatch on `0x0F10`.
-- **New `.bss` scratch.**
-  `mount_pw_dek_page_scratch : [u8; 4096] @align(4096)` — the
-  4KiB-aligned staging page the DEK is copied into immediately
-  before the syscall. Both this page and the 32-byte
-  `mount_pw_dek_scratch` are wiped on every return path from
-  `passphrase_wire_unlock`.
-- **New `.bss` slot.**
-  `passphrase_wire_dek_row_id : u64 = 0xFF` — records the
-  returned `row_id` on OK; stays at the `PW_DEK_ROW_NONE = 0xFF`
-  sentinel across every failure path.
-- **`passphrase_wire_unlock` signature.** Gained a fourth argument
-  `volume_cap_slot`. The function now runs KDF + DEK unwrap +
-  seal-hop in sequence; on seal failure it wipes both scratches
-  and returns `PW_ERR_SEAL_FAILED`; on success it stores the
-  `row_id` and wipes both scratches before returning `PW_OK`.
-- **SC+ constant.** `PW_SC_DEK_SEAL = 136`.
+`keyd` is the only caller (`keyd-protocol.md`). It wipes the first 32 bytes of its K_blk page right after
+the call, which discharges S3 (§5.2). mount.pdxfs records the returned row id in `passphrase_wire_dek_row_id`.
 
 ## 10. Encoder discipline recap
 

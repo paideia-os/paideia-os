@@ -25,7 +25,7 @@ BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,uart,shell,release,uefi,seq,exits,q35,"
+KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,uart,shell,paced,release,uefi,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
@@ -243,7 +243,12 @@ inject_bytes() {
         done
     fi
     sleep "${DELAY}"
-    printf '%b' "${INJECT}"
+    if has paced; then
+        # One line per second: a burst longer than the guest's UART receive ring is truncated.
+        printf '%b' "${INJECT}" | while IFS= read -r line; do printf '%s\n' "${line}"; sleep 1; done
+    else
+        printf '%b' "${INJECT}"
+    fi
     sleep "${HOLD}"
 }
 

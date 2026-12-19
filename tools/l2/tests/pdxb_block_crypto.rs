@@ -80,8 +80,11 @@ pub unsafe extern "C" fn paideia_crypto_hkdf_sha256(p: *const HkdfParamsC, mode:
     0
 }
 
+// libpdx-volume 1.6.0 derives the KEK into a caller arena; these tests never reach the KDF.
 #[no_mangle]
-pub extern "C" fn paideia_crypto_argon2id_derive(_: *const u8, _: *mut u8, _: usize) -> i64 {
+pub extern "C" fn paideia_crypto_argon2id_derive_arena(
+    _: *const u8, _: *mut u8, _: usize, _: *mut u8, _: usize,
+) -> i64 {
     -4
 }
 

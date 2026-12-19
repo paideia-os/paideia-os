@@ -97,9 +97,9 @@ ap_prot_start:
     mov  ap_pml4_pa_slot, %eax
     mov  %eax, %cr3
 
-    # CR4.PAE = 1.
+    # CR4.PAE | OSFXSR | OSXMMEXCPT, as boot_stub.S.
     mov  %cr4, %eax
-    or   $0x20, %eax
+    or   $0x620, %eax
     mov  %eax, %cr4
 
     # EFER.LME | EFER.NXE via MSR 0xC000_0080. NXE must match the BSP:
@@ -113,7 +113,8 @@ ap_prot_start:
     # CR0.PG | PE | WP (WP = bit 16; matches boot_stub.S rationale —
     # ring-0 honours R-only PTEs, prerequisite for CoW substrate).
     mov  %cr0, %eax
-    or   $0x80010001, %eax
+    or   $0x80010003, %eax
+    and  $0xFFFFFFFB, %eax
     mov  %eax, %cr0
 
     # Far jump to long mode. Byte-encoded to sidestep any GAS surprise

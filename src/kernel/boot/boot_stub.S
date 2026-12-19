@@ -45,9 +45,10 @@ _pvh_entry:
     movl $pml4, %eax
     movl %eax, %cr3
 
-    # CR4.PAE
+    # CR4.PAE | OSFXSR | OSXMMEXCPT: without OSFXSR every SSE instruction is #UD, and ring-3 Rust
+    # thunks (keyd's Argon2id) use SSE moves; XSAVE alone does not enable the legacy encodings.
     movl %cr4, %eax
-    orl  $0x20, %eax
+    orl  $0x620, %eax
     movl %eax, %cr4
 
     # EFER.LME via MSR 0xC0000080
@@ -56,9 +57,10 @@ _pvh_entry:
     orl  $0x100, %eax
     wrmsr
 
-    # CR0.PG | PE | WP  (WP = bit 16, enforces R-only PTEs from ring 0 — required for CoW)
+    # CR0.PG | PE | WP | MP, EM clear (WP = bit 16, enforces R-only PTEs from ring 0 — required for CoW)
     movl %cr0, %eax
-    orl  $0x80010001, %eax
+    orl  $0x80010003, %eax
+    andl $0xFFFFFFFB, %eax
     movl %eax, %cr0
 
     # Far jump to 64-bit code segment (selector 0x18)
@@ -2631,3 +2633,15 @@ bin_umount_pdxfs_seed_ok_msg: .ascii "bin seed ok -- file=/bin/umount.pdxfs\0"
 .global bin_umount_pdxfs_seed_fail_msg
 .align 8
 bin_umount_pdxfs_seed_fail_msg: .ascii "bin seed fail -- file=/bin/umount.pdxfs\0"
+
+.global keyd_seed_name
+.align 8
+keyd_seed_name: .ascii "keyd\0"
+
+.global bin_keyd_seed_ok_msg
+.align 8
+bin_keyd_seed_ok_msg: .ascii "bin seed ok -- file=/bin/keyd\0"
+
+.global bin_keyd_seed_fail_msg
+.align 8
+bin_keyd_seed_fail_msg: .ascii "bin seed fail -- file=/bin/keyd\0"

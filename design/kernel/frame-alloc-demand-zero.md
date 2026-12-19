@@ -44,7 +44,7 @@ bounding what an image maps at load.
 | `mem_grant(1, len, 0)` | reserves `len` rounded up to pages, returns the base of a free slot |
 | first touch of a page | the #PF handler maps one reserved frame there, zeroed, with `MEM_GRANT_PTE_FLAGS` |
 | `mem_grant(2, base)` | unmaps and frees the touched frames, drops the untouched reservation, returns the touched count |
-| `sys_exit_body` (exit, or a kill through `fault_kill`) | the same for every grant of the dying task (`mem_grant_exit`), while its address space is still intact |
+| `sys_exit_body` (exit, or a kill through `fault_kill` or `oom_kill_current`) | the same for every grant of the dying task (`mem_grant_exit`), while its address space is still intact |
 | `aspace_teardown` | the same for every grant of an address space torn down without an exit: execve, a failed fork |
 
 - **Window.** `MEM_GRANT_SLOTS` slots of `1 << MEM_GRANT_SPAN_SHIFT` bytes from `MEM_GRANT_BASE`, all in

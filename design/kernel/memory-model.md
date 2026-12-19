@@ -508,6 +508,8 @@ The supervisor's `AspaceCap` carries a *reserved memory budget*: a quantity of p
 
 There is no kernel-internal OOM-killer policy. The supervisor *may* implement an OOM-equivalent policy as part of its `MemoryPressure` handler, but the kernel makes no decisions.
 
+The kernel picks no victim. Only the task whose own allocation exhausts the pool dies (`sched/oom.pdx`), through `sys_exit_body` like any exit, so its capabilities, pipe peers and grants are released at once.
+
 ---
 
 ## 11. CXL.mem / persistent memory hooks (MEM-Q10)

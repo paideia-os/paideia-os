@@ -10,9 +10,7 @@ REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 PAIDEIA_AS="${PAIDEIA_AS:-$("${REPO_ROOT}/tools/lib/find-paideia-as.sh")}"
 PAIDEIA_AS_ID="$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")"
 export PAIDEIA_AS PAIDEIA_AS_ID
-RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
-# The runtime archive is built by the release profile; a dev-opt compiler has none beside it.
-[[ -f "${RUNTIME_A}" ]] || RUNTIME_A="${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
+RUNTIME_A="$("${REPO_ROOT}/tools/lib/find-sat-runtime.sh")"
 
 # Libraries whose L1 suite is green and gated (push gate, build.sh).
 L1_LIBS=(libpdx-unicode-tables cat libpdx-audit shell libpdx-pds-parser libpdx-pipeline-rt)

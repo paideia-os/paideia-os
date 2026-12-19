@@ -4,6 +4,7 @@ set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 PAIDEIA_AS="$("${REPO_ROOT}/tools/lib/find-paideia-as.sh")"
+SAT_RUNTIME_A="${SAT_RUNTIME_A:-$(PAIDEIA_AS="${PAIDEIA_AS}" "${REPO_ROOT}/tools/lib/find-sat-runtime.sh")}"
 CC_ID="${PAIDEIA_AS_ID:-$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")}"
 USER_SRC="${REPO_ROOT}/src/user"
 BUILD_DIR="${REPO_ROOT}/build/user"
@@ -12,8 +13,9 @@ OBJ_DIR="${REPO_ROOT}/build/user-obj"
 
 # Linked in this order; init follows the images init_userbin_embed.S embeds. A top-level
 # <image>.pdx belongs to its image; classify() places every other source.
-#   image               link script               also links: object set, or .S in tools/build/   after link
+#   image               link script               also links: object set, .S in tools/build/, or runtime   after link
 # An object set is classify()'s, or a row of tools/build/user-sat-sets.tsv (satellite modules).
+# runtime: the satellite runtime archive's crypto thunks, with --gc-sections so only the called ones stay.
 IMAGES=(
     "shell                  link.ld                   pds-complete,pds-render,pds-term,ut-term canary=libc,shell strip"
     "child_hello            child_hello.ld            -                      canary=child-hello"
@@ -27,6 +29,7 @@ IMAGES=(
     "pci_enumerator         pci_enumerator.ld         -                      -"
     "audio_supervisor       audio_supervisor.ld       -                      -"
     "elevate_broker_daemon  elevate_broker_daemon.ld  -                      -"
+    "keyd                   keyd.ld                   keyd-crypto,keyd_entropy.S,runtime -"
     "ls                     ls.ld                     libc                   -"
     "pdx_produce            pdx_produce.ld            -                      -"
     "pdx_consume            pdx_consume.ld            -                      -"
@@ -88,7 +91,7 @@ aml_objects_present() {
 }
 if [[ -z "${NO_INCREMENTAL:-}" && "${stamp_id}" == "${CC_ID}" ]] && aml_objects_present; then
     # Of the gates, only canary.py and its table run here (the canary= steps).
-    newer=$(find "${USER_SRC}" ${SAT_FILES[@]+"${SAT_FILES[@]}"} "${PAIDEIA_AS}" "${REPO_ROOT}"/tools/{lib,build} \
+    newer=$(find "${USER_SRC}" ${SAT_FILES[@]+"${SAT_FILES[@]}"} "${PAIDEIA_AS}" "${SAT_RUNTIME_A}" "${REPO_ROOT}"/tools/{lib,build} \
                  "${REPO_ROOT}/tools/gates/canary.py" "${REPO_ROOT}/tools/gates/rules/canaries.tsv" \
                  -newer "${USER_STAMP}" -print -quit 2>/dev/null)
     if [[ -z "${newer}" ]]; then
@@ -137,10 +140,12 @@ objs_of() { printf '%s' "${OBJS[$1]:-}"; }
 # link_image IMAGE LINK-SCRIPT ALSO AFTER: one row of IMAGES.
 link_image() {
     local img="$1" ld_script="${USER_SRC}/$2" also="$3" after="$4" elf="${BUILD_DIR}/$1.elf" objs=() x
+    local ld_gc=() archives=()
     mapfile -t objs < <(objs_of "${img}")
     for x in ${also//,/ }; do
         case "${x}" in
             -) ;;
+            runtime) ld_gc=(--gc-sections); archives=("${SAT_RUNTIME_A}") ;;
             *.S) # Run from the repository root: its .incbin paths are relative to it.
                  ( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${BUILD_DIR}/${x%.S}.o" "tools/build/${x}" )
                  objs+=("${BUILD_DIR}/${x%.S}.o") ;;
@@ -149,7 +154,8 @@ link_image() {
     done
     [[ ${#objs[@]} -gt 0 ]] || { echo "[build-user] ${img}: no objects" >&2; exit 1; }
     echo "[link-user] ${img}.elf"
-    ld -nostdlib --warn-common --fatal-warnings -T "${ld_script}" -o "${elf}" "${objs[@]}"
+    ld -nostdlib --warn-common --fatal-warnings ${ld_gc[@]+"${ld_gc[@]}"} -T "${ld_script}" -o "${elf}" \
+        "${objs[@]}" ${archives[@]+"${archives[@]}"}
     objcopy -O binary "${elf}" "${BUILD_DIR}/${img}.bin"
     for x in ${after}; do
         case "${x}" in

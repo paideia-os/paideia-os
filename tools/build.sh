@@ -9,9 +9,8 @@ PAIDEIA_AS="$("${REPO_ROOT}/tools/lib/find-paideia-as.sh")"
 # Compiler identity; stamps and per-object .cc sidecars must match it to be reused.
 PAIDEIA_AS_ID="$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")"
 export PAIDEIA_AS_ID
-# The runtime archive ships beside the compiler (release build or binary cache); a dev-opt build has none.
-SAT_RUNTIME_A="$(dirname "${PAIDEIA_AS}")/libpaideia_satellite_runtime.a"
-[[ -f "${SAT_RUNTIME_A}" ]] || SAT_RUNTIME_A="${REPO_ROOT}/tools/paideia-as/target/release/libpaideia_satellite_runtime.a"
+SAT_RUNTIME_A="$(PAIDEIA_AS="${PAIDEIA_AS}" "${REPO_ROOT}/tools/lib/find-sat-runtime.sh")"
+export SAT_RUNTIME_A
 BUILD_DIR="${REPO_ROOT}/build"
 KERNEL_SRC="${REPO_ROOT}/src/kernel"
 LINK_SCRIPT="${KERNEL_SRC}/link.ld"

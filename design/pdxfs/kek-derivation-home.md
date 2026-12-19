@@ -30,7 +30,7 @@ A dedicated user-space process, `keyd`, owns three things: the passphrase-to-KEK
 and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
 
 - mkfs.pdxfs and mount.pdxfs only read the passphrase from their fd, forward it over IPC, and wipe it.
-  Neither image links a KDF (mount.pdxfs 1.2.0 `passphrase_wire.pdx`; mkfs.pdxfs `encrypt.pdx`).
+  Neither image links a KDF (mount.pdxfs `passphrase_wire.pdx`; mkfs.pdxfs `encrypt.pdx`).
 - `keyd` is the one process whose image is sized for the arena, and the only one that sees a KEK.
   It is the privilege-separation pattern of OpenSSH privsep (Provos, Friedl, Honeyman, USENIX Security 2003)
   and of Fuchsia's zxcrypt key handling. A later TPM- or hardware-backed KEK replaces one service, not every tool.
@@ -40,7 +40,7 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
 
 - `umount_pdxfs_block` scrubs the volume's `KIND_DEK` row (`dek_lookup_body` / `dek_scrub_body`) after the
   CLEAN checkpoint, so a DEK never outlives its mount.
-- `sys_dek_seal` (`sys-dek-seal-abi.md`) is the row's only source. `keyd` will be its caller.
+- `sys_dek_seal` (`sys-dek-seal-abi.md`) is the row's only source, and `keyd` is its caller.
 - Probe still accepts only superblock version 1. A version-2 (encrypted) volume is refused until PFS-11's
   block decrypt path lands. That refusal fails closed.
 
@@ -49,10 +49,11 @@ and DEK wrap. It returns a sealed `KIND_DEK` row, never key bytes.
 1. Landed: a frame pool beyond `_phys_page_pool` and demand-zero memory grants (sysno 150), so an image
    can hold an arena that it does not map eagerly (`design/kernel/frame-alloc-demand-zero.md`).
 2. paideia-as: an Argon2id thunk that writes into a caller-provided arena (`hash_password_into_with_memory`).
-   The runtime's static bump pool cannot hold the arena.
-3. The `keyd` image, its seed caps, and its IPC protocol: derive+unwrap→K_blk→seal, generate+wrap.
-   It seals K_blk (`pdxb_block_key_derive`), not the DEK (`block-crypto-contract.md` §2.3).
-4. mount.pdxfs swaps `KDF_UNAVAILABLE` for the `keyd` call, and mkfs.pdxfs swaps its `--encrypt` refusal.
+   The runtime's static bump pool cannot hold the arena. libpdx-volume's `pdxb_kek_derive` calls it
+   through one shim until paideia-as lowers a trait method for it.
+3. Landed: the `keyd` image, its seed caps and its IPC protocol (`keyd-protocol.md`).
+4. Landed: mount.pdxfs unlocks through `keyd` (with the key slot from `--key-header` until step 5), and
+   mkfs.pdxfs wraps through it.
 5. PFS-11: the kernel encrypt/decrypt path (with `sys_dek_apply` v2 and gen in the block pointer), and probe
    acceptance of version 2.
 

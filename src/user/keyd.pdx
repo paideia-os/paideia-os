@@ -1,0 +1,501 @@
+// src/user/keyd.pdx -- the volume-key service (design/pdxfs/keyd-protocol.md).
+// The one image that runs Argon2id and sees a KEK or DEK; it answers with a sealed KIND_DEK row or
+// a wrapped DEK, never key bytes. The arena is a demand-zero grant per request, so the image stays
+// inside the eager page budget.
+
+module Keyd = structure {
+
+  // Slot 17: keyd's own endpoint (KeydEndpoints::KEYD_ENDPOINT_ID), R_IPC_ALL, direction BIDI.
+  pub let _init_caps_count : u64 = 1
+  pub let _init_caps : [u64; 2] = [
+    0x0000000B00050011,
+    0x0000000000020019
+  ]
+
+  // keyd_dispatch's answer for a request whose reply endpoint is not a client's.
+  pub let KEYD_NO_REPLY       : u64 = 0xFFFFFFFFFFFFFFFF
+  // A reply endpoint still holding an unread frame answers EAGAIN until its client reads it.
+  pub let KEYD_REPLY_TRIES    : u64 = 1024
+
+  pub let mut _keyd_hdr  : u64 = uninit @align(8)
+  pub let mut _keyd_req  : [u64; 511] = uninit @align(8)   // a whole frame, so no request stays queued
+  pub let mut _keyd_rep  : [u64; 12] = uninit @align(8)    // LPV_KEYD_REPLY_BYTES
+  pub let mut _keyd_kek  : [u64; 4] = uninit @align(8)
+  pub let mut _keyd_dek  : [u64; 4] = uninit @align(8)
+  pub let mut _keyd_rand : [u64; 8] = uninit @align(8)     // WRAP: DEK [0, 32), salt [32, 48), nonce [48, 60)
+  // sys_dek_seal reads K_blk from the first 32 bytes of a page.
+  pub let mut _keyd_kblk_page : [u8; 4096] = uninit @align(4096)
+
+  pub let keyd_msg_ready     : [u8; 12] = "KEYD READY\n\0"
+  pub let keyd_msg_unlock_ok : [u8; 16] = "KEYD UNLOCK OK\n\0"
+  pub let keyd_msg_wrap_ok   : [u8; 14] = "KEYD WRAP OK\n\0"
+  pub let keyd_msg_recv_fail : [u8; 16] = "KEYD RECV FAIL\n\0"
+  // Everything before the seal succeeded; keyd_puts_hex follows with sys_dek_seal's packed return.
+  pub let keyd_msg_seal_refused : [u8; 25] = "KEYD SEAL REFUSED sds=0x\0"
+  pub let mut _keyd_hex : [u8; 24] = uninit @align(8)
+  pub let keyd_msg_reply_dropped : [u8; 20] = "KEYD REPLY DROPPED\n\0"
+
+  // keyd_zero(ptr, qwords)
+  pub let keyd_zero : (u64, u64) -> () !{mem} @{} =
+    fn (ptr: u64) (qwords: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Plain stores the caller cannot have elided: every key buffer is wiped through this loop.",
+      block: {
+        xor rax, rax;
+        xor rcx, rcx;
+      keyd_zr_loop:
+        cmp rcx, rsi;
+        jae keyd_zr_done;
+        mov [rdi + rcx * 8], rax;
+        add rcx, 1;
+        jmp keyd_zr_loop;
+      keyd_zr_done:
+        ret;
+      }
+    }
+
+  // keyd_puts_hex(value): sixteen lowercase hex digits and a newline on the debug channel.
+  pub let keyd_puts_hex : (u64) -> () !{mem, sysreg} @{} =
+    fn (value: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {},
+      justification: "Formats most significant nibble first into _keyd_hex.",
+      block: {
+        lea r10, [rip + _keyd_hex];
+        xor rcx, rcx;
+      keyd_ph_loop:
+        mov rax, rdi;
+        shr rax, 60;
+        shl rdi, 4;
+        cmp rax, 10;
+        jb keyd_ph_digit;
+        add rax, 87;                     // 'a' - 10
+        jmp keyd_ph_put;
+      keyd_ph_digit:
+        add rax, 48;                     // '0'
+      keyd_ph_put:
+        mov_b [r10 + rcx], rax;
+        add rcx, 1;
+        cmp rcx, 16;
+        jb keyd_ph_loop;
+        mov rax, 10;                     // newline
+        mov_b [r10 + 16], rax;
+        mov rdi, r10;
+        mov rsi, 17;
+        mov rax, 12;                     // sys_debug_puts
+        syscall;
+        ret;
+      }
+    }
+
+  // keyd_kek(salt_ptr) -> LPV_KEYD_OK | NO_MEMORY | KDF
+  //   Derives _keyd_kek from the request's passphrase in a fresh grant, then releases the grant.
+  pub let keyd_kek : (u64) -> u64 !{crypto, mem, sysreg} @{paideia.crypto} =
+    fn (salt_ptr: u64) -> unsafe {
+      effects: {crypto, mem, sysreg}, capabilities: {paideia.crypto},
+      justification: "Success also requires the release to return every arena page: the derivation ran in the grant and none of it outlives the request. The thunk leaves the arena zero.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov r12, rdi;
+
+        mov rdi, 1;                      // mem_grant: grant
+        mov rsi, 67108864;               // LPV_ARGON2_ARENA_BYTES
+        xor rdx, rdx;
+        mov rax, 150;
+        syscall;
+        cmp rax, 0;
+        jl keyd_kk_no_memory;
+        mov rbx, rax;
+
+        lea r10, [rip + _keyd_req];
+        lea rdi, [r10 + 128];            // LPV_KEYD_REQ_PASS
+        mov rsi, [r10 + 8];              // LPV_KEYD_REQ_PASS_LEN
+        mov rdx, r12;
+        mov rcx, 16;                     // LPV_KDF_SALT_LEN
+        lea r8, [rip + _keyd_kek];
+        mov r9, rbx;
+        call pdxb_kek_derive;
+        mov r13, rax;
+
+        mov rdi, 2;                      // mem_grant: release
+        mov rsi, rbx;
+        mov rax, 150;
+        syscall;
+        cmp r13, 0;
+        jne keyd_kk_kdf;
+        cmp rax, 16384;                  // LPV_ARGON2_ARENA_BYTES / 4096
+        jne keyd_kk_kdf;
+        xor rax, rax;
+        jmp keyd_kk_out;
+
+      keyd_kk_kdf:
+        lea rdi, [rip + _keyd_kek];
+        mov rsi, 4;
+        call keyd_zero;
+        mov rax, 4;                      // LPV_KEYD_KDF
+        jmp keyd_kk_out;
+      keyd_kk_no_memory:
+        mov rax, 3;                      // LPV_KEYD_NO_MEMORY
+      keyd_kk_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret;
+      }
+    }
+
+  // keyd_unlock() -> LPV_KEYD_* status; on OK the reply body holds the KIND_DEK row id.
+  pub let keyd_unlock : () -> u64 !{crypto, mem, sysreg} @{cap, paideia.crypto} =
+    fn () -> unsafe {
+      effects: {crypto, mem, sysreg}, capabilities: {cap, paideia.crypto},
+      justification: "Each key is wiped as soon as the next one exists: KEK after the unwrap, DEK after K_blk, K_blk after the seal. The row holds K_blk, never the DEK (block-crypto-contract.md 2.3).",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        lea rbx, [rip + _keyd_req];
+
+        lea rdi, [rbx + 88];             // kdf_salt: LPV_KEYD_REQ_KEYSLOT + 48
+        call keyd_kek;
+        cmp rax, 0;
+        jne keyd_ul_out;
+
+        lea rdi, [rip + _keyd_kek];
+        lea rsi, [rbx + 40];             // wrapped_dek: LPV_KEYD_REQ_KEYSLOT
+        lea rdx, [rbx + 104];            // wrap_nonce: LPV_KEYD_REQ_KEYSLOT + 64
+        lea rcx, [rip + _keyd_dek];
+        call pdxb_dek_unwrap;
+        mov r12, rax;
+        lea rdi, [rip + _keyd_kek];
+        mov rsi, 4;
+        call keyd_zero;
+        cmp r12, 0;
+        je keyd_ul_kblk;
+        mov r13, 6;                      // LPV_KEYD_AEAD
+        cmp r12, 0x0904;                 // LPV_CRYPTO_ERR_TAG_MISMATCH
+        jne keyd_ul_fail;
+        mov r13, 5;                      // LPV_KEYD_PASSPHRASE
+        jmp keyd_ul_fail;
+
+      keyd_ul_kblk:
+        lea rdi, [rip + _keyd_dek];
+        lea rsi, [rbx + 24];             // LPV_KEYD_REQ_UUID
+        mov rdx, [rbx + 116];            // epoch_counter: LPV_KEYD_REQ_KEYSLOT + 76
+        lea rcx, [rip + _keyd_kblk_page];
+        call pdxb_block_key_derive;
+        mov r12, rax;
+        lea rdi, [rip + _keyd_dek];
+        mov rsi, 4;
+        call keyd_zero;
+        mov r13, 6;                      // LPV_KEYD_AEAD
+        cmp r12, 0;
+        jne keyd_ul_fail;
+
+        mov rdi, [rbx + 16];             // LPV_KEYD_REQ_VOL_SLOT
+        lea rsi, [rip + _keyd_kblk_page];
+        xor rdx, rdx;
+        mov rax, 136;                    // sys_dek_seal
+        syscall;
+        mov r12, rax;
+        lea rdi, [rip + _keyd_kblk_page];
+        mov rsi, 4;
+        call keyd_zero;
+        mov rax, r12;
+        and rax, 3;                      // SDS status
+        cmp rax, 0;
+        jne keyd_ul_seal_refused;
+        shr r12, 2;                      // row id
+        lea r10, [rip + _keyd_rep];
+        mov [r10 + 16], r12;             // LPV_KEYD_REP_BODY
+
+        lea rdi, [rip + keyd_msg_unlock_ok];
+        mov rsi, 15;
+        mov rax, 12;                     // sys_debug_puts
+        syscall;
+        xor rax, rax;
+        jmp keyd_ul_out;
+
+      keyd_ul_seal_refused:
+        lea rdi, [rip + keyd_msg_seal_refused];
+        mov rsi, 24;
+        mov rax, 12;                     // sys_debug_puts
+        syscall;
+        mov rdi, r12;                    // (row << 2) | SDS status
+        call keyd_puts_hex;
+        mov r13, 7;                      // LPV_KEYD_SEAL
+      keyd_ul_fail:
+        lea rdi, [rip + _keyd_dek];
+        mov rsi, 4;
+        call keyd_zero;
+        mov rax, r13;
+      keyd_ul_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret;
+      }
+    }
+
+  // keyd_wrap() -> LPV_KEYD_* status; on OK the reply body holds superblock [192, 268).
+  pub let keyd_wrap : () -> u64 !{crypto, mem, sysreg} @{paideia.crypto} =
+    fn () -> unsafe {
+      effects: {crypto, mem, sysreg}, capabilities: {paideia.crypto},
+      justification: "DEK, salt and nonce come from one hardware entropy draw; with none, the request fails rather than wrap a guessable DEK. The DEK never leaves this image unwrapped.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+
+        lea rdi, [rip + _keyd_rand];
+        mov rsi, 8;
+        call keyd_entropy_fill;          // tools/build/keyd_entropy.S
+        mov r13, 8;                      // LPV_KEYD_NO_ENTROPY
+        cmp rax, 0;
+        jne keyd_wr_fail;
+
+        lea rdi, [rip + _keyd_rand];
+        add rdi, 32;                     // salt
+        call keyd_kek;
+        mov r13, rax;
+        cmp rax, 0;
+        jne keyd_wr_fail;
+
+        lea rbx, [rip + _keyd_rand];
+        xor rax, rax;
+        mov_d [rbx + 60], rax;           // the 4 bytes after the 12-byte nonce
+        lea rdi, [rip + _keyd_kek];
+        mov rsi, rbx;                    // DEK
+        lea rdx, [rbx + 48];             // nonce
+        lea rcx, [rip + _keyd_rep];
+        add rcx, 16;                     // LPV_KEYD_REP_BODY
+        call pdxb_dek_wrap;
+        mov r12, rax;
+        lea rdi, [rip + _keyd_kek];
+        mov rsi, 4;
+        call keyd_zero;
+        mov r13, 6;                      // LPV_KEYD_AEAD
+        cmp r12, 0;
+        jne keyd_wr_fail;
+
+        lea r10, [rip + _keyd_rep];
+        mov rax, [rbx + 32];
+        mov [r10 + 64], rax;             // kdf_salt at body + 48
+        mov rax, [rbx + 40];
+        mov [r10 + 72], rax;
+        mov rax, [rbx + 48];
+        mov [r10 + 80], rax;             // wrap_nonce at body + 64
+        mov rax, [rbx + 56];
+        mov [r10 + 88], rax;
+
+        lea rdi, [rip + keyd_msg_wrap_ok];
+        mov rsi, 13;
+        mov rax, 12;                     // sys_debug_puts
+        syscall;
+        xor r13, r13;                    // LPV_KEYD_OK
+
+      keyd_wr_fail:
+        lea rdi, [rip + _keyd_rand];
+        mov rsi, 8;
+        call keyd_zero;
+        mov rax, r13;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret;
+      }
+    }
+
+  // keyd_dispatch(hdr, payload_len) -> LPV_KEYD_* status, or KEYD_NO_REPLY.
+  pub let keyd_dispatch : (u64, u64) -> u64 !{crypto, mem, sysreg} @{cap, paideia.crypto} =
+    fn (hdr: u64) (payload_len: u64) -> unsafe {
+      effects: {crypto, mem, sysreg}, capabilities: {cap, paideia.crypto},
+      justification: "Authority is the reply endpoint a seeded client names: mount's may only unlock, mkfs's may only wrap, and any other gets no answer. Shape is checked before any key work.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        mov r12, rsi;
+
+        lea rdi, [rip + _keyd_rep];
+        mov rsi, 12;
+        call keyd_zero;
+        lea r10, [rip + _keyd_req];
+        mov rax, [r10 + 0];
+        lea r11, [rip + _keyd_rep];
+        mov [r11 + 0], rax;              // LPV_KEYD_REP_ID = LPV_KEYD_REQ_ID
+
+        mov rax, rbx;
+        shr rax, 16;
+        and rax, 0xFFFF;                 // reply endpoint id
+        mov r13, 1;                      // LPV_KEYD_OP_UNLOCK
+        cmp rax, 26;                     // KeydEndpoints::KEYD_MOUNT_REPLY_EP_ID
+        je keyd_dp_check;
+        mov r13, 2;                      // LPV_KEYD_OP_WRAP
+        cmp rax, 27;                     // KeydEndpoints::KEYD_MKFS_REPLY_EP_ID
+        je keyd_dp_check;
+        mov rax, 0xFFFFFFFFFFFFFFFF;     // KEYD_NO_REPLY
+        jmp keyd_dp_out;
+
+      keyd_dp_check:
+        mov rax, 1;                      // LPV_KEYD_MALFORMED
+        mov rcx, rbx;
+        shr rcx, 8;
+        and rcx, 0xFF;
+        cmp rcx, 1;                      // LPV_KEYD_VERSION
+        jne keyd_dp_status;
+        cmp r12, 384;                    // LPV_KEYD_REQ_BYTES
+        jne keyd_dp_status;
+        lea r10, [rip + _keyd_req];
+        mov rcx, [r10 + 8];              // LPV_KEYD_REQ_PASS_LEN
+        cmp rcx, 0;
+        je keyd_dp_status;
+        cmp rcx, 256;                    // LPV_KEYD_PASS_MAX
+        ja keyd_dp_status;
+        mov rax, 2;                      // LPV_KEYD_DENIED
+        mov rcx, rbx;
+        and rcx, 0xFF;
+        cmp rcx, r13;
+        jne keyd_dp_status;
+        cmp r13, 1;
+        je keyd_dp_unlock;
+        call keyd_wrap;
+        jmp keyd_dp_status;
+      keyd_dp_unlock:
+        call keyd_unlock;
+
+      keyd_dp_status:
+        lea r11, [rip + _keyd_rep];
+        mov [r11 + 8], rax;              // LPV_KEYD_REP_STATUS
+      keyd_dp_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret;
+      }
+    }
+
+  // Serves one request at a time; exits if its own endpoint cannot be read.
+  pub let keyd_serve : () -> () !{crypto, mem, sysreg} @{cap, sched, paideia.crypto} =
+    fn () -> unsafe {
+      effects: {crypto, mem, sysreg}, capabilities: {cap, sched, paideia.crypto},
+      justification: "The request buffer is wiped before the reply goes out; a busy reply endpoint gets bounded retries, then one log line. A zero frame sent to its own endpoint then overwrites the kernel's copies of the passphrase. r12 keeps the request header.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        lea rdi, [rip + keyd_msg_ready];
+        mov rsi, 11;
+        mov rax, 12;                     // sys_debug_puts
+        syscall;
+
+      keyd_sv_loop:
+        mov rdi, 40;                     // sys_ipc_recv
+        mov rsi, [rip + _init_caps];
+        and rsi, 0xFFFF;                 // own endpoint slot
+        lea rdx, [rip + _keyd_hdr];
+        lea rcx, [rip + _keyd_req];
+        mov r8, 4088;                    // FRAME_MAX_PAYLOAD
+        call lpv_sys4;                   // libpdx-volume: the fourth argument goes in r10
+        cmp rax, 0;
+        jl keyd_sv_recv_fail;
+        mov r13, rax;
+        mov r12, [rip + _keyd_hdr];
+        mov rax, r12;
+        and rax, 0xFF;
+        cmp rax, 0x7F;                   // LPV_KEYD_OP_SCRUB
+        je keyd_sv_wipe;
+
+        mov rdi, r12;
+        mov rsi, r13;
+        call keyd_dispatch;
+        mov r14, rax;
+        lea rdi, [rip + _keyd_req];
+        mov rsi, 511;
+        call keyd_zero;
+        mov r10, 0xFFFFFFFFFFFFFFFF;     // KEYD_NO_REPLY
+        cmp r14, r10;
+        je keyd_sv_scrub;
+
+        mov rax, r12;
+        shl rax, 32;
+        shr rax, 32;                     // op | version | reply endpoint
+        or rax, 0x80;                    // LPV_KEYD_OP_REPLY_BIT
+        mov r10, 96;                     // LPV_KEYD_REPLY_BYTES
+        shl r10, 32;
+        or rax, r10;
+        mov [rip + _keyd_hdr], rax;
+        xor r15, r15;
+      keyd_sv_reply:
+        mov rdi, 41;                     // sys_ipc_reply
+        mov rsi, [rip + _init_caps];
+        and rsi, 0xFFFF;
+        lea rdx, [rip + _keyd_hdr];
+        lea rcx, [rip + _keyd_rep];
+        mov r8, 96;                      // LPV_KEYD_REPLY_BYTES
+        call lpv_sys4;
+        cmp rax, 0;
+        je keyd_sv_replied;
+        cmp rax, 1;                      // SYS_IPC_SEND_ERR_EAGAIN
+        jne keyd_sv_reply_dropped;
+        add r15, 1;
+        cmp r15, 1024;                   // KEYD_REPLY_TRIES
+        jae keyd_sv_reply_dropped;
+        mov rax, 24;                     // sys_sched_yield
+        syscall;
+        jmp keyd_sv_reply;
+      keyd_sv_reply_dropped:
+        lea rdi, [rip + keyd_msg_reply_dropped];
+        mov rsi, 19;
+        mov rax, 12;                     // sys_debug_puts
+        syscall;
+      keyd_sv_replied:
+        lea rdi, [rip + _keyd_rep];
+        mov rsi, 12;
+        call keyd_zero;
+
+      keyd_sv_scrub:
+        mov rax, 0x000001800000017F;     // LPV_KEYD_OP_SCRUB | version << 8 | LPV_KEYD_REQ_BYTES << 32
+        mov [rip + _keyd_hdr], rax;
+        mov rdi, 42;                     // sys_ipc_send
+        mov rsi, [rip + _init_caps];
+        and rsi, 0xFFFF;
+        lea rdx, [rip + _keyd_hdr];
+        lea rcx, [rip + _keyd_req];      // zero since the wipe above
+        mov r8, 384;                     // LPV_KEYD_REQ_BYTES
+        call lpv_sys4;
+        jmp keyd_sv_loop;
+
+      keyd_sv_wipe:
+        lea rdi, [rip + _keyd_req];
+        mov rsi, 511;
+        call keyd_zero;
+        jmp keyd_sv_loop;
+
+      keyd_sv_recv_fail:
+        lea rdi, [rip + keyd_msg_recv_fail];
+        mov rsi, 15;
+        mov rax, 12;                     // sys_debug_puts
+        syscall;
+        mov rdi, 1;
+        mov rax, 60;                     // sys_exit
+        syscall;
+        hlt;
+      }
+    }
+
+  // The process entry has rsp%16 == 0; the realignment states that to the stack checker.
+  pub let _start : () -> () !{crypto, mem, sysreg} @{cap, sched, paideia.crypto} =
+    fn () -> unsafe {
+      effects: {crypto, mem, sysreg}, capabilities: {cap, sched, paideia.crypto},
+      justification: "Hands the process to keyd_serve, which never returns.",
+      block: {
+        and rsp, -16;
+        call keyd_serve;
+        hlt;
+      }
+    }
+}

@@ -63,6 +63,12 @@ _elevate_broker_daemon_bin_start:
 .global _elevate_broker_daemon_bin_end
 _elevate_broker_daemon_bin_end:
 .balign 4096
+.global _keyd_bin_start
+_keyd_bin_start:
+.incbin "build/user/keyd.elf"
+.global _keyd_bin_end
+_keyd_bin_end:
+.balign 4096
 .global _ls_bin_start
 _ls_bin_start:
 .incbin "build/user/ls.elf"
