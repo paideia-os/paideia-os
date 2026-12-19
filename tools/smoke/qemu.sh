@@ -45,15 +45,15 @@ qemu_ovmf_args() {
 }
 
 qemu_cmd() {
-    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" fwd="" spec specs
+    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" fwd="" spec specs pc=0
     QEMU_CMD=(qemu-system-x86_64)
 
     if qemu_has "${profiles}" uefi; then
         QEMU_CMD+=(-machine q35 "${QEMU_FIRMWARE[@]}" -drive "if=none,file=${QEMU_ESP},format=raw,id=hd0" -device virtio-blk-pci,drive=hd0)
     else
         QEMU_CMD+=(-kernel "${QEMU_KERNEL}" -device isa-debug-exit,iobase=0xf4,iosize=0x04)
-        # q35 publishes an MCFG (PCI is ECAM-only); -nodefaults leaves only the devices a row names.
-        qemu_has "${profiles}" q35 && QEMU_CMD+=(-machine q35 -nodefaults)
+        # q35 publishes an MCFG (ECAM); pc's bus is reached through ports 0xCF8/0xCFC. -nodefaults leaves only the row's devices.
+        if qemu_has "${profiles}" q35; then QEMU_CMD+=(-machine q35 -nodefaults); else pc=1; fi
     fi
 
     case "${serial}" in
@@ -92,23 +92,27 @@ qemu_cmd() {
                    -device "nvme,drive=nvme0,serial=PDXB0001,logical_block_size=4096,physical_block_size=4096")
     fi
 
+    # pc adds an e1000 and a std VGA of its own, which the kernel would enumerate: name none of them.
     if qemu_has "${profiles}" dev || qemu_has "${profiles}" net; then
         IFS=',' read -ra specs <<< "${PAIDEIA_HOSTFWD:-},${QEMU_HOSTFWD:-}"
         for spec in "${specs[@]}"; do [[ -n "${spec}" ]] && fwd+=",hostfwd=${spec}"; done
         case "${PAIDEIA_NIC:-virtio}" in
-            none)    [[ -z "${fwd}" ]] || echo "qemu: hostfwd rules ignored because PAIDEIA_NIC=none" >&2 ;;
+            none)    (( pc )) && QEMU_CMD+=(-nic none)
+                     [[ -z "${fwd}" ]] || echo "qemu: hostfwd rules ignored because PAIDEIA_NIC=none" >&2 ;;
             e1000e)  QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device e1000e,netdev=net0) ;;
             virtio)  QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device virtio-net-pci,netdev=net0) ;;
             rtl8139) QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device rtl8139,netdev=net0) ;;
             *) echo "qemu: PAIDEIA_NIC='${PAIDEIA_NIC}' invalid; expected virtio, e1000e, rtl8139 or none" >&2
                return 2 ;;
         esac
+    elif (( pc )); then
+        QEMU_CMD+=(-nic none)
     fi
 
     qemu_has "${profiles}" vga-std && vga=std
     qemu_has "${profiles}" vga-virtio && vga=virtio
     case "${vga}" in
-        none) ;;
+        none) (( pc )) && QEMU_CMD+=(-vga none) ;;
         std) QEMU_CMD+=(-vga std) ;;
         virtio) QEMU_CMD+=(-vga none -device virtio-gpu-pci) ;;
         *) echo "qemu: PAIDEIA_VGA='${vga}' invalid; expected none, std or virtio" >&2; return 2 ;;

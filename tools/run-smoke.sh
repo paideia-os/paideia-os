@@ -61,7 +61,7 @@ lint_table() {
         for p in nvme-blank pdxb pdxb-fresh pdxb-enc; do qemu_has "${profile}" "${p}" && f=$((f + 1)); done
         (( f <= 1 )) || { echo "modes.tsv:${n}: nvme-blank, pdxb, pdxb-fresh and pdxb-enc each claim nvme0; pick one" >&2; bad=1; }
         if (( f )) && ! qemu_has "${profile}" q35 && ! qemu_has "${profile}" uefi; then
-            echo "modes.tsv:${n}: an NVMe disk needs q35 or uefi; the default pc machine has no MCFG, so PCI stays dark" >&2; bad=1
+            echo "modes.tsv:${n}: an NVMe disk needs q35 or uefi (the disk modes are pinned to the q35 topology)" >&2; bad=1
         fi
         if qemu_has "${profile}" q35 && qemu_has "${profile}" uefi; then
             echo "modes.tsv:${n}: uefi already boots q35; drop q35" >&2; bad=1

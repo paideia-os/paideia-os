@@ -141,3 +141,9 @@ _umount_pdxfs_bin_start:
 .global _umount_pdxfs_bin_end
 _umount_pdxfs_bin_end:
 .balign 4096
+.global _cspace_probe_bin_start
+_cspace_probe_bin_start:
+.incbin "build/user/cspace_probe.elf"
+.global _cspace_probe_bin_end
+_cspace_probe_bin_end:
+.balign 4096

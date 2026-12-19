@@ -146,10 +146,8 @@ because the firmware itself is out of the trust boundary.
 
 ## 7. Fingerprint impact
 
-- `PCI ENUM SKIP no MCFG` — unchanged. Fires under QEMU `-kernel` PVH
-  boot when the RSDP is unavailable. Golden fixture at
-  `tests/r22/expected-pci-tree.txt` (single-line match) preserved
-  byte-for-byte.
+- `PCI ENUM SKIP no MCFG` — fires only when neither MCFG nor
+  configuration mechanism #1 exists (§8).
 - `PCI DEV bus=B dev=D vendor=V device=X` — unchanged shape, still
   emitted per present function. Preserves downstream log-parsing tool
   compat.
@@ -165,3 +163,35 @@ new `PCIe BDF` line is fixture-neutral. The
 `tools/gates/verify-fingerprint-coverage.py` gate will discover the new
 `tag_pcie_bdf` emit site inside `pci_enumerate_segment_range` and the
 matching orchestrator call inside `kernel_main.pdx`.
+
+## 8. No MCFG: configuration mechanism #1
+
+QEMU's i440FX `pc` machine (and old firmware) publishes no MCFG, so there is
+no ECAM. `pci_enumerate_all_segments` then calls `Config.pci_cf8_probe`
+(CONFIG_ADDRESS latch readback). If it answers, `_pci_cfg_ports` is set, the
+line `PCI config space through ports 0xCF8/0xCFC: no ACPI MCFG` is logged, and
+segment 0, buses 0..255, is walked by the same `pci_enumerate_segment_range`.
+Only when the latch is silent does `PCI ENUM SKIP no MCFG` still fire.
+
+- `pci_config_read_u32` / `pci_config_write_u32` keep ECAM first. A segment
+  with no ECAM window reaches the port pair only if it is segment 0 and
+  `_pci_cfg_ports` is set; anything else stays absent, so every driver probe
+  works unchanged on both paths.
+- Port accesses hold `_pci_cf8_lock` with IF clear: the address and data
+  writes are two instructions and must not interleave across CPUs or with an
+  IRQ handler.
+- Offsets from 0x100 read 0 and writes there are dropped: conventional config
+  space ends at 0xFF, and a 0 extended header means "no extended
+  capabilities".
+- The walker honours the multi-function bit: if function 0's header type has
+  bit 7 clear, functions 1..7 are not probed (they are absent or alias
+  function 0 on some chipsets). This applies on the ECAM path too.
+- The accessors call the PortIo leaf without declaring `!{PortIo}`
+  themselves: declaring it would push the row through every driver and the
+  capability core. The four gaps are recorded in
+  `tools/gates/rules/effect-rows-baseline.tsv`.
+- Smoke boots on `pc` now pass `-vga none -nic none` unless the row names a
+  display or NIC (`tools/smoke/qemu.sh`). The kernel can see pc's bus now, and
+  this keeps the rule that a row gets only the devices it names.
+- `tests/r22/expected-pci-tree.txt` asserts the port path, the i440FX host
+  bridge (8086:1237) and `devices=4` (host bridge plus PIIX3 ISA, IDE, ACPI).

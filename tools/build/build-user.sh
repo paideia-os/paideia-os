@@ -43,6 +43,7 @@ IMAGES=(
     "dmesg                  dmesg.ld                  -                      -"
     "run                    run.ld                    -                      -"
     "sh_dispatch            sh_dispatch.ld            -                      -"
+    "cspace_probe           cspace_probe.ld           -                      -"
 )
 declare -A IS_IMAGE=()
 for row in "${IMAGES[@]}"; do

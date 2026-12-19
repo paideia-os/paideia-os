@@ -175,7 +175,10 @@ then `cap_mint_write`, or `cap_slot_release` on an exit that did not mint.
 A CAS rather than a table lock, because some claimers hold
 `pdxb_vfs_lock` and a lock would need an order against it. Slot 0 is
 never claimed. A claimed slot is no capability: `cap_verify_read` refuses
-it and `cap_revoke_slot_deferred` passes over it.
+it and `cap_revoke_slot_deferred` passes over it. A holder empties a slot
+with `cap_slot_clear`, which holds the claim marker while the owner column
+clears, so a claimer's stamp is never erased; `forbid.tsv [cap-slot-clear]`
+bans the zero-kind `cap_mint_write` it replaces.
 
 Whole-table claimers: `blkdev_cap_request`, `a11y_node_cap_mint`,
 `pty_cap_mint`, `tcp_socket_new`, `tcp_socket_mint_child`,

@@ -124,9 +124,10 @@ via the mounted volume's KIND_BLOCK_DEVICE →
 `pdxfs_txn_row_transition(row_id, OPEN → COMMITTED)` →
 `pdxfs_txn_slot_close(cap_slot)` → `PXT_ST_COMMITS++`.
 
-The commit is the transaction's close: `pdxfs_txn_slot_close` empties the slot (through the claim
-marker, so no claimer takes it before its owner column is cleared), then frees the row. A refused
-commit keeps both, so the holder can still abort. Undo records are not replayed on commit.
+The commit is the transaction's close: `pdxfs_txn_slot_close` empties every slot naming the row
+(`cap_slot_clear`, derived copies included), then frees the row. `cap_invoke`'s `PXT_OP_COMMIT` and
+`PXT_OP_ABORT` close the same way. A refused commit keeps both, so the holder can still abort. Undo
+records are not replayed on commit; the row's next mint empties them.
 
 **Fingerprint:** `sys pdxfs txn commit ok [legacy: SYS PDXFS TXN
 COMMIT OK] txn=<row>` (`tag_sys_pdxfs_txn_commit_ok`).

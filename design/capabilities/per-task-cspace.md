@@ -1,6 +1,6 @@
 # Per-task capability spaces
 
-Status: steps 0 and 1 landed, step 2 in audit (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
+Status: steps 0–2 landed; step 3 is next (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
 `loader-seeded-slot-allocation.md` §2–§4.
 
 ## Problem
@@ -141,8 +141,10 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
    both identity at this step. The briefing counts about 60 slot-taking syscalls and `syscall-table.md` documents about
    30; this inventory fixes the real number. Proof: no golden changes, and an L1 test of the seam.
    *Status:* landed: 52 of 103 dispatched sysnos carry a slot (`tools/gates/rules/cspace-syscalls.tsv`),
-   `require.tsv` [cspace-seam] ties each arm to its row, and slots read from user memory resolve where they
-   are read. Open: `cap_invoke`'s per-kind `op_arg`, and rows queued raw by 131 and 143 (step 4).
+   `require.tsv` [cspace-seam] ties each arm to its row and checks its args and ret columns against the arm,
+   and slots read from user memory resolve where they are read. `cap_invoke`'s per-kind results leave through
+   one install, taken only for the (kind, op) pairs `cspace_invoke_slot_op` lists. Open: slots inside
+   `cap_invoke`'s `op_arg`, and rows queued raw by 131 and 143 (step 4).
 1. **Row generations.** Add `cap_row_gen`, bumped in `cap_mint_write` and in every clear. `confine.tsv` limits it to
    `cap/`, and a `forbid.tsv` row bans kind-word stores to `cap_table` outside `cap/`. Proof: an L1 witness of mint,
    revoke and remint; an L2 proptest against a Rust model; a mutation that drops one bump must trip the rule.
@@ -154,9 +156,15 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
    every `tools/smoke/modes.tsv` mode, fix each hit or admit it in its inventory row, then refuse with `-EBADF`. Proof:
    a new smoke `cspace_probe`, in which an image without a sidecar tries rows 17, 19, 21, 23 and 224 and gets `-EBADF`
    for each; `keyd_enc_mount`, `keyd_enc_root_pivot` and `boot_r31_spawn_pair` stay green.
-   *Status:* auditing. `cap/cspace.pdx` logs `CSPACE VIEW DENY` (sysno, row, owner, caller pid) once per
-   (sysno, row) and returns the row; a row is shown when unowned or dead-owned, owned by the caller or an
-   ancestor, or kernel-held under `cspace_resolve_kernel`. Refusing waits for the smoke hits.
+   *Status:* landed. The audit found no hit in 22 smoke modes, and `cspace_resolve` now answers `-EBADF`
+   for a hidden row, logging `CSPACE VIEW DENY` once per (sysno, row). A row is shown when unowned or
+   dead-owned, owned by the caller or an ancestor, or kernel-held under `cspace_resolve_kernel`; row 176 is
+   still unowned, so every sysno reaches it until step 5. `cspace_probe` sends on rows 17, 19, 21, 23 and
+   224 with kernel-half buffers: a live row the refusal missed would answer `-EFAULT` or `-EACCES`, and
+   its golden asserts the deny line for keyd's row 17. In the `shell` profile the other four rows are empty.
+   Next: step 3 with the echo pair. About 30 `cap_invoke` QUERY ops answer a parent's or sibling's row as a
+   value; under `CS_PRIVATE` they must map it to the caller's index or refuse. T2's unsealed-inode rule
+   (§What to do first) is still open.
 3. **`CS_PRIVATE`.** Put the cspace in the task slot (widening `task_free`'s zeroing to cover it), and add resolve,
    install, `cspace_op`, the fork copy and the exec shadow. Images opt in with one of the sidecar header's 14 reserved
    bytes. echo_client and echo_server move first, both seeding index 0. Proof: an L1 test per op, an L2 differential

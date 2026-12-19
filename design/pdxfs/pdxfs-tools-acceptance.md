@@ -323,8 +323,8 @@ GREEN at the PFS-17 close:
 - **01 basic-mount-umount** — dry-run round trip against tmpfs.
 - **07 snapshot-list** — reaches `SNAPSHOT_NOT_IMPL` (today's correct
   terminal state per PFS-07 §Deferred).
-- **10 elevate-missing** — `/system/*` mount without an elevate cap →
-  `NO_ELEVATE`.
+- **10 elevate-granted** (was elevate-missing) — `/system/*` mount: the broker grants `R_MOUNT_ROOT`
+  and the mount reaches the device resolver (`DEV_RESOLVER_FAILED`, since no device backs the URI).
 
 Seven are BLOCKED. Each `blocked.txt` names the unblock wave:
 
