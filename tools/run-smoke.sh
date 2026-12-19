@@ -173,7 +173,9 @@ lint_self_test() {
 }
 
 # check_ordered QUIET LABEL < GOLDEN: each non-empty line must occur in LOG_CONTENT after the
-# previous match. CPU_ID_XX_HELLO lines only need to occur: APs print in no fixed order.
+# previous match. A line starting with `~` must also occur after the previous match but does not
+# advance it: for lines whose order among themselves is not fixed, such as two sibling stages.
+# CPU_ID_XX_HELLO lines only need to occur: APs print in no fixed order.
 check_ordered() {
     local quiet="$1" label="$2" line rest prefix n=0 off=0
     while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -185,6 +187,11 @@ check_ordered() {
             return 1
         fi
         rest="${LOG_CONTENT:off}"
+        if [[ "${line}" == "~"* ]]; then
+            [[ "${rest}" == *"${line#\~}"* ]] && continue
+            [[ -n "${quiet}" ]] || echo "smoke: unordered fingerprint line ${n} ('${line#\~}') NOT found in serial log after position ${off} (${label}; log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
+            return 1
+        fi
         if [[ "${rest}" != *"${line}"* ]]; then
             [[ -n "${quiet}" ]] || echo "smoke: fingerprint line ${n} ('${line}') NOT found in serial log after position ${off} (${label}; log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
             return 1

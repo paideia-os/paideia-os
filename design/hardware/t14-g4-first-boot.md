@@ -159,20 +159,12 @@ worse than recording none.
 
 At the `$ ` prompt (type each command + Enter):
 
-### 7.1 `cat /etc/hello`
+### 7.1 Rootfs: nothing to `cat`
 
-Expected:
-
-```
-$ cat /etc/hello
-hello from paideia
-$
-```
-
-Proves PdxFS-lite mount succeeded, `/etc/hello` file exists in the
-rootfs blob (an empty PDXB volume from `tools/image/mkfs-pdxb.sh`; nothing seeds `/etc/hello` yet), and userspace
-`cat` (or shell builtin equivalent) can read the file through the
-`sys_open` / `sys_read` path.
+The rootfs blob is an empty PDXB volume (`tools/image/mkfs-pdxb.sh`): its root directory (inode 1)
+has no entries, and VFS `/` is tmpfs (`design/filesystem/volume-fs-substrate.md` §3.2), so no file on
+it is reachable by path. Entries appear only through `PXT_OP_CREATE` (the pkg-install witness names
+`bin`, `lib`, `man`, `etc`). Continue with 7.2.
 
 ### 7.2 `pwd` + `cd /tmp` + `pwd`
 
@@ -204,7 +196,7 @@ $ exit
 Proves the shell → sys_exit → init wait4 → clean-shutdown chain
 (matches `boot_r17_shell_shutdown` smoke fingerprint).
 
-Between step 7.1 and 7.4, the operator may also run:
+Between steps 7.2 and 7.4, the operator may also run:
 
 - Additional `pwd`/`cd`/`help`/multi-arg-`echo` commands per
   `boot_r17_shell_multi_command` (helpful to cross-check the

@@ -476,9 +476,20 @@ re-minted at the same index.
 
 Handoff: syscall 149 moves an endpoint to a child; IPC copies bytes only, so this is the one way an
 endpoint changes holder. The holder offers the edge with a subset of its rights (`R_PE_BIND`
-required) before it forks. The child then takes an offered endpoint by schema and role, and only from its live parent.
-The take re-stamps the owner and spends the offer, so each SPSC end keeps one holder. A shell typed
-pipe offers both ends before it forks the two stages, then drops (op 3) whatever end no stage took.
+required) before it forks, then addresses the offer (op 4) to the pid fork returned, which names
+that incarnation's owner key. Only that task can take the endpoint, by schema and role, and only
+from its live parent. A sibling with the same schema and role gets `-ENOENT`. A take that finds the
+offer announced but not yet addressed gets `-EAGAIN`, and the stage yields and retries. The take
+re-stamps the owner and spends the offer, so each SPSC end keeps one holder. Rights and addressee share one
+word (`_pe_row_offer`), and the take spends both in one compare-and-swap, so a re-offer or re-address that
+lands meanwhile survives. A shell typed pipe
+offers both ends, forks and addresses each stage in turn, then drops (op 3) whatever end no stage took.
+
+Quotas: a task's live minted rows (133) are capped at `PE_QUOTA_ROWS`, and the rings it binds (134,
+145) at `PET_QUOTA_RINGS`, so one pipeline cannot drain either pool. Past the cap the call returns
+`-EDQUOT` (`PE_EDQUOT`), distinct from pool exhaustion. The charge is the task's owner key, held per row
+and per ring and cleared when the row or ring is freed. A drop or a death therefore releases it, and
+a new incarnation of the pid starts at zero. Kernel context is not charged.
 
 Reclaim: every death runs the owner sweep (`cap_owner_sweep_revoke`), and `cap_revoke_slot` sends a
 pipe-edge slot to `pipe_edge_slot_release`. That frees the endpoint row. Once no live row names the
@@ -489,6 +500,7 @@ ChannelDead: a released endpoint flags its ring (`_pet_ring_dead`); `sys_exit_bo
 run `sys_pipe_dead_wake`, which wakes the `SCHED_WAIT_SLOT_CAP` waiters of each flagged ring. Their re-check
 (`pet_ring_bound_rows` < 2) makes 142 return `-EPIPE`. A plain revoke of an edge slot flags the ring but wakes
 only at the next exit or drop. A consumer sees `-EAGAIN` once the ring drains; it never gets `-EPIPE`.
+L1 `tests/kernel/ipc/pipe_edge_owner_synth.pdx` parks a producer and runs its consumer's `sys_exit_body`.
 
 ### 8.8 Boundary rings (R121.M3)
 
@@ -499,7 +511,10 @@ frame its own decoder would refuse. Syscalls 145–147 bind, send and receive; t
 economy both refuse a boundary ring. The boot witness `r121_pipe_boundary.pdx` pumps 10,000 frames
 and checks every refusal class. `/bin/pdx-produce` drives the same calls from ring 3, run alone (it forks
 `/bin/pdx-consume` and hands it the consumer end) or as the left stage of a shell typed pipe.
-`boot_r129_kitty_probe` runs it.
+`boot_r129_kitty_probe` runs it both ways; the shell picks the typed pipe for `pdx-produce | pdx-consume`
+because the two images declare dual schemas (`design/shell/pipeline-stage-runtime.md` §4).
+The L2 test `tools/l2/tests/pipeline_edge_frame_check.rs` checks `peb_frame_check` against the codec's
+`_prt_decode` on generated and damaged frames.
 
 ---
 

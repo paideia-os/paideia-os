@@ -510,26 +510,9 @@ struct handoff_record {
 The kernel-side reader is a leaf function; no security discipline
 new here — it is data the loader wrote before we sti.
 
-### 4.4 Root selection order (R52 §3.3 restated + operationalised)
+### 4.4 Root selection order
 
-1. **Bootloader hint.**  If `root_volume_uuid_valid == 1`, scan
-   the volume registry for a `uuid` match; if found, mount that
-   volume at slot 0.  If not found: **panic** — a signed loader
-   named a volume the probe did not find; something is wrong.
-2. **Superblock ROOT flag.**  Scan the volume registry for exactly
-   one volume with the `bit1 root-volume` superblock flag set; if
-   exactly one, mount it.  If more than one, panic with `PDXB ROOT
-   AMBIGUOUS multiple flagged`.
-3. **Single-device disambiguation.**  If exactly one volume was
-   probed and neither of the above yielded a choice, mount it.
-4. **Fallback: tmpfs.**  If no volume was probed OR more than one
-   was probed with no root-flag disambiguator, fall back to the
-   R16 tmpfs bootstrap and emit fingerprint `PDXB ROOT FALLBACK
-   TMPFS reason=<none|ambiguous>`.  This is a warning, not a
-   failure — the kernel continues to serve an empty root.
-
-The fallback is what keeps every existing smoke mode (which does
-not pass `--with-disk`) working unchanged.
+The rule is `design/filesystem/volume-fs-substrate.md` §3.3.
 
 ### 4.5 What the mount_table sees
 

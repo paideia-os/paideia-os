@@ -35,10 +35,16 @@ task's state word (TCB +8):
 | PREPARED  | WAITING   | commit, after its unlink    | unlinked                          |
 | WAITING   | RUNNABLE  | a wake                      | the CAS winner enqueues it        |
 
-Invariants: a PREPARED task is logically on a runqueue, a WAITING task never is, and exactly one
-party enqueues a task leaving WAITING. If a wake wins while commit is unlinking, commit's CAS fails
-and it re-links itself. Commit masks interrupts from its state check to the switch, so a same-CPU
-ISR cannot touch the runqueue mid-unlink; other CPUs are ordered by the CAS alone.
+Invariants:
+
+- A PREPARED task is logically on a runqueue.
+- A WAITING task is never selected.
+- One queue at most holds a task: the runqueue claim word (sched-runqueue.md §2) makes every enqueue
+  exactly-once.
+
+If a wake wins while commit is unlinking, commit's CAS fails and the task re-links itself. Commit masks
+interrupts from its state check to the switch, so a same-CPU ISR cannot touch the runqueue mid-unlink.
+Other CPUs are ordered by the CAS alone.
 
 Wakers never write the waiter's key; the waiter clears its own on the way out.
 
@@ -84,33 +90,33 @@ Kinds for the `(kind, obj)` key (TCB +448/+456; 0 is refused by `sched_wake_kind
 
 ## 4. Job control
 
-STOPPED (5) is off every runqueue. SIGSTOP moves a task to STOPPED by CAS, and unlinks it if it was
-RUNNABLE or PREPARED. A wake never ends a stop: `sched_wake_cas` ends only PREPARED and WAITING.
-SIGCONT moves STOPPED to WAITING by CAS and calls `sched_wake`, so the usual exactly-once enqueue
-applies.
+A STOPPED (5) task is never selected.
+
+- **SIGSTOP** moves a task to STOPPED by CAS. If this CPU's list holds the task, SIGSTOP unlinks it.
+  Any other queue drops the task at its owner's next pick.
+- **A wake** never ends a stop: `sched_wake_cas` ends only PREPARED and WAITING.
+- **SIGCONT** moves STOPPED to RUNNABLE by CAS, then calls `sched_enqueue_woken`. While a queue still
+  holds the task, the enqueue is a no-op, and that queue's release re-checks the state. So a running
+  task never reaches prepare as WAITING.
 
 A task stopped while it is running reaches commit still STOPPED. Prepare leaves it STOPPED, and
 commit parks it without an unlink. SIGCONT brings it back as a spurious wake, and the caller loops.
 
-## 5. Residual obligations for per-CPU dispatch (#2738)
+## 5. Cross-CPU dispatch (#2738)
 
-These are safe today because only the BSP dispatches and the APs park in `cli; hlt`. They must land
-before any AP runs tasks:
+#2761 closed the hazards this section used to list (sched-runqueue.md):
 
-- **Per-CPU runqueue locks.** `runq_enqueue`, `runq_enqueue_remote` and `runq_dequeue` are plain
-  pointer updates, and a remote wake can race the owner's pick.
-- **An on-CPU handshake.** A woken task must not run elsewhere until its switch-out finishes. This is
-  Linux's `smp_cond_load_acquire(&p->on_cpu, !VAL)` in `try_to_wake_up`. The same handshake covers
-  `wait4` reaping a child that is still switching out.
-- **Remote dequeue for SIGSTOP.** `sys_kill` unlinks from the calling CPU's runqueue only.
-  Commit's unlink and SIGSTOP's unlink of the same PREPARED task need the runqueue lock.
-- **SIGSTOP in a waker's CAS-to-enqueue window.** A wake's CAS W->R and its enqueue are two steps. A
-  SIGSTOP between them sees RUNNABLE and calls `runq_dequeue` on an unlinked task (next = prev = 0), which
-  writes CB.head = 0 and empties the queue; the waker then enqueues a STOPPED task.
-- **`prepare` under a cross-CPU SIGCONT.** A task stopped while running can have SIGCONT move it
-  S->WAITING before its `prepare` CAS; the CAS sees WAITING and `kassert_fail` panics.
+| Hazard | Closed by |
+|---|---|
+| Concurrent list updates | One mutator per list. Remote enqueues go through the owner's inbox. |
+| Double enqueue, or dequeue of an unlinked task | The claim word. `runq_dequeue` acts only on a task this CPU's list holds. |
+| A woken task running before its switch-out ends | `on_cpu`, and the select guard. |
+| Remote SIGSTOP, and SIGSTOP in a waker's window | The owner sweeps parked tasks before it selects. The release re-check keeps a racing SIGCONT. |
+| `prepare` under a cross-CPU SIGCONT | SIGCONT goes STOPPED->RUNNABLE, so prepare never sees WAITING. |
 
-Both are exhibited by `tools/l2/tests/sched_wait_model.rs`, which must be updated when they are fixed.
+The model in `tools/l2/tests/sched_wait_model.rs` finds nothing in either mode. `wait4` may still reap
+a child that is being saved on another CPU; this matters only once APs dispatch
+(sched-runqueue.md §6).
 
 ## 6. Fingerprints
 

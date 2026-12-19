@@ -18,6 +18,7 @@ PHDRS
 {
     text PT_LOAD FLAGS(5);
     data PT_LOAD FLAGS(6);
+    note PT_NOTE FLAGS(4);
 }
 
 SECTIONS
@@ -32,6 +33,11 @@ SECTIONS
     .rodata : ALIGN(8) {
         *(.rodata .rodata.*)
     } :text
+
+    /* The stage's pipe-schema note, which the shell reads (design/shell/pipeline-stage-runtime.md §4). */
+    .pdx.pipe : ALIGN(8) {
+        KEEP(*(.pdx.pipe))
+    } :text :note
 
     . = 0x00600000;
 

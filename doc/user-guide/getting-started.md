@@ -250,16 +250,10 @@ syscall.
 
 ### 6.1 Boot-time: root selection
 
-`src/kernel/boot/root_select.pdx` picks a root volume by precedence:
-
-1. **Hint** — a UUID stashed by loader/config (`_root_sel_hint_uuid_ptr`,
-   currently a stub returning 0).
-2. **Flag** — a UUID passed via kernel command line
-   (`_root_sel_flag_uuid_ptr`, stub returning 0).
-3. **Single** — if exactly one probed PdxFS-block volume exists, pick it.
-4. **Fallback** — `ROOT_SEL_NONE = 0xFFFFFFFFFFFFFFFF`, and
-   `mount_bootstrap` mounts tmpfs at `/` instead, emitting `PDXB ROOT
-   FALLBACK TMPFS`.
+The root volume is the one probed volume that carries the root flag, or the
+only probed volume; otherwise `mount_bootstrap` mounts tmpfs at `/` and
+emits `PDXB ROOT FALLBACK TMPFS` (`PDXFS ROOT AMBIGUOUS` first when several
+volumes qualify). The rule is `design/filesystem/volume-fs-substrate.md` §3.3.
 
 A success prints `PDXB ROOT SELECTED`.
 

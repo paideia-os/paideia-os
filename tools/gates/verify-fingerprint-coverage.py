@@ -122,11 +122,12 @@ def golden_files(root):
 
 def scan_goldens(root, loaded):
     """{golden line: {path:line}} for every OK line of a loaded golden. run-smoke.sh asserts every
-    non-empty line, so a line starting with `#` is an assertion too."""
+    non-empty line, so a line starting with `#` is an assertion too; a leading `~` (an unordered
+    line) is not part of it."""
     golden = {}
     for g in loaded:
         for i, ln in enumerate(read_lines(os.path.join(root, 'tests', g)), 1):
-            ln = ln.rstrip()
+            ln = ln.rstrip().removeprefix('~')
             if OK.search(ln):
                 golden.setdefault(ln, set()).add(f'tests/{g}:{i}')
     return golden

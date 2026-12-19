@@ -241,11 +241,14 @@ Mount slot 0 is VFS `/` (tmpfs) for the whole boot; PDXB volumes, the root inclu
 
 ### 3.3 Root volume selection
 
-At bring-up, the kernel must choose one probed volume as the root. Three inputs are consulted, in order:
+The root is chosen among the probed volumes (live `KIND_VOLUME` rows) by one rule, `pdxb_root_pick` (`root_volume.pdx`); `pdxb_boot_root_mount`, `root_select` and `mount_bootstrap` all apply it:
 
-1. **Bootloader hint (authoritative if present).** The R11 bootloader passes a `root_volume_uuid` field in its handoff record; if any probed volume's `uuid` matches, that volume is root. This is the primary path — a signed bootloader knows exactly which volume it validated.
-2. **Superblock flag `bit1 root-volume`.** In dev/test flows where no bootloader hint is present, the probe picks the first volume whose superblock flag says "I am a root". A dev-mode mkfs script sets this flag; a signed-bootloader mkfs does not (the bootloader carries the identity).
-3. **Fallback: single-device disambiguation.** If exactly one volume was probed and neither of the above yielded a choice, that volume is root. If more than one volume was probed and neither yielded a choice, boot panics with a `PDXFS ROOT AMBIGUOUS` message and lists the UUIDs.
+1. **Flagged.** If exactly one volume carries the root flag (`PDXB_SB_FLAG_ROOT_VOLUME`, re-stamped into its row by every probe), it is the root.
+2. **Only.** If none carries it and exactly one volume was probed, that volume is the root.
+3. **None.** With no volume probed there is no PDXB root: `mount_bootstrap` mounts tmpfs at `/` (`PDXB ROOT FALLBACK TMPFS`).
+4. **Ambiguous.** Otherwise (several flagged, or several probed and none flagged) no volume becomes the root: `mount_bootstrap` logs `PDXFS ROOT AMBIGUOUS` and falls back as in 3.
+
+The rule never picks by probe order, so the root does not depend on which device enumerates first; it does not panic, so the ambiguous boot stays usable and every volume can still be mounted by name (§3.4). A root uuid from the loader's handoff record or the command line would come first; neither is wired yet.
 
 Once root is chosen it is mounted once, in a free slot, and stays mounted for the boot. `root_volume.pdx` records which slot (`pdxb_root_slot`, `pdxb_root_row`, `pdxb_root_bdev`); the txn, flush and witness paths find the root there, never by slot number. The boot mounts it right after the last witness that resets the NVMe tables (`pdxb_boot_root_mount`), and `mount_bootstrap` keeps that mount. Unmounting the root slot ends the designation (`pdxb_root_forget`). A volume row is mounted at most once (`PDXB_VOLUME_BUSY`), and its `device_slot` is the bdev it was last mounted through.
 
@@ -290,7 +293,8 @@ The mount path in `probe.pdx` §3.1 step 5 continues with:
    - `JOP_COMMIT` releases the buffered writes to the in-place data region.
    - `JOP_ABORT` discards the buffered writes.
    - A txn_id that reached end-of-replay without a `JOP_COMMIT` or `JOP_ABORT` is treated as aborted (its buffered writes discard).
-10. Advance the `checkpoint` pointer to the block after the last replayed COMMIT and rewrite the superblock's `flags` with the clean-unmount bit set.
+10. Rewrite the superblock's `flags` with the clean-unmount bit set. The `checkpoint` pointer moves with the writer (step 11).
+11. Resume the journal writer after the replay (`journal_writer_resume`). Let T be the last block step 8 accepted and H the highest `seq` the head scan found. The session's first record opens a new block at the ring successor of T, with `prev_lba` = T, `checkpoint` = T and `seq` = max(T.seq + T.record_count, H.seq + 1), so the next replay sees one chain with increasing `seq`. With no accepted block the writer starts at `journal_lba` with `seq` = H.seq + 1; with no head it starts fresh. Until the session appends, umount leaves the on-disk head as is.
 
 Recovery is idempotent: replaying a range whose in-place writes already happened is a no-op (the writes are byte-identical). This is why `JOP_BLOCK_WRITE` records carry the full 4096-B block payload — recovery does not need to walk the CoW tree to reconstruct what was written.
 

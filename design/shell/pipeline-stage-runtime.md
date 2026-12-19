@@ -59,3 +59,24 @@ records through the stages cannot satisfy it.
 | M9: 20-pipeline smoke emits 2N fingerprints, debugger correlates | L1 `tests/test_pipeline_stage_fp.pdx` (20 pipelines, 1..16 stages, 292 records, correlator plus 7 forgeries) |
 
 Neither library is linked into a boot image yet, so no QEMU smoke can observe them.
+
+## 4. Transport selection
+
+`a | b` runs over a typed pipe-edge boundary pair only when the two stages agree on a record schema;
+otherwise it is a byte pipe. Each typed tool declares its schema in its own image, so no environment
+setting or registry is involved. The declaration is a `PT_NOTE` from section `.pdx.pipe`: owner `PDX`,
+type `PIPE`, and an 8-byte descriptor holding the input schema and then the output schema (u32 each,
+0 meaning none). `SH_PIPE_NOTE_SIZES` and `SH_PIPE_NOTE_TAG` in `src/user/dispatch.pdx` hold the
+header words.
+
+The shell (`sh_pipe_typed_schema`) reads both images before it forks. It picks the typed pipe when `a`'s
+output schema is nonzero and equals `b`'s input schema, and mints the pair at that schema. A stage
+without a note, an unreadable image or any mismatch falls back to the byte pipe, so `ls | cat` is
+unchanged.
+
+Basis: duality of the two ends of a channel (session types, Honda 1993), with the schema checked at
+composition time, as Nushell and PowerShell do for structured pipelines.
+
+Witness: `boot_r129_kitty_probe` (`pdx-produce | pdx-consume`, golden
+`tests/pipeline/expected-shell-typed-pipe.golden`). `boot_r119_shell_fd_hygiene` keeps `echo hi | cat`
+on the byte pipe.

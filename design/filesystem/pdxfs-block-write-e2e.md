@@ -5,17 +5,13 @@ subsystem: filesystem / pdxfs-on-block v1
 topic: End-to-end write path for a fresh file on a pdxfs-block volume.
        Four landings so far: §Allocator (extent-run first-fit),
        §Inode-table-write (RMW of a 128-B inode row over bdev_write_at),
-       §WAL (bdev-backed WAL append + fsync over bdev_write_at), and
-       §pdxfs_block_write (composed end-to-end write that threads all
-       three primitives together). §Cache is the next landing.
+       §WAL (retired), and §pdxfs_block_write (composed end-to-end write
+       that threads the primitives together). §Cache is the next landing.
 touching:
   - src/kernel/core/fs/pdxfs/allocator.pdx      (extend: alloc_extent_run)
   - src/kernel/core/fs/pdxfs/inode_table.pdx    (extend: inode_table_write
                                                  + _inode_write_scratch)
   - src/kernel/core/fs/pdxfs/bdev_write.pdx     (extend: bdev_write_at)
-  - src/kernel/core/fs/pdxfs/wal.pdx            (extend: wal_append_write,
-                                                 wal_fsync_bdev, _wal_scratch,
-                                                 _wal_bdev_state)
   - src/kernel/core/fs/pdxfs/cow_write.pdx      (extend: pdxfs_block_write
                                                  -- composed end-to-end write)
   - src/kernel/core/fs/pdxfs/journal_csum.pdx   (header note: csum choice
@@ -24,18 +20,12 @@ touching:
                                                  tag_pdxb_alloc_verify_ok,
                                                  k_start_lba, k_len_lba,
                                                  tag_pdxb_inode_write_ok,
-                                                 k_ino,
-                                                 tag_pdxb_wal_fsynced_ok,
-                                                 k_records, k_lba,
+                                                 k_ino, k_records, k_lba,
                                                  tag_pdxb_write_ok,
                                                  k_offset)
-  - tools/build.sh                              (confine _inode_write_scratch,
-                                                 _wal_scratch, _wal_bdev_state;
-                                                 arity-pin wal_append_write /
-                                                 wal_fsync_bdev)
+  - tools/build.sh                              (confine _inode_write_scratch)
   - tests/r55/expected-r55-alloc.txt            (2-line spec golden)
   - tests/r55/expected-r55-inode-write.txt      (1-line spec golden)
-  - tests/r55/expected-r55-wal-fsync.txt        (1-line spec golden)
   - tests/r55/expected-r55-write-e2e.txt        (1-line spec golden)
   - design/filesystem/pdxfs-block-write-e2e.md  (this doc)
 related:
@@ -58,21 +48,17 @@ The pdxfs-block volume becomes writable in a fixed order of primitives:
 2. **§Inode-table-write** (R55.M2-002 / #1784) — persist a 128-B inode
    row into its 4-KiB bearer block via read-modify-write over
    `bdev_write_at`.
-3. **§WAL** (R55.M2-003 / #1785) — enforce the WAL-fsync-before-data-
-   write barrier `bdev_write.pdx` §0 refuses to enforce itself. Every
-   `pdxfs_block_write` MUST cross `wal_append_write` + `wal_fsync_bdev`
-   before a data-block `bdev_write_at` is permitted.
+3. **§WAL** (R55.M2-003 / #1785) — retired; see the section.
 4. **§pdxfs_block_write** (R55.M2-004 / #1786) — the composed
-   end-to-end write op that threads the three primitives above into
+   end-to-end write op that threads the primitives above into
    one callable that resolves the inode, allocates an extent if
-   needed, crosses the WAL barrier, writes the data block, and
-   persists the mutated inode row.
+   needed, writes the data block, and persists the mutated inode row.
 5. **§Cache** (later) — the block-cache handle that folds identical
    bitmap-block writes across a burst of allocations into one physical
    write.
 
 Landed so far: §Allocator (R55.M2-001), §Inode-table-write
-(R55.M2-002), §WAL (R55.M2-003), and §pdxfs_block_write (R55.M2-004).
+(R55.M2-002), and §pdxfs_block_write (R55.M2-004).
 §Cache is added by its own issue; the doc is the composition point.
 
 ## §Device addressing (#2738) — supersedes the nsid and substrate text below
@@ -87,17 +73,15 @@ no caller names an NVMe nsid, so:
 - `inode_table_write(bdev_cap, sb_ptr, ino, inode_ptr)` reads strictly
   (a failed read is `ALLOC_BITMAP_TORN`, never a splice into an unfilled
   page) and drops the resident `_itable_state` block after its write.
-- `wal_fsync_bdev(vol_row)` writes through the row's cap
-  (`@{cap}`); a dead row is `WAL_ERR_BAD_SIZE`.
 - `pdxfs_block_write` has no substrate short-circuit: a volume without a
   live device forwards the first failure and emits nothing. It re-seeds
   the allocator (`alloc_init`) before allocating extent[0].
 - `nvw_batch_flush` only accounts: SQ entries carry no source page.
 - mkfs (kernel `mkfs_run` and host `mkfs-pdxb`) writes inode 1 as the
   empty root directory (`inode_root_row_fill`, `INODE_ROOT_DIR_HEADER`).
-- A mount starts a journal-writer session (`journal_writer_reset` after
-  replay), so state another occupant of the KIND_VOLUME row left cannot
-  steer `journal_checkpoint_persist` at blocks this volume never wrote.
+- A mount starts a journal-writer session from this volume's own replay
+  (`journal_writer_resume`, volume-fs-substrate.md §4.3), so state another
+  occupant of the KIND_VOLUME row left cannot steer the writer.
 
 ## §Allocator — extent-run first-fit (#1783)
 
@@ -453,268 +437,11 @@ re-read from disk (and that reread will see the write
   on readback; `inode_table_write` trusts the caller (a wider
   posture matching `inode_write`'s "splice-copy-then-write" shape).
 
-## §WAL — append + fsync over bdev_write_at (#1785)
+## §WAL — retired (#1785, #2764)
 
-### Signatures
-
-```
-wal_append_write(vol_row: u64,
-                 lba: u64,
-                 len: u64,
-                 payload_pa: u64) -> u64
-
-wal_fsync_bdev(vol_row: u64) -> u64
-```
-
-- `vol_row` — the volume row id (0..15), i.e. the `row_id` returned by
-  `volume_row_of_slot` (kind_volume.pdx §1). It indexes the module-
-  scoped `_wal_bdev_state` table in `wal.pdx`, NOT a raw KIND_VOLUME
-  row pointer, because KIND_VOLUME rows do NOT carry the
-  `wal_head_lba` / `wal_tail_lba` / `wal_bcount` fields the ticket
-  named — those live in `wal.pdx`'s own confined state, indexed by
-  the row id. A widening that migrates the fields onto the KIND_VOLUME
-  row keeps the same integer parameter.
-- `lba` — the target LBA the upcoming data-block write will hit.
-  Recorded verbatim into the WAL record.
-- `len` — payload length in bytes (>= 1). `len == 0` returns
-  `WAL_ERR_BAD_SIZE`.
-- `payload_pa` — the source page physical address the upcoming write
-  will DMA from. Recorded verbatim; the page itself is NOT copied
-  into the WAL record (see "Record layout" below on why).
-
-Return values:
-
-- `wal_append_write` — 0 (`WAL_OK`) on success, else
-  `WAL_ERR_BAD_SIZE` (0xFFFFEFCB, reused for bad `vol_row` and zero
-  `len`) or `WAL_ERR_RING_FULL` (0xFFFFEFCE, `_wal_scratch` full).
-- `wal_fsync_bdev` — 0 on success (including the `rcount == 0`
-  silent no-op path), else `WAL_ERR_BAD_SIZE` or `WAL_ERR_INVARIANT`
-  (0xFFFFEFCC, reused for a `bdev_write_at` failure — the "the WAL is
-  durable at wal_fsync completion" invariant broke).
-
-### Signature note (u16 vs u64)
-
-The ticket text names the return type `-> u16`. Every other function
-in `wal.pdx` (and in the wider pdxfs codebase) returns u64, and the
-failure sentinels (0xFFFFEFC{B,C,E}) do not fit in u16. Landed as
-`-> u64`, matching the R55.M2-002 (`inode_table_write`) precedent
-one-for-one. Softarch should confirm before any wider caller-side ABI
-locks it in.
-
-### Signature note (`wal_fsync` name collision)
-
-The ticket names the fsync entry `wal_fsync(vol_row) -> u16`. The R42
-in-memory-ring scaffold already exports `wal_fsync : () -> u64`
-(wal.pdx line 562, R42.M2-001), and paideia-as has no function
-overloading. Landed as `wal_fsync_bdev` to distinguish the bdev-backed
-substrate from the R42 in-memory ring during the caller migration
-window this landing does not close. The R42 `wal_fsync` stays behind
-its existing callers (journal_fence, journal_replay); the R55
-`wal_fsync_bdev` is what `pdxfs_block_write` (and later CoW-write
-callers) crosses to satisfy the barrier.
-
-### The invariant this landing enforces
-
-Per `bdev_write.pdx` §0 ("It DOES NOT own the WAL invariant.
-wal.pdx is the authority on write-ahead ordering... That invariant is
-enforced at THE CALL SITE (cow_write's write pass) rather than
-duplicated here"), every future `pdxfs_block_write` call MUST:
-
-1. Call `wal_append_write(vol_row, lba, len, payload_pa)` first,
-   describing the upcoming data-block write.
-2. Call `wal_fsync_bdev(vol_row)`, blocking until the WAL record
-   lands on device via `bdev_write_at`.
-3. ONLY THEN call `bdev_write_at(bdev_cap, lba, count, buf)` for the
-   actual data-block write.
-
-`bdev_write.pdx` §0 explicitly refuses to enforce this ordering
-inside `bdev_write_at` itself (a duplicated gate would let a caller
-that bypasses one still bypass the other via the sibling entry
-`bdev_write_sync`); the ordering discipline lives in the caller. This
-landing adds the primitives; the CoW-write caller migration is a
-separate follow-up.
-
-### Record layout (64 bytes = 8 qwords)
-
-```
-+0    magic         u64  0x00014C4157584450 (LE storage reads forward on disk as bytes 50 44 58 57 41 4C 01 00 = "PDXWAL\x01\x00"; matches PDXB_SB_MAGIC forward-reading convention)
-+8    txn_id        u64  monotonic per-vol_row, bumped per append
-+16   lba           u64  target LBA the upcoming data-block write hits
-+24   len           u64  payload length in bytes (>= 1)
-+32   payload_pa    u64  source page physical address (reference only)
-+40   record_type   u64  1 = block_write (only type today)
-+48   csum          u64  CRC32C over bytes [+0, +48) (7 qwords),
-                          seed 0xFFFFFFFF, final XOR 0xFFFFFFFF
-+56   reserved      u64  0
-```
-
-64-byte records × 64 records = 4096 bytes = one 4-KiB block exactly.
-No page header for the bdev-backed layer (deliberately simpler than
-`journal_ondisk.pdx`'s 4-KiB JBNL block with its 32-B header + 8-B
-CSUM footer): the bdev-backed WAL records only *describe* upcoming
-data-block writes, the payload itself lives at `payload_pa` and is
-written by the caller's later `bdev_write_at` through the
-`pdxfs_block_write` path. Not embedding the 4-KiB payload inline is
-exactly `journal_ondisk.pdx`'s own header gap 1 recommendation (c)
-for `JOP_BLOCK_WRITE` — folding a 4120-B record into a 4056-B records
-area is a "hard mathematical impossibility" that gap flags for
-softarch resolution; this landing takes the reference-not-embed
-resolution as the WAL-layer contract.
-
-### csum choice (CRC32C, not BLAKE3-lite)
-
-Delegates to `jnl_crc32c_range` in `journal_ondisk.pdx` — the
-R42.M5-006-widened REAL CRC32C substrate (Castagnoli, poly
-0x82F63B78, branchless per-bit mix; that module's own header §gap 4:
-"CRC32C is a REAL implementation, not the R42 `journal_csum.pdx`
-placeholder"). `journal_csum.pdx`'s XOR-mix formula is a scaffold
-placeholder that operates on WAL HEADER FIELDS (seq/size/prev_seq),
-never over a byte buffer, and cannot compute a checksum over a 48-B
-record slice.
-
-The R55 WAL calls `jnl_crc32c_range(rec_ptr, 48, 0xFFFFFFFF)` and
-then applies the standard `^ 0xFFFFFFFF` final-XOR. Result: the csum
-matches any external CRC32C computed over the same 48-B slice.
-
-### Per-vol_row state (indexed by vol_row 0..15)
-
-```
-[+0]   head_lba       absolute LBA the next flush targets
-                        (0 = unset — first-touch seeds to
-                         WAL_BDEV_BASE_LBA = 0x40)
-[+8]   reserved       (wal_tail_lba placeholder — unused until
-                        wraparound lands)
-[+16]  rcount         records currently buffered in _wal_scratch
-                        (0..64)
-[+24]  next_txn_id    monotonic txn id handed out by the next
-                        wal_append_write
-[+32]  flush_count    total wal_fsync_bdev calls that reached the
-                        bdev_write_at gate
-[+40]  append_count   total wal_append_write calls that succeeded
-[+48]  reserved       0
-[+56]  reserved       0
-```
-
-16 rows × 64 B = 1024 B = `[u64; 128]`, matching KIND_VOLUME's own
-16-row ceiling (R52.M5-001) and `journal_ondisk.pdx`'s
-`_journal_vol_state` stride one-for-one. First-touch of any vol_row
-seeds `head_lba` to `WAL_BDEV_BASE_LBA` = 0x40 (a scaffold constant
-that matches the golden fingerprint's `lba=0x0000000000000040`
-verbatim). A widening reads the per-volume WAL region base from the
-superblock's `sb_journal_lba` (R52.M5) once callers thread the
-superblock pointer through.
-
-No wraparound: `head_lba` advances monotonically after each successful
-flush. Scaffold assumption; a widening replaces this with real ring
-geometry against `sb_journal_bcount`.
-
-### Device
-
-`wal_fsync_bdev` writes through `volume_row_device_slot(vol_row)`
-(§Device addressing); there is no substrate branch.
-
-### Fingerprint (wire — one line per successful non-empty fsync)
-
-Emitted via `klog_s1_x2` inside `wal_fsync_bdev` on the success
-path, LEVEL_INFO / SUBSYS_FS__:
-
-```
-pdxb wal fsynced [legacy: PDXB WAL OK] records=0x0000000000000001 lba=0x0000000000000040
-```
-
-- Two k=v pairs: `records` (the `rcount` just flushed) and `lba`
-  (the `head_lba` that just landed on device — the pre-increment
-  value; the internal state advances `head_lba` by 1 immediately
-  after emit).
-- Two-in-one bracketed legacy suffix (`[legacy: PDXB WAL OK]`)
-  matches the R51 Phase C option-B shape `tag_pdxb_bdev_flush_ok` /
-  `tag_pdxb_alloc_ok` / `tag_pdxb_inode_write_ok` already established
-  in this file family.
-- The tag contains a whole-word `OK` for `tools/gates/verify-fingerprint-coverage.py`
-  (space before, `]` after).
-- Byte counts: `tag_pdxb_wal_fsynced_ok` = 38 chars + NUL = 39 bytes;
-  `k_records` = 7 chars + NUL = 8 bytes; `k_lba` = 3 chars + NUL = 4
-  bytes.
-- Fires exactly once per successful non-empty flush. `wal_append_write`
-  is silent on the wire; a `wal_fsync_bdev` call with `rcount == 0`
-  is also silent (returns success without emitting).
-
-Golden row at `tests/r55/expected-r55-wal-fsync.txt` names one line
-as a prefix substring (the gate's `covers()` check accepts the
-substring-either-way match `marker.startswith(a) or
-a.startswith(marker)`).
-
-Failure paths (bad `vol_row`, buffer full for `wal_append_write`;
-bdev_write_at failure for `wal_fsync_bdev`) return the appropriate
-sentinel WITHOUT emitting the fingerprint. An I/O failure does NOT
-reset `rcount`, so a subsequent `wal_fsync_bdev` call retries the
-same block (matches `nvw_batch_flush`'s LIVE-path retry semantic).
-
-### Why not extend journal_ondisk.pdx's journal_append?
-
-`journal_ondisk.pdx`'s `journal_append` refuses records >
-`JNL_RECORDS_AREA_SIZE` (4056 bytes) — a hard precondition per that
-file's own §gap 1. `journal_encode_block_write` produces a 4120-byte
-record (record_hdr 8 + txn_id 8 + lba 8 + block_data 4096); it can be
-encoded but never legally appended, and gap 1 explicitly flags this
-for softarch resolution.
-
-The R55 WAL takes gap 1's resolution (c): the WAL record REFERENCES
-the payload rather than embedding it. That makes each record 64 bytes
-(magic + txn_id + lba + len + payload_pa + rtype + csum + reserved),
-so a 4-KiB block holds 64 records with no page header. Independent of
-`journal_append`'s size gate, and independent of `journal_ondisk.pdx`'s
-per-vol-slot `_journal_vol_state` — both substrates coexist during
-the R42 in-memory / R55 bdev-backed transition.
-
-### Confined state
-
-- `_wal_scratch : [u64; 512] @align(4096)` — 4-KiB WAL page. Sole
-  writer is `wal_append_write` (packs records) + `wal_fsync_bdev`
-  (reads to hand to `bdev_write_at`). Confined at build time via
-  `tools/build.sh`'s `ec_confine_one` to `core/fs/pdxfs/wal.o`.
-  Page-aligned per NVMe PRP1's single-page-transfer requirement.
-- `_wal_bdev_state : [u64; 128] @align(64)` — 16-row × 64-byte
-  per-vol_row table (head_lba, rcount, next_txn_id, flush_count,
-  append_count). Sole writer is `wal_append_write` +
-  `wal_fsync_bdev`. Confined at build time via `ec_confine_one`.
-
-Distinct from the R42 `_wal_ring` / `_wal_state` above: those hold
-the in-memory-ring scaffold for the R42.M2 replay path
-(`journal_fence`, `journal_replay`, `journal_csum` reach for them).
-The R55 pair is used only by `wal_append_write` / `wal_fsync_bdev`,
-and never touches the R42 ring — the two substrates coexist until
-the caller migration completes.
-
-### What §WAL does NOT prove
-
-- **Wired caller.** No caller yet crosses the barrier. The primitive
-  lands so `pdxfs_block_write` (and future CoW-write callers) can
-  wire it; that wiring is a separate follow-up matching R55.M2-002's
-  own "primitive without wired caller" posture for `bdev_write_at`.
-- **Replay.** The bdev-backed WAL records land on device but no
-  replay walker consumes them yet. `journal_replay.pdx` reads the
-  R42 in-memory ring; a widening will teach it (or a sibling walker
-  in `journal_ondisk.pdx`) to parse the 64-B record format above.
-- **Wraparound.** `head_lba` advances monotonically; no bounds check
-  against `sb_journal_bcount`, no ring-wrap. A widening adds the
-  bounds and wrap semantics.
-- **Multi-block records.** `_wal_scratch` is one 4-KiB page. A caller
-  that flushes 64 records must fsync before appending the 65th; the
-  append refuses with `WAL_ERR_RING_FULL`. A widening chains multiple
-  scratch pages.
-- **Volume-scoped state on the KIND_VOLUME row.** Per-vol_row state
-  lives in `_wal_bdev_state` (module-scoped, indexed by vol_row); a
-  widening migrates the fields onto the KIND_VOLUME row itself
-  (kind_volume.pdx §1) once the row layout gains WAL slots.
-- **Failure-band uniqueness.** `WAL_ERR_BAD_SIZE` is reused for both
-  bad `vol_row` and zero `len`; `WAL_ERR_INVARIANT` is reused for
-  `bdev_write_at` failure. The R42 wal band (0xFFFFEFC0..CF) has a
-  free slot at 0xFFFFEFCA (`WAL_ERR_INTERNAL`, currently
-  unreachable-fallthrough tripwire) that a follow-up could claim for
-  a dedicated I/O-failure sentinel; not minted here because the
-  reuse pattern matches `journal_ondisk.pdx`'s own JNL_CSUM_BAD
-  reuse precedent (gap 3).
+The bdev-backed WAL (`wal_append_write` / `wal_fsync_bdev`) is gone. Its records named the payload by
+physical address and nothing replayed them, so they gave no recovery, and its fixed LBA 0x40 wrote into
+the journal ring. The JBNL journal is the write-ahead log (volume-fs-substrate.md §2.4, §4.1).
 
 ## §pdxfs_block_write — composed end-to-end write (#1786)
 
@@ -728,9 +455,8 @@ pdxfs_block_write(vol_row: u64,
                   in_pa:   u64) -> u64
 ```
 
-- `vol_row` — volume row id (0..15). Threaded through both to
-  `volume_row_device_slot` (for `bdev_cap` resolution) and to
-  `wal_append_write` / `wal_fsync_bdev` (for per-vol_row WAL state).
+- `vol_row` — volume row id (0..15), resolved to `bdev_cap` by
+  `volume_row_device_slot`.
 - `ino` — inode number. Bound-checked downstream by `inode_read`
   (via `_itable_state.itable_bcount`) and by `inode_table_write`
   (via `sb_itable_bcount(sb_ptr)`).
@@ -755,7 +481,6 @@ sub-primitive can produce:
 Every sub-primitive's own sentinel is forwarded verbatim — sb_read's
 `PDXB_SB_*` band, inode_read's `INODE_*` / reused `ALLOC_BITMAP_TORN`,
 alloc_extent_run's `ALLOC_EXHAUSTED` / `ALLOC_BITMAP_TORN`,
-wal_append_write's `WAL_ERR_*`, wal_fsync_bdev's `WAL_ERR_*`,
 bdev_write_at's forwarded status, inode_table_write's
 `INODE_INVALID_INDEX` / reused `ALLOC_BITMAP_TORN`. No wrapper
 transform: the caller sees the originating band and can decide how
@@ -763,7 +488,7 @@ to widen.
 
 ### Composed flow
 
-The ticket names an 11-step flow; the actual body expands it to 15
+The ticket names an 11-step flow; the actual body expands it to 13
 numbered steps by breaking out (a) the two arg-gate refusals as
 distinct steps 1 and 2, (b) the substrate short-circuit as a
 distinct step 3, and (c) `sb_read` + `itable_init` as separate
@@ -804,23 +529,15 @@ advance`) collapses to a no-op for M2-004 (documented below in
 9. **Compute `data_lba`.** `inode_ptr[+48] & 0x0000_FFFF_FFFF_FFFF`
    extracts the low-48-bit start LBA. Since `offset == 0` is gated,
    the write hits `data_lba` directly with no in-block byte offset.
-10. **`wal_append_write(vol_row, data_lba, len, in_pa)`.** Records
-    the pending data-block write into `_wal_scratch`. Silent on the
-    wire. Non-zero → forward.
-11. **`wal_fsync_bdev(vol_row)`.** Flushes `_wal_scratch` via
-    `bdev_write_at`. Emits `tag_pdxb_wal_fsynced_ok` on success and
-    satisfies the WAL-fsync-before-data-write barrier
-    `bdev_write.pdx` §0 refuses to enforce itself. Non-zero →
-    forward.
-12. **`bdev_write_at(bdev_cap, data_lba, 1, in_pa)`.** Writes
-    the caller's payload page. Non-zero → forward.
-13. **Update inode `byte_len`.** `new_size = max(len, byte_len_old)`.
+10. **`bdev_write_at(bdev_cap, data_lba, 1, in_pa)`.** Writes
+    the caller's payload page before the inode names it. Non-zero → forward.
+11. **Update inode `byte_len`.** `new_size = max(len, byte_len_old)`.
     Stamped at `inode_ptr[+16]` (the 128-B row's `byte_len` field).
-14. **`inode_table_write(bdev_cap, sb_ptr, ino, inode_ptr)`.** RMW
+12. **`inode_table_write(bdev_cap, sb_ptr, ino, inode_ptr)`.** RMW
     persists the mutated row (both the new `byte_len` and the
     stamped `extent[0]` from step 8) to disk. Emits
     `tag_pdxb_inode_write_ok` on success. Non-zero → forward.
-15. **Emit `tag_pdxb_write_ok`.** `klog_s1_x3` with three hex KVs:
+13. **Emit `tag_pdxb_write_ok`.** `klog_s1_x3` with three hex KVs:
     `k_ino=ino`, `k_offset=0`, `k_len=len`. Exactly one emit per
     successful call.
 
@@ -837,17 +554,15 @@ pdxb write ok [legacy: PDXB WRITE OK] ino=0x0000000000000002 offset=0x0000000000
   the M2-004 gate), `len` (caller arg).
 - Two-in-one bracketed legacy suffix `[legacy: PDXB WRITE OK]`
   matches the R51 Phase C option-B shape `tag_pdxb_bdev_flush_ok` /
-  `tag_pdxb_alloc_ok` / `tag_pdxb_inode_write_ok` /
-  `tag_pdxb_wal_fsynced_ok` already established in this file family.
+  `tag_pdxb_alloc_ok` / `tag_pdxb_inode_write_ok` already established in this file family.
 - The tag contains a whole-word `OK` for
   `tools/gates/verify-fingerprint-coverage.py` (space before, `]` after).
 - Byte counts: `tag_pdxb_write_ok` = 37 chars + NUL = 38 bytes;
   `k_offset` = 6 chars + NUL = 7 bytes. `k_ino` is reused from
   R55.M2-002; `k_len` is reused from the R7-era generic key block.
 - Sub-primitive fingerprints (`tag_pdxb_alloc_ok`,
-  `tag_pdxb_alloc_verify_ok`, `tag_pdxb_wal_fsynced_ok`,
-  `tag_pdxb_inode_write_ok`) ALSO fire on the LIVE path — those
-  are the wire events R55.M2-001/002/003 already own. The
+  `tag_pdxb_alloc_verify_ok`, `tag_pdxb_inode_write_ok`) ALSO fire
+  on the LIVE path — those are the wire events R55.M2-001/002 own. The
   M2-004 golden matches only the composed `tag_pdxb_write_ok`
   line as a substring; the sub-primitive fingerprints are covered
   by their own R55.M2 goldens.
@@ -858,7 +573,7 @@ substring-either-way match `marker.startswith(a) or
 a.startswith(marker)`).
 
 Failure paths (bad arg, bad vol_row, sb_read err, inode_read err,
-alloc err, WAL err, bdev_write err, inode_table_write err) return the
+alloc err, bdev_write err, inode_table_write err) return the
 appropriate sentinel WITHOUT emitting the fingerprint.
 
 ### Mount wire-up (DEFERRED to #1787)
@@ -915,7 +630,7 @@ direct-call posture."
   need the whole 4-KiB block resident) or a data-region block cache
   the §Cache milestone will introduce.
 - **`len > 4096` / multi-LBA writes.** M2-004 rejects. Multi-block
-  writes need the WAL record loop + the multi-block `bdev_write_at`
+  writes need the multi-block `bdev_write_at`
   (`count > 1`) already supported by the primitive but not yet
   exercised by this composition.
 - **Multi-extent files.** Only extent slot 0 is populated. A file
@@ -927,20 +642,12 @@ direct-call posture."
   boot without a monotonic real-time source at this file's altitude;
   a widening that threads a clock source through the inode-write
   path stamps `mtime` alongside `byte_len`.
-- **Checkpoint advance.** For M2-004, this is a no-op — the WAL is
-  single-record per `pdxfs_block_write` call, and `wal_fsync_bdev`
-  already made the record durable. A multi-record checkpoint chain
-  (with a rolling `checkpoint_lba` distinct from `head_lba`) lands
-  at R56+ when the WAL grows beyond one-shot appends.
 - **Mount-table vop wiring.** DEFERRED to #1787 per the section
   above.
 - **`vnode`-based caller path.** Callers today must know the
   `(vol_row, ino)` pair up front. `sys_write` will need the vnode
   adapter deferred to #1787's own scope; this is not a soft-arch
   gap in the composed op itself but in the vfs-to-pdxfs bridge.
-- **Idempotency across a crash.** WAL records land on device but no
-  replay walker consumes them yet (R55.M2 §WAL "What §WAL does NOT
-  prove" — replay is R56+). A crash mid-composed-op will leave the
-  inode-row and data-block writes in whatever partial state the
-  step ordering committed; the WAL record is present for a future
-  replayer to resolve.
+- **Idempotency across a crash.** The op writes no journal record. Data
+  lands before the inode names it, so a crash leaves at worst an allocated,
+  unnamed block (a leak `pdxfsck` finds), or a torn in-place overwrite.

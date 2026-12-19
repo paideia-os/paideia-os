@@ -304,7 +304,13 @@ done
 python3 -I "${REPO_ROOT}/tools/gates/verify-rules.py" "${REPO_ROOT}" "${BUILD_DIR}" "${OBJECTS[@]}" "${BUILD_DIR}"/user-obj/aml/*.o
 python3 -I "${REPO_ROOT}/tools/gates/verify-stack-abi.py" "${REPO_ROOT}" "${BUILD_DIR}"
 
-OBJECTS=( "${BOOT_STUB_OBJ}" "${USERBIN_OBJ}" "${AP_TRAMP_EMBED_OBJ}" "${AP_TRAMP_OFF_OBJ}" "${OBJECTS[@]}" )
+# Tests that wrap production functions (`// host-test: wrap`, or a shared `__wrap_` helper) only
+# make sense under the host harness's --wrap: in the kernel their stubs collide and __real_ is unbound.
+mapfile -t HOST_ONLY < <(grep -rlE '^\s*(// host-test: wrap |pub let __wrap_)' "${REPO_ROOT}/tests/kernel" --include='*.pdx' \
+    | sed -e "s|^${REPO_ROOT}/|${BUILD_DIR}/|" -e 's|\.pdx$|.o|')
+LINK=()
+for o in "${OBJECTS[@]}"; do [[ " ${HOST_ONLY[*]} " == *" ${o} "* ]] || LINK+=("${o}"); done
+OBJECTS=( "${BOOT_STUB_OBJ}" "${USERBIN_OBJ}" "${AP_TRAMP_EMBED_OBJ}" "${AP_TRAMP_OFF_OBJ}" "${LINK[@]}" )
 
 # ---------------------------------------------------------------------------
 # Link, once the source gates have passed.
