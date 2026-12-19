@@ -6,9 +6,10 @@
   budget   an image maps at most BOOT_SPAWN_MIN_FREE_FRAMES pages, the margin boot_spawn_user_task checks.
   ld-lint  no src/user/*.ld puts a location-counter jump between two sections of one PT_LOAD. With .data
            empty ld drops it and no header shows the hole, so the script is the only place the latent form shows.
-  sidecar  every _init_caps kind is in KIND_SEEDABLE_TABLE, and no two images name one absolute cap slot
-           (one global cap_table: the loader refuses the second seed at boot); every slot is below
-           CAP_SIDECAR_SLOT_LIMIT, the bound whole-table claims keep clear of.
+  sidecar  every _init_caps kind is in KIND_SEEDABLE_TABLE, and the header's mode byte (+2) is CS_VIEW or
+           CS_PRIVATE. A CS_VIEW slot is a row: no two images name one (the loader refuses the second seed at
+           boot), and each is below CAP_SIDECAR_SLOT_LIMIT, the bound whole-table claims keep clear of.
+           A CS_PRIVATE slot is an index of the image's own cspace: below CSPACE_SLOTS, each named once.
 Every policy also runs against a seeded violation of a real image, so a policy that cannot fail fails the gate.
 
 Usage: verify-user-images.py [<image-dir>]
@@ -29,6 +30,7 @@ STUB = bytes(512)
 KIND_SRC = "src/kernel/core/cap/kind.pdx"
 SPAWN_SRC = "src/kernel/core/loader/boot_spawn.pdx"
 CLAIM_SRC = "src/kernel/core/cap/slot_claim.pdx"
+CSPACE_SRC = "src/kernel/core/cap/cspace_handles.pdx"
 LD_FIXTURES = ROOT / "tests/linker/fixtures/rule3"
 
 
@@ -124,7 +126,7 @@ class Elf:
 
 # ---------------------------------------------------------------------------- image policies
 
-def check_images(images, budget, seedable, slot_limit):
+def check_images(images, budget, seedable, slot_limit, cspace_slots):
     """[(tag, message)] for [(name, bytes)]; also returns a summary dict."""
     out, slot_owner = [], {}
     info = {"images": 0, "sidecars": 0, "max_pages": 0}
@@ -158,6 +160,10 @@ def check_images(images, budget, seedable, slot_limit):
             if raw is None:
                 raise Bad("_init_caps_count is not in a loadable section")
             count = struct.unpack("<Q", raw)[0] & 0xFFFF
+            mode = raw[2]
+            if mode > 1:
+                out.append(("SIDECAR-MODE", f"{name}: header byte +2 is {mode}; 0 is CS_VIEW, 1 CS_PRIVATE"))
+                continue
             va, size = syms["_init_caps"]
             if count * 16 > size:
                 out.append(("SIDECAR-OVERRUN", f"{name}: _init_caps_count {count} needs {count * 16} bytes; "
@@ -169,11 +175,19 @@ def check_images(images, budget, seedable, slot_limit):
         except Bad as e:
             out.append(("UNREADABLE", f"{name}: {e}"))
             continue
+        seen = set()
         for k in range(count):
             slot, kind = struct.unpack_from("<HH", raw, k * 16)
             if kind not in seedable:
                 out.append(("KIND-NOT-SEEDABLE", f"{name}: slot {slot} names kind {kind:#x}, not in "
                                                  f"KIND_SEEDABLE_TABLE; the loader would refuse to spawn it"))
+            if mode == 1:
+                if slot >= cspace_slots:
+                    out.append(("SIDECAR-INDEX", f"{name}: index {slot} is not below CSPACE_SLOTS ({cspace_slots})"))
+                elif slot in seen:
+                    out.append(("SIDECAR-INDEX", f"{name}: index {slot} is named twice; the loader refuses the image"))
+                seen.add(slot)
+                continue
             if slot >= slot_limit:
                 out.append(("SIDECAR-SLOT-UNRESERVED", f"{name}: slot {slot} is not below CAP_SIDECAR_SLOT_LIMIT "
                                                        f"({slot_limit}), so a whole-table claim can take it first"))
@@ -188,7 +202,7 @@ def check_images(images, budget, seedable, slot_limit):
     return out, info
 
 
-def seeds(images, budget, seedable, slot_limit):
+def seeds(images, budget, seedable, slot_limit, cspace_slots):
     """[(tag, needle, expected, images)]: copies of real images, each on one side of a policy's edge.
     A violation must yield `tag` with `needle` in its message; the edge's accepted side must not yield the tag."""
     def patched(data, *edits):
@@ -209,7 +223,9 @@ def seeds(images, budget, seedable, slot_limit):
     loaded = next((e for e in elfs if e.loads()), None)
     carried = next((e for e in elfs if {"_init_caps", "_init_caps_count"} <= e.sym_at.keys()
                     and e.offset(e.symbols()["_init_caps_count"][0], 8) is not None
-                    and e.offset(e.symbols()["_init_caps"][0], 16) is not None), None)
+                    and e.data[e.offset(e.symbols()["_init_caps_count"][0], 8) + 2] == 0
+                    and e.offset(e.symbols()["_init_caps"][0], 32) is not None
+                    and e.symbols()["_init_caps"][1] >= 32), None)
     bare = next((e for e in elfs if "_init_caps" not in e.sym_at), None)
     if bare:
         out.append(("NO-SIDECARS", "", True, [(bare.name, bare.data)]))
@@ -250,6 +266,15 @@ def seeds(images, budget, seedable, slot_limit):
             # The same slot under another kind is still one slot.
             ("SLOT-COLLISION", "", True, [(carried.name, carried.data), ("~" + carried.name, patched(
                 carried.data, *[(ents_off + 16 * k + 2, "<H", other) for k in range(count)]))]),
+            ("SIDECAR-MODE", "", True, mine((count_off + 2, "<B", 2))),
+            ("SIDECAR-MODE", "", False, mine((count_off + 2, "<B", 1))),
+            ("SIDECAR-INDEX", "not below", True, mine((count_off + 2, "<B", 1), (ents_off, "<H", cspace_slots))),
+            ("SIDECAR-INDEX", "not below", False, mine((count_off + 2, "<B", 1), (ents_off, "<H", cspace_slots - 1))),
+            ("SIDECAR-INDEX", "twice", True, mine((count_off, "<Q", 0x10002), (ents_off + 16, "<H", 0), (ents_off, "<H", 0))),
+            # A CS_PRIVATE slot is the image's own: neither reserved nor shared.
+            ("SIDECAR-SLOT-UNRESERVED", "", False, mine((count_off + 2, "<B", 1), (ents_off, "<H", slot_limit))),
+            ("SLOT-COLLISION", "", False, [(carried.name, carried.data),
+                                           ("~" + carried.name, patched(carried.data, (count_off + 2, "<B", 1)))]),
             ("UNREADABLE", "_init_caps_count is not", True, mine((carried.sym_at["_init_caps_count"] + 8, "<Q", 1 << 40))),
             ("UNREADABLE", "_init_caps is not", True, mine((carried.sym_at["_init_caps"] + 8, "<Q", 1 << 40))),
             ("UNREADABLE", "malformed symbol table", True, mine((carried.sym_at["_init_caps"], "<I", 1 << 28))),
@@ -367,6 +392,7 @@ def main(argv):
         budget = tree.const([SPAWN_SRC], "BOOT_SPAWN_MIN_FREE_FRAMES")
         seedable = set(tree.array_values([KIND_SRC], "KIND_SEEDABLE_TABLE"))
         slot_limit = tree.const([CLAIM_SRC], "CAP_SIDECAR_SLOT_LIMIT")
+        cspace_slots = tree.const([CSPACE_SRC], "CSPACE_SLOTS")
     except RuleError as e:
         print(f"[user-images] FAIL - {e}", file=sys.stderr)
         return 1
@@ -376,14 +402,15 @@ def main(argv):
 
     paths = sorted(image_dir.glob("*.elf")) if image_dir.is_dir() else []
     images = [(p.name, p.read_bytes()) for p in paths]
-    problems, info = check_images(images, budget, seedable, slot_limit)
+    problems, info = check_images(images, budget, seedable, slot_limit, cspace_slots)
     scripts = sorted((ROOT / "src/user").glob("*.ld"))
     fixtures = sorted(LD_FIXTURES.glob("*.ld")) if LD_FIXTURES.is_dir() else []
     problems += lint_scripts(scripts, fixtures) + lint_self_test(scripts, fixtures)
 
-    seeded = seeds(images, budget, seedable, slot_limit)
+    seeded = seeds(images, budget, seedable, slot_limit, cspace_slots)
     for tag, needle, violating, mutant in seeded:
-        if violating != any(t == tag and needle in m for t, m in check_images(mutant, budget, seedable, slot_limit)[0]):
+        if violating != any(t == tag and needle in m
+                            for t, m in check_images(mutant, budget, seedable, slot_limit, cspace_slots)[0]):
             problems.append(("SEED", f"a seeded {tag} {needle!r} was {'missed' if violating else 'flagged'}: "
                                      f"the policy {'cannot fail' if violating else 'rejects what it must accept'}"))
 

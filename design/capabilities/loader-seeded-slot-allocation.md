@@ -99,9 +99,7 @@ Absolute slots in the single global `cap_table`, partitioned by image.
 
 | slots | holder | contents |
 |---|---|---|
-| 0–1 | `echo_client` | 0 = server endpoint (ep 1, `WRITE\|INVOKE`); 1 = own reply endpoint (ep 2, `READ\|INVOKE`) |
-| 2 | `echo_server` | own RPC endpoint (ep 1, `R_IPC_ALL`) |
-| 3–4 | *reserved* | |
+| 0–4 | *reserved* | `echo_client` and `echo_server` seed `CS_PRIVATE` indices, not rows (`per-task-cspace.md` step 3) |
 | 5 | **kernel boot witness** | `loader_seed_witness` (`kernel_main.pdx`) mints here |
 | 6–7 | *reserved* | |
 | 8–9 | `acpi_supervisor` | 8 = RPC endpoint (ep 3, `R_IPC_ALL`); 9 = `KIND_ACPI` (`R_ACPI_READ`) |
@@ -296,7 +294,7 @@ anyone.
 
 | guardrail | tag on failure | induced by |
 |---|---|---|
-| runtime slot refusal | `R31 SEED SLOT TAKEN LIVE slot=0` | point `echo_server`'s sidecar back at slot 0 |
+| runtime slot refusal | `R31 SEED SLOT TAKEN LIVE slot=8` | point `pci_enumerator`'s sidecar at slot 8 |
 | build-time slot disjointness | `SLOT-COLLISION` | same |
 | build-time kind accept set | `KIND-NOT-SEEDABLE` | name kind 3 in `acpi_supervisor`'s sidecar |
 | seedable table integrity | `TABLE-ENTRY-NOT-A-KIND` | put 0x31 in `KIND_SEEDABLE_TABLE` |

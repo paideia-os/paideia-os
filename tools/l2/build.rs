@@ -12,6 +12,7 @@ const KERNEL_SRCS: &[&str] = &[
     "src/kernel/core/fs/pdxfs/block_crypt.pdx",
     "src/kernel/core/cap/mint.pdx",
     "src/kernel/core/cap/table.pdx",
+    "src/kernel/core/cap/cspace_handles.pdx",
 ];
 
 fn main() {

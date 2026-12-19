@@ -1,6 +1,6 @@
 # Per-task capability spaces
 
-Status: steps 0–2 landed; step 3 is next (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
+Status: steps 0–3 landed; step 4 is next (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
 `loader-seeded-slot-allocation.md` §2–§4.
 
 ## Problem
@@ -42,7 +42,7 @@ Precedents:
 | `cap_row_gen` | column beside `cap_owner`, split from the row for the same reason (`cap/table.pdx`) | [u64; 256] = 2 KiB. Every write that ends or replaces a row bumps it; handles compare the low 32 bits. |
 | `cap_offer_to` | column | [u64; 256] = 2 KiB: the addressee owner key of a pending grant, spent by one CAS |
 | `ksvc` service table | kernel | 16 entries × 16 B: row and generation, minimum tier, holder key of a singleton |
-| exec shadow cspace | kernel .bss | 1 KiB, serialised with `_execve_image_scratch` |
+| exec shadow cspace | kernel .bss | 1 KiB; `_execve_lock` (`sys_execve_shim`) serialises it with `_execve_image_scratch` |
 | sealed bit | tmpfs inode | 1 bit: set by `/bin` seeding, cleared by any write or truncate |
 | IPC transfer | each queued message | 2 × 8 B: (row, generation, copy or move) |
 
@@ -169,6 +169,19 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
    install, `cspace_op`, the fork copy and the exec shadow. Images opt in with one of the sidecar header's 14 reserved
    bytes. echo_client and echo_server move first, both seeding index 0. Proof: an L1 test per op, an L2 differential
    test against a Rust cspace model, and `boot_r31_spawn_pair`'s golden unchanged.
+   *Status:* landed. The cspace is `cap/cspace_handles.pdx` over a base pointer (the task slot's last KiB,
+   the exec shadow, the L2 model); the mode byte is sidecar header +2 (`CS_PRIVATE` = 1). `cspace_op` is
+   sysno 154 (`syscall-table.md`). NARROW mints a derived row itself rather than through `_cap_minter_derive`,
+   whose parent is a cap-env slot; it requires the caller to own the row and refuses each kind
+   `cap_revoke_slot_deferred` revokes per kind (`require.tsv` [cspace-derivable]), so a derived row never
+   outlives or ends its parent's object. A `CS_PRIVATE` install makes an ownerless row the caller's (sysnos
+   43, 71, 74, 87, 90, 109 and 122 mint without an owner), so CLOSE, a full install and death all revoke
+   what the caller owns once no other index names it. `cspace-row-values.tsv` gives every `cap_invoke` op
+   that could answer a row a verdict; the 87 `row` ops map to the caller's index or `-EBADF`. `openpty`
+   refuses `-ENOSPC` before it makes anything. An exec into a `CS_VIEW` image drops every handle: rows the
+   task owns stay its own, named by row under the view, and its death sweeps them.
+   Open: T2's sealed-inode audit; slots inside `cap_invoke`'s `op_arg` and rows queued raw by 131 and 143
+   (step 4).
 4. **Transfer.** Add `cap_grant`, IPC attachment and badges. Move keyd and its clients to v2, then mv and the elevate
    broker. Proof: the keyd smokes pass on v2; `cspace_probe` replays a reply index and forges a badge, and both are
    refused; L1 tests check that a move empties the sender and that DUP of a linear kind is refused.

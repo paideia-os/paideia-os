@@ -86,7 +86,8 @@ kernel-side scratch buffer, avoiding two separate ELF walks per record):
 ```
 sidecar (16 + N*16 bytes)
   +0    u16 count             (== _init_caps_count)
-  +2    u8[14] reserved       (padding; MUST be zero at phase-1)
+  +2    u8 cspace mode        (0 CS_VIEW, 1 CS_PRIVATE: design/capabilities/per-task-cspace.md)
+  +3    u8[13] reserved       (padding; MUST be zero at phase-1)
   +16   InitCap[count]        (the array, 16 bytes per entry)
 ```
 
