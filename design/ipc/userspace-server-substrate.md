@@ -169,6 +169,7 @@ the sender published, and the zeroed tail means no byte of an earlier message or
 2. If `flags.has_pending_msg == 0`: set `endpoint.waiter_tcb = current`, `sched_block()`; on resume, retry.
 3. Read `endpoint.pending_hdr` into user's `out_hdr_va` via `user_write_u64_via_walk`.
 4. Read `min(hdr.payload_len, out_payload_cap)` bytes from `endpoint.payload_buf_pa` into `out_payload_va` via `user_write_bytes_via_walk`.
+   The bound is applied before any copy: `endpoint_take_pending` takes the receiver's capacity and never moves more than it or the payload page holds (#2789).
 5. Clear `flags.has_pending_msg`.
 6. Return `hdr.payload_len`: the bytes the sender published (send step 2 makes them equal); the user's copy may be short.
 

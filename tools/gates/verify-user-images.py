@@ -7,7 +7,8 @@
   ld-lint  no src/user/*.ld puts a location-counter jump between two sections of one PT_LOAD. With .data
            empty ld drops it and no header shows the hole, so the script is the only place the latent form shows.
   sidecar  every _init_caps kind is in KIND_SEEDABLE_TABLE, and no two images name one absolute cap slot
-           (one global cap_table: the loader refuses the second seed at boot).
+           (one global cap_table: the loader refuses the second seed at boot); every slot is below
+           CAP_SIDECAR_SLOT_LIMIT, the bound whole-table claims keep clear of.
 Every policy also runs against a seeded violation of a real image, so a policy that cannot fail fails the gate.
 
 Usage: verify-user-images.py [<image-dir>]
@@ -27,6 +28,7 @@ PT_LOAD, SHT_SYMTAB, SHT_NOBITS, SHT_DYNSYM, SHF_ALLOC, SHF_TLS = 1, 2, 8, 11, 2
 STUB = bytes(512)
 KIND_SRC = "src/kernel/core/cap/kind.pdx"
 SPAWN_SRC = "src/kernel/core/loader/boot_spawn.pdx"
+CLAIM_SRC = "src/kernel/core/cap/slot_claim.pdx"
 LD_FIXTURES = ROOT / "tests/linker/fixtures/rule3"
 
 
@@ -122,7 +124,7 @@ class Elf:
 
 # ---------------------------------------------------------------------------- image policies
 
-def check_images(images, budget, seedable):
+def check_images(images, budget, seedable, slot_limit):
     """[(tag, message)] for [(name, bytes)]; also returns a summary dict."""
     out, slot_owner = [], {}
     info = {"images": 0, "sidecars": 0, "max_pages": 0}
@@ -172,6 +174,9 @@ def check_images(images, budget, seedable):
             if kind not in seedable:
                 out.append(("KIND-NOT-SEEDABLE", f"{name}: slot {slot} names kind {kind:#x}, not in "
                                                  f"KIND_SEEDABLE_TABLE; the loader would refuse to spawn it"))
+            if slot >= slot_limit:
+                out.append(("SIDECAR-SLOT-UNRESERVED", f"{name}: slot {slot} is not below CAP_SIDECAR_SLOT_LIMIT "
+                                                       f"({slot_limit}), so a whole-table claim can take it first"))
             prev = slot_owner.setdefault(slot, name)
             if prev != name:
                 out.append(("SLOT-COLLISION", f"{prev} and {name} both name cap slot {slot}; give them "
@@ -183,7 +188,7 @@ def check_images(images, budget, seedable):
     return out, info
 
 
-def seeds(images, budget, seedable):
+def seeds(images, budget, seedable, slot_limit):
     """[(tag, needle, expected, images)]: copies of real images, each on one side of a policy's edge.
     A violation must yield `tag` with `needle` in its message; the edge's accepted side must not yield the tag."""
     def patched(data, *edits):
@@ -240,6 +245,8 @@ def seeds(images, budget, seedable):
             ("KIND-NOT-SEEDABLE", "", True, mine((ents_off + 2, "<H", alien))),
             ("SIDECAR-OVERRUN", "", True, mine((count_off, "<Q", ents_size // 16 + 1))),
             ("SIDECAR-OVERRUN", "", False, mine((count_off, "<Q", ents_size // 16))),
+            ("SIDECAR-SLOT-UNRESERVED", "", True, mine((ents_off, "<H", slot_limit))),
+            ("SIDECAR-SLOT-UNRESERVED", "", False, mine((ents_off, "<H", slot_limit - 1))),
             # The same slot under another kind is still one slot.
             ("SLOT-COLLISION", "", True, [(carried.name, carried.data), ("~" + carried.name, patched(
                 carried.data, *[(ents_off + 16 * k + 2, "<H", other) for k in range(count)]))]),
@@ -359,6 +366,7 @@ def main(argv):
     try:
         budget = tree.const([SPAWN_SRC], "BOOT_SPAWN_MIN_FREE_FRAMES")
         seedable = set(tree.array_values([KIND_SRC], "KIND_SEEDABLE_TABLE"))
+        slot_limit = tree.const([CLAIM_SRC], "CAP_SIDECAR_SLOT_LIMIT")
     except RuleError as e:
         print(f"[user-images] FAIL - {e}", file=sys.stderr)
         return 1
@@ -368,14 +376,14 @@ def main(argv):
 
     paths = sorted(image_dir.glob("*.elf")) if image_dir.is_dir() else []
     images = [(p.name, p.read_bytes()) for p in paths]
-    problems, info = check_images(images, budget, seedable)
+    problems, info = check_images(images, budget, seedable, slot_limit)
     scripts = sorted((ROOT / "src/user").glob("*.ld"))
     fixtures = sorted(LD_FIXTURES.glob("*.ld")) if LD_FIXTURES.is_dir() else []
     problems += lint_scripts(scripts, fixtures) + lint_self_test(scripts, fixtures)
 
-    seeded = seeds(images, budget, seedable)
+    seeded = seeds(images, budget, seedable, slot_limit)
     for tag, needle, violating, mutant in seeded:
-        if violating != any(t == tag and needle in m for t, m in check_images(mutant, budget, seedable)[0]):
+        if violating != any(t == tag and needle in m for t, m in check_images(mutant, budget, seedable, slot_limit)[0]):
             problems.append(("SEED", f"a seeded {tag} {needle!r} was {'missed' if violating else 'flagged'}: "
                                      f"the policy {'cannot fail' if violating else 'rejects what it must accept'}"))
 

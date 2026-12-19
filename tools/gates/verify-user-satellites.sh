@@ -53,15 +53,17 @@ for lib in "${LIBS[@]}"; do
     fi
 
     # Several satellites have a lib.pdx; one object directory per library keeps them apart.
+    # Every module under src/ is compiled, a subdirectory's too (libpdx-elevate's src/kernel/).
     out="${WORK}/${lib//\//_}"
-    printf '%s\0' "${src}"/*.pdx \
+    mapfile -d '' -t mods < <(find "${src}" -name '*.pdx' -print0 | sort -z)
+    printf '%s\0' "${mods[@]}" \
       | BUILD_DIR="${out}" python3 -I "${REPO_ROOT}/tools/lib/stale-pdx.py" "${src}" \
       | BUILD_DIR="${out}" xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${src}" \
           >/dev/null 2>&1 || true
 
-    for f in "${src}"/*.pdx; do
-        [[ -e "${f}" ]] || continue
-        base="$(basename "${f}" .pdx)"
+    for f in "${mods[@]}"; do
+        rel="${f#"${src}"/}"
+        base="${rel%.pdx}"
         diag="${out}/${base}.o.diag"
         total=$((total + 1))
 

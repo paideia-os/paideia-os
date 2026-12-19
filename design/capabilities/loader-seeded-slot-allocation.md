@@ -192,16 +192,38 @@ Bands, claimed with `cap_slot_claim_in` over the owner's constants:
 | `SL_GRANT_SLOT_BASE`..`SL_GRANT_SLOT_LAST` | `scanout_grant` (`core/drivers/dpy/scanout.pdx`) |
 | `SVM_CAP_POOL_LO`..`SVM_CAP_POOL_HI` | `sys_vol_mint_body` |
 
-Bands overlap one another and whole-table claimers may land inside any of
-them; claims keep them from sharing a slot, nothing more.
+Bands overlap one another; claims keep two band claimers from sharing a
+slot, nothing more.
 
 Fixed slots are written by number, never claimed: the image sidecars of
 the §3 table, the syscall staging slots (`SYSFB_STAGING_SLOT`,
 `SYSVM_STAGING_SLOT`, `SVM_STAGING_SLOT`, `SDS_STAGING_SLOT`),
 `MBOT_ROOT_VOLUME_CAP_SLOT`, the driver attach slots, `DRV_CHAOS_CAP_*`
-and the boot witnesses. A claim can take a fixed slot that is free at the
-time, and the fixed writer then overwrites it. That hazard predates the
-claim and goes with per-task capability spaces (§4).
+and the boot witnesses.
+
+**Reservation (#2790).** `cap_slot_reserved_until` holds one row per fixed
+slot and per band, each named by the constant its owner declares: the
+sidecar region below `CAP_SIDECAR_SLOT_LIMIT` (`verify-user-images.py`
+keeps every sidecar slot under it), the staging slots,
+`MBOT_ROOT_VOLUME_CAP_SLOT`, the NVMe, xHCI, HID-keyboard and e1000e attach
+slots, `DRV_CHAOS_CAP_*`, and every band above. The whole-table
+`cap_slot_claim` skips them all, so it never takes a slot that a fixed
+writer or a band claimer is owed; `cap_slot_claim_in` ignores the rows,
+because a band claimer owns its band. A new fixed writer or band adds its
+row there. The power window is declared in the leaf
+`core/power/power_slots.pdx`, so naming it does not link the boot image
+into every object that claims.
+
+Left unreserved:
+
+- Boot witnesses that write a literal slot and scrub it before init
+  spawns. They run in sequence on the BSP, so only a claim an earlier
+  witness left live can meet one; the witness slots that stay live
+  (§3 table) lie in the sidecar region or a band.
+- A fixed slot inside a band, against that band's own claimer: the KS
+  band is the NVMe controller slots, and the ES band holds the staging
+  slots and the root volume. Reserving them there would empty the KS
+  band. Per-task capability spaces (§4) remove the overlap.
 
 ---
 

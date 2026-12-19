@@ -162,7 +162,8 @@ unset '__PRE_GATE_PID[build-user]'
 
 # ---------------------------------------------------------------------------
 # Satellites, staged into build/user for userbin_embed.S. Every library builds, linked or not, so
-# symbol drift fails here. No tool links libpdx-elevate: its client objects call kernel-only symbols.
+# symbol drift fails here. No tool links libpdx-elevate yet: its ring-3 client is build-out/*.o,
+# and its src/kernel/ set calls kernel-only symbols.
 SAT_LINK_LIBS=(libpdx-volume libpdx-audit libpdx-argv)
 SAT_STAMP="${BUILD_DIR}/user/.satellites-stamp"
 sat_stale=1
