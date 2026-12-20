@@ -8,6 +8,17 @@
     .ascii "Xen\0"
     .quad _pvh_entry             # 64-bit address
 
+# Where the UEFI stub enters, and the boot_env_t version that entry reads (src/boot/uefi_kload.pdx).
+# e_entry cannot say it: that is _pvh_entry, 32-bit code. QEMU looks notes up by type alone and takes
+# the first match, so this type must differ from 18.
+.section .note.paideia, "a", @note
+    .long 8                      # n_namesz
+    .long 16                     # n_descsz
+    .long 1                      # n_type
+    .ascii "Paideia\0"
+    .quad kernel_main_uefi
+    .quad 1                      # BOOT_ENV_VERSION (src/boot/uefi_env.pdx)
+
 .section .text.boot, "ax", @progbits
 .code32
 

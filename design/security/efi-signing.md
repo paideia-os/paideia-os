@@ -20,7 +20,7 @@ Secure-Boot / PKCS#7 Certificate-Table path. This document describes the
 | ES-D1 | R28 sign-and-verify uses **appended PE sections** (`.pdxsgn`, `.pdxpk`, `.pdxsig`), not the PE Certificate Table | Certificate Table + PKCS#7 wrap requires ASN.1 DER + Authenticode primitives that only land at R32. Appending named sections is a native binutils `objcopy --add-section` operation with no paideia-as encoder dependency. |
 | ES-D2 | Signature bytes are **all-zero** at R28 (dev-bypass) | Mirrors the R25.M5 PdxFS-lite superblock verify convention: proves the pipeline shape without the crypto substrate. Verifier accepts all-zero as "signed (dev-bypass)"; a non-zero sig field under R25.M5 fails verify (real crypto not yet scaffolded to consume it). |
 | ES-D3 | Verification runs **kernel-side, post-handoff** (`src/kernel/boot/verify_self.pdx`) | The stub is a 3-kilobyte merged translation unit under active flux; growing it with verify + UART logic would multiply the surface area of that file. The kernel already has UART and the boot_env_t handoff carries `image_base` / `image_size` — the verify code drops in naturally after `uefi_physmap_seed_alloc`. |
-| ES-D4 | Section RVAs are **fixed** (`0xd000`, `0xe000`, `0xf000`) — the verifier hardcodes them | Avoids a PE section-table walker in the kernel (~200 lines of parser code that only exists to look up three known names). The stub's existing sections occupy `0x1000..0xc110` and `SectionAlignment` is `0x1000`, so `0xd000+` is the natural next slot. The tool and the verifier agree via three compile-time constants. |
+| ES-D4 | Section RVAs are **fixed** (`VERIFY_SELF_PDXSGN_RVA` and its two siblings) — the verifier hardcodes them | Avoids a PE section-table walker in the kernel. They leave the stub room to grow; `sign-efi.sh` refuses a stub that reaches the first of them. |
 | ES-D5 | Enforcement is **log-only** at R28 (`VERIFY_SELF_ENFORCE = 0`) | R28 lands the pipeline; R33 flips enforcement on when the KEK-enrollment ceremony is complete. An unsigned image at R28 boots normally with a warning line; at R33 it will halt with a panic. |
 
 ---
@@ -31,14 +31,12 @@ Secure-Boot / PKCS#7 Certificate-Table path. This document describes the
 image_base +          section     size      contents
  -----------------    -------     ----      --------
  0x00000000           MZ/PE       ~3 KiB    unsigned stub bytes (unchanged)
- 0x0000d000           .pdxsgn     32 B      trailer: magic + metadata
- 0x0000e000           .pdxpk      1952 B    ML-DSA-65 public key (FIPS 204 §5.4)
- 0x0000f000           .pdxsig     3309 B    ML-DSA-65 signature (FIPS 204 §5.4)
+ 0x00020000           .pdxsgn     32 B      trailer: magic + metadata
+ 0x00021000           .pdxpk      1952 B    ML-DSA-65 public key (FIPS 204 §5.4)
+ 0x00022000           .pdxsig     3309 B    ML-DSA-65 signature (FIPS 204 §5.4)
 ```
 
-Signed image `SizeOfImage` = `0x10000` (0xf000 + section-aligned 3309-byte
-payload rounds up to 0x10000). The verifier's bounds gate checks
-`image_size >= 0x10000` before touching any of the three section regions.
+The verifier reads none of the three unless `image_size` is at least `VERIFY_SELF_MIN_IMAGE_SIZE`.
 
 ### `.pdxsgn` trailer layout (32 bytes)
 
@@ -88,9 +86,9 @@ crypto primitive.
              |
              v
    +-------------------+
-   |  objcopy          |     --add-section .pdxsgn=... (VMA=0xd000)
-   |  --add-section    |     --add-section .pdxpk=...  (VMA=0xe000)
-   |  x3               |     --add-section .pdxsig=... (VMA=0xf000)
+   |  objcopy          |     --add-section .pdxsgn=... (VMA=0x20000)
+   |  --add-section    |     --add-section .pdxpk=...  (VMA=0x21000)
+   |  x3               |     --add-section .pdxsig=... (VMA=0x22000)
    |                   |     --set-section-flags each = alloc,readonly,load,contents,data
    +---------+---------+
              |
@@ -120,7 +118,7 @@ BOTH ESP paths (`/EFI/BOOT/BOOTX64.EFI` and `/EFI/PAIDEIA/PAIDEIA.EFI`).
              |
              v
    +-------------------+
-   |  bounds gate      |     image_size >= 0x10000 ?
+   |  bounds gate      |     image_size >= 0x23000 ?
    +----+---------+----+     no -> UNSIGNED (safe: never reads past image)
         |         |
        yes       fail
@@ -136,7 +134,7 @@ BOTH ESP paths (`/EFI/BOOT/BOOTX64.EFI` and `/EFI/PAIDEIA/PAIDEIA.EFI`).
         v              |
    +----+---------+    |
    | [image_base+ |    |
-   |   0xd000] == |----+  no
+   |  0x20000] == |----+  no
    | 0x31304E4753 |
    |   584450 ?   |
    +----+---------+
@@ -144,9 +142,9 @@ BOTH ESP paths (`/EFI/BOOT/BOOTX64.EFI` and `/EFI/PAIDEIA/PAIDEIA.EFI`).
         v
    +----+---------+
    | sig-all-zero |
-   | 414 qwords   |     OR-fold [image_base + 0xf000 .. + 0x10000)
+   | 414 qwords   |     OR-fold [image_base + 0x22000 .. + 0x23000)
    | starting at  |     any bit set -> unsigned
-   | 0xf000       |
+   | 0x22000      |
    +----+---------+
         | pass
         v
@@ -170,12 +168,7 @@ in shape to `kernel_main_uefi`'s own banner print (16550D §3.4 THRE-poll
 - Sig bytes all-zero (dev-bypass); PK all-zero (fixture at
   `assets/keys/paideia-root-dev.pub`).
 - Log-only (`VERIFY_SELF_ENFORCE = 0`).
-- Blocked-in-runtime: end-to-end log line requires the UEFI-to-kernel
-  ELF loader that R28+ still lacks (the stub currently push-rets to a
-  symbolic LMA that no LoadImage has staged). The verify_self symbol
-  is linked into `kernel.elf`; `objdump -d` confirms `kernel_main_uefi`
-  calls it. See `src/kernel/kernel_main_uefi.pdx` L52-63 for the
-  execution-context caveat that governs when this path becomes live.
+- Runs on UEFI boots: the stub loads `kernel.elf` and `kernel_main_uefi` calls `verify_self`.
 
 ### R32 (crypto substrate)
 - Real ML-DSA-65 keygen + sign + verify primitives.

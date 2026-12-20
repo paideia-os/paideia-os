@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 # ESP Layout — T14 boot wave M6 firmware bundling
 
-**Status:** Partial — landed: the ESP tree (`tools/image/mkimage.sh`) and the manifest path from stub to loader (`firmware_load_all_from_manifest`); signatures are a dev bypass and the stub does not load `kernel.elf`; open: #2843 (signatures), #2858 (`kernel.elf`)
+**Status:** Partial — landed: the ESP tree (`tools/image/mkimage.sh`), `kernel.elf` from the ESP to its entry (§8) and the manifest path from stub to loader (`firmware_load_all_from_manifest`); open: #2843 (signatures are a dev bypass)
 **Scope:** Canonical on-ESP directory + file layout that the UEFI stub
 (`src/boot/uefi_stub.pdx`), the R111.M7-025 image builder
 (`tools/image/mkimage.sh`), and the kernel-side blob loader (R111.M6-022+ —
@@ -19,7 +19,7 @@ firmware manifest across ExitBootServices.
   signed artifacts — the manifest's future signature algorithm).
 - `src/boot/uefi_env.pdx` (the `boot_env_t` layout the two new
   `+120 / +128` slots extend).
-- `src/boot/uefi_stub.pdx` §efi_load_initrd (the SFS+Open+Read
+- `src/boot/uefi_stub.pdx` §efi_load_file (the SFS+Open+Read
   pattern this milestone parallels for the manifest load).
 - `src/kernel/boot/witness/rootfs_mount_witness.pdx` (the mirror
   witness pattern for the manifest witness).
@@ -46,7 +46,7 @@ mutations happen at image-build time in `tools/image/mkimage.sh`
 The manifest itself lands as `/paideia/firmware/manifest.pdxsig`.
 The UEFI stub loads it into an `EfiLoaderData` pool alloc pre-EBS via
 the same `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` chain that
-`efi_load_initrd` uses for the rootfs blob, latches
+`efi_load_file` uses for the rootfs blob, latches
 `(pool_pa, file_size)` into two new `boot_env_t` slots at `+120` /
 `+128`, and the kernel-side witness
 (`src/kernel/boot/witness/fw_manifest_witness.pdx`, added in this
@@ -72,7 +72,7 @@ The complete on-ESP tree the image builder produces:
 /EFI/BOOT/BOOTX64.EFI               <- paideia bootloader (uefi_stub.pdx PE emit)
 /EFI/PAIDEIA/
     PAIDEIA.EFI                      <- second copy of the bootloader
-    kernel.elf                       <- paideia-os kernel; no loader reads it yet (below)
+    kernel.elf                       <- paideia-os kernel (§8)
     rootfs.pdxfs                     <- R111.M3-013 (paideia-os #2365) rootfs blob
 /paideia/firmware/
     microcode/
@@ -95,10 +95,7 @@ Rationale for the split between `/EFI/PAIDEIA/` and
   UEFI firmware itself understands and what `\EFI\BOOT\BOOTX64.EFI`
   will find via `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` on the same volume
   handle the firmware launched us from.  The stub opens
-  `rootfs.pdxfs` here (`efi_load_initrd`).  It does not load
-  `kernel.elf` yet: `efi_finalize_and_handoff` jumps to the
-  `_kernel_main_uefi_pa` placeholder.  `kernel.elf` sits beside the
-  rootfs for the ELF loader that will replace that placeholder.
+  `kernel.elf` (§8) and `rootfs.pdxfs` here.
 
 - **`/paideia/firmware/`** is a lowercase paideia-native tree that
   sits under the volume root, outside the `/EFI/` reserved space
@@ -283,10 +280,10 @@ boot_env_t layout (256 B, 32-byte aligned) — updated for R111.M6-022:
   +88     4     efi_memmap_desc_size       R19.M2-003 efi_get_memory_map
   +92     4     efi_memmap_desc_ver        R19.M2-003 efi_get_memory_map
   +96     8     runtime_services_pa        R19.M4 finalizer ([ST+88])
-  +104    8     initrd_pa                  R111.M3-013 efi_load_initrd    <- was reserved
-  +112    8     initrd_size                R111.M3-013 efi_load_initrd    <- was reserved
-  +120    8     fw_manifest_pa             R111.M6-022 efi_load_fw_manifest  <- NEW
-  +128    8     fw_manifest_size           R111.M6-022 efi_load_fw_manifest  <- NEW
+  +104    8     initrd_pa                  efi_load_file (rootfs)
+  +112    8     initrd_size                efi_load_file (rootfs)
+  +120    8     fw_manifest_pa             efi_load_file (manifest)
+  +128    8     fw_manifest_size           efi_load_file (manifest)
   +136  120     _reserved                  future R111+ additions            <- was 136 B
                                                                                 @ +120
 ```
@@ -297,15 +294,8 @@ extend the R111.M3-013 pattern of carving from the reserved tail
 front — total struct size stays 256 B, and the reserved tail shrinks
 from 136 B @ +120 (post-M3-013) to 120 B @ +136 (post-M6-022).
 
-**Producer discipline:** `efi_load_fw_manifest` runs in `efi_main`
-between `efi_load_initrd` and `efi_tcg2_measure_kernel`.  On success
-it latches `(pool_pa, file_size)` into the two module-level
-scratches `_efi_fw_manifest_pa` / `_efi_fw_manifest_size` and the
-Phase-1 finalizer copies them into `_boot_env` at `+120` / `+128`
-alongside the M3-013 initrd slots.  On any failure (no SFS on the
-device handle, path missing, `GetInfo` refused, `AllocatePool`
-refused, short read) the two scratches stay at `.bss` zero and the
-finalizer stores zeros — the kernel-side witness then emits
+**Producer discipline:** `efi_main` loads the kernel first, then the rootfs and the manifest. A file that
+is missing or cannot be read leaves both of its slots 0, and the kernel-side witness then emits
 `FW MANIFEST NONE`.
 
 **Zero-means-none invariant:** every consumer (the kernel-side
@@ -320,80 +310,15 @@ same invariant `initrd_pa` established at R111.M3-013.
 
 ## 4. UEFI stub load path
 
-`efi_load_fw_manifest(device_handle)` — a new SysV `@no_frame`
-lambda in `src/boot/uefi_stub.pdx` that mirrors `efi_load_initrd`'s
-seven-step pattern with three differences:
+`efi_load_file(device, path, out)` in `src/boot/uefi_stub.pdx` reads every file the stub takes from the
+ESP, through `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` on the LoadedImage's `DeviceHandle`. It stores
+`{physical address, bytes}` or leaves both 0.
 
-1. **Different fixed path** — `L"\paideia\firmware\manifest.pdxsig"`
-   (`_efi_fw_manifest_path : [u16; 34]`, NUL-terminated per UEFI
-   2.10 §13.5.2) instead of `L"\EFI\PAIDEIA\rootfs.pdxfs"`.
-
-2. **Different latch slots** — `_efi_fw_manifest_pa` /
-   `_efi_fw_manifest_size` instead of `_efi_initrd_pa` /
-   `_efi_initrd_size`.
-
-3. **Separate per-op scratch** — `_efi_fw_manifest_file_handle`,
-   `_efi_fw_manifest_pool_buf`, `_efi_fw_manifest_info_scratch[512]`,
-   `_efi_fw_manifest_info_size`, `_efi_fw_manifest_read_size`.
-   Notably NOT reusing the M3-013 initrd scratches — a shared scratch
-   would couple two loaders' failure modes (a garbage-tail in the
-   initrd scratch could leak into the manifest info parse) which is
-   exactly the corruption class the M3-013 landing was written to
-   avoid.
-
-Load chain (each step identical to `efi_load_initrd` up to the fixed
-path + latch slot substitutions):
-
-1. `OpenProtocol(DeviceHandle, SFS_GUID, 0, 0, BY_HANDLE_PROTOCOL=1)`
-   — the SFS interface is re-obtained on this invocation.  UEFI 2.10
-   §7.3.9 permits repeated `BY_HANDLE_PROTOCOL` opens on the same
-   handle; firmware returns the same interface pointer, and no
-   `CloseProtocol` pair is required.  A shared SFS latch across the
-   two loaders would be a micro-optimization that isn't worth
-   coupling the two failure paths.
-
-2. `sfs->OpenVolume(sfs, &root_out)` — vtable +8.
-
-3. `root->Open(root, &file_out, path, MODE_READ=1, attributes=0)` —
-   vtable +8; 5-arg MS x64 with `[rsp+32]=attributes`.
-
-4. `file->GetInfo(file, &FILE_INFO_GUID, &info_size, buffer)` —
-   vtable +64; reset `_efi_fw_manifest_info_size` to 512 before the
-   call; on success extract `FileSize` from `_efi_fw_manifest_info_
-   scratch + 8`.  Guard against zero-length manifest (treat as
-   NONE).
-
-5. `BS->AllocatePool(EfiLoaderData=2, size, &pool_buf)` — vtable
-   +64 on the BS table.  `EfiLoaderData` survives ExitBootServices.
-
-6. `file->Read(file, &read_size, pool_buf)` — vtable +32;
-   `_efi_fw_manifest_read_size` preloaded to `FileSize`.
-
-7. Short-read guard: `cmp read_size, FileSize; jne bail` — a partial
-   read would leave garbage tail in the pool alloc (AllocatePool
-   does not zero-init per UEFI 2.10 §7.2.4).
-
-On success: latch `_efi_fw_manifest_pa = _efi_fw_manifest_pool_buf`,
-`_efi_fw_manifest_size = FileSize`.  On any bail: xor-store zero to
-both latches (defensive against partial-success writing the pool-buf
-latch before Step 6/7 failed).
-
-Alignment ledger identical to `efi_load_initrd`'s 4-callee-save-push
-prologue.  Labels prefixed `elm_` (mirroring `eli_` for
-efi_load_initrd) — grep audit 2026-09-07: no `elm_` hits anywhere
-else in `src/`.
-
-Call-site placement in `efi_main`: after `efi_load_initrd` returns
-(the LoadedImage DeviceHandle is still latched in
-`_efi_last_opened_interface + 24`, and no intervening firmware call
-has invalidated it).  This ordering is deterministic — the manifest
-loader always runs whether or not the initrd loader succeeded, so a
-missing rootfs blob does not gate the manifest load, and vice versa.
-
-Finalizer wiring: `efi_finalize_and_handoff` Phase 1 gains two
-additional `mov [rdi + 120], rax` / `mov [rdi + 128], rax` stores
-right after the M3-013 initrd stores at `+104` / `+112`, before the
-Phase-2 memmap / EBS retry loop begins.
+- Buffers are `EfiLoaderData` pages below 4 GiB: the kernel's own page tables map no more than that, and
+  its frame pool takes only conventional memory.
+- Each `Read` asks for at most 1 MiB, because some firmware fails larger ones, and a short read continues.
+- `DeviceHandle` is kept in a register across the loads. Every `OpenProtocol` overwrites
+  `_efi_last_opened_interface`.
 
 ---
 
@@ -486,3 +411,36 @@ implement its consumers:
 Each of the above lands with its own golden update and fingerprint
 allowlist entry as needed; this document is amended in-place with a
 brief "landed X on <date>" note per row rather than rewritten.
+
+---
+
+## 8. Loading `kernel.elf`
+
+`efi_load_kernel` runs before the stub leaves boot services, so every failure is printed on COM1 and on
+the screen, and halts. `src/boot/uefi_kload.pdx` holds the parts that call no firmware; host tests run
+them (`tests/boot/uefi_kload_l1.pdx`).
+
+1. **Read** the file into one buffer. The bytes checked, measured and copied are that buffer.
+2. **Check** it (`uefi_kload_check`). The file comes from removable media, so nothing in it is used before
+   this passes. The `UKL_E_*` constants list the refusals; the stub prints the number.
+3. **Claim** the physical range its `PT_LOAD`s span, `p_memsz` included (`efi_claim_range`).
+4. **Measure** the buffer into PCR 4 if there is a TPM.
+5. After `ExitBootServices`: switch to the stub's own page tables and stack, copy the segments down, zero
+   `.bss`, enter the kernel (`efi_enter_kernel`).
+
+**Why copy down after ExitBootServices.** The kernel is linked at fixed low physical addresses, and
+firmware uses some of them: OVMF unpacks its DXE volume at 9-24 MiB. `AllocateAddress` over the whole range
+therefore fails. The stub claims the free pieces, leaves boot-services memory alone until it is ours, and
+refuses if the range holds memory firmware keeps afterwards (reserved, runtime, ACPI) or no RAM.
+
+**S3 under QEMU.** With S3 enabled, OVMF keeps ACPI NVS at 8-9 MiB for resume, so the stub refuses and
+names the address. The QEMU profiles disable S3, as libvirt does by default. Overwriting ACPI NVS is not
+an option on real machines: SMM and AML may read it.
+
+**Why an ELF note gives the entry.** `e_entry` is `_pvh_entry`, 32-bit code for QEMU's `-kernel`. A symbol
+lookup needs `.symtab`, which a stripped kernel lacks. An address patched into the stub ties it to one
+kernel build. The note (`.note.paideia`, `boot_stub.S`) carries the entry's address and the `boot_env_t`
+version it reads, so a stub refuses a kernel it cannot hand over to, and neither depends on the other's build.
+
+**The handoff block** (`HANDOFF_*`, `uefi_stub.pdx`) is loader data below 4 GiB, outside the range: page
+tables, `boot_env_t`, the final memory map and a 128 KiB stack, which the kernel's boot thread keeps.

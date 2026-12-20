@@ -8,10 +8,10 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 334 | 179,898 |
+| `src/kernel/core/drivers` | 334 | 179,897 |
 | `src/kernel/core/cap` | 180 | 163,904 |
 | `src/user` | 148 | 125,198 |
-| `src/kernel/boot` | 122 | 59,948 |
+| `src/kernel/boot` | 122 | 59,929 |
 | `src/kernel/core/fs` | 71 | 33,346 |
 | `src/kernel/core/syscall` | 96 | 26,623 |
 | `src/kernel/core/ipc` | 60 | 23,325 |
@@ -24,7 +24,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/sched` | 33 | 6,664 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
 | `src/kernel/core/pds` | 8 | 6,157 |
-| `src/kernel/core/mm` | 36 | 5,394 |
+| `src/kernel/core/mm` | 36 | 5,396 |
 | `src/kernel/core/pci` | 10 | 4,986 |
 | `src/kernel/core/term` | 5 | 4,862 |
 | `src/kernel/core/user` | 18 | 4,142 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1395 | 791,680 |
-| tests | 563 | 158,127 |
+| **src total** | 1396 | 791,381 |
+| tests | 565 | 158,952 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 493 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 494 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 89 (24 in the push gate) |
@@ -86,13 +86,13 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 | `generated.tsv` | 4 |
 | `relocs.tsv` | 5 |
 | `extern-rows.tsv` | 7 |
-| `fingerprint-allowlist.tsv` | 265 |
+| `fingerprint-allowlist.tsv` | 263 |
 
 Baselines (may only shrink):
 
 | File | Rows |
 |---|---:|
-| `stack-abi-baseline.tsv` | 1263 |
+| `stack-abi-baseline.tsv` | 1262 |
 | `stack-abi-satellites.tsv` | 64 |
 | `effect-rows-baseline.tsv` | 269 |
 | `l1-kernel-xfail.tsv` | 8 |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 868 files, 276,147 lines.
+Design docs: 868 files, 276,098 lines.

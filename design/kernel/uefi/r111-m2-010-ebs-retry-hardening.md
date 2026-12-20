@@ -34,7 +34,7 @@ UEFI-spec discipline:
 |-------------------|--------------------|-------------------|
 | Attempt cap       | 3                  | **4** (Insyde retry-depth empirical) |
 | Retry condition   | any non-zero       | **only `EFI_INVALID_PARAMETER`** |
-| Non-retriable status | retried (up to 3× wasted) | immediate bail via `efi_panic_on_fatal` (pre-R111 error path preserved) |
+| Non-retriable status | retried (up to 3× wasted) | stops with `UEFI EBS FAIL last_status=0x<hex>` on COM1; ConOut is not called after an attempt |
 | Success telemetry | none               | COM1 fingerprint `UEFI EBS OK attempts=<n>` |
 | Failure telemetry | ConOut only (`_panic_ebs_msg`) | COM1 fingerprint `UEFI EBS FAIL exhausted=4 last_status=0x<hex>` |
 

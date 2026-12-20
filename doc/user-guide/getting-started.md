@@ -507,24 +507,11 @@ sudo dnf install edk2-ovmf     # Fedora
 sudo pacman -S edk2-ovmf       # Arch
 ```
 
-**Current expected fingerprint (R19.M5):** the single line
-`paideia boot: entry ok`, the `boot_uefi_ovmf` row's golden
-(`tests/expected-r19-ovmf.golden`). This is
-`efi_main`'s `ConOut->OutputString` banner — proof the stub loaded and
-ran under OVMF's boot services. The stub's finalizer then jumps to the
-LMA-resolved `kernel_main_uefi`, but at M5 nothing has loaded
-`kernel.elf` into memory at that physical address (the ESP carries the
-ELF at `/EFI/PAIDEIA/kernel.elf` for the *future* R20 loader to consume, not
-M5 itself), so the CPU runs off the rails into firmware data and OVMF's
-own exception handler eventually catches a `#UD`/`#GP`/`#PF`. That is
-the correct, fully-expected M5 outcome — not a regression. Once the R20
-ELF loader lands, the deeper marker `UEFI kernel_main entered` goes into
-that golden.
+**Expected:** the stub loads `kernel.elf` from the ESP, hands over, and the kernel boots to the shell
+prompt. The lines are in `tests/expected-r19-ovmf.golden`; `design/boot/esp-layout.md` describes the loader.
 
-This is opt-in in the pre-push hook (`.githooks/pre-push`) behind
-`PAIDEIA_UEFI_OVMF=1` — set it before pushing to gate on the OVMF
-fixture; unset (the default), OVMF is skipped so a host without the
-firmware package installed is never blocked.
+The pre-push hook (`.githooks/pre-push`) runs it on every push. A host without the
+OVMF firmware skips it, and `PAIDEIA_UEFI_OVMF=0` turns it off.
 
 ---
 

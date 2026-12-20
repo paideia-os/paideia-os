@@ -41,6 +41,7 @@ SECTIONS
     .rodata.boot   : ALIGN(8)  { *boot_stub.o(.rodata.boot) }       :text_low
     .bss.boot      : ALIGN(4K) { *boot_stub.o(.bss.boot) }          :text_low
     .note.PVH-boot : ALIGN(4)  { KEEP(*(.note.PVH-boot)) }          :text_low :note
+    .note.paideia  : ALIGN(4)  { KEEP(*(.note.paideia)) }           :text_low :note
 
     _kernel_phase1_end = .;
 

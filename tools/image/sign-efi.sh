@@ -11,9 +11,9 @@ set -euo pipefail
 PDX_PK_BYTES=1952
 PDX_SIG_BYTES=3309
 PDX_TRAILER_BYTES=32
-PDXSGN_VMA=0xd000
-PDXPK_VMA=0xe000
-PDXSIG_VMA=0xf000
+PDXSGN_VMA=0x20000
+PDXPK_VMA=0x21000
+PDXSIG_VMA=0x22000
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 IN="" OUT="" PK="${REPO_ROOT}/assets/keys/paideia-root-dev.pub"
@@ -36,6 +36,9 @@ case "$(file -b "${IN}")" in
     *"PE32+ executable (EFI application) x86-64"*) ;;
     *) fail 3 "${IN} is not a PE32+ EFI application: $(file -b "${IN}")" ;;
 esac
+# Sections loaded at the same address overwrite each other, and no tool objects.
+IMAGE_END="$(objdump -p "${IN}" | awk '$1 == "SizeOfImage" {print $2}')"
+(( 0x${IMAGE_END:-ffffffff} <= PDXSGN_VMA )) || fail 1 "${IN} ends at RVA 0x${IMAGE_END}, past .pdxsgn at ${PDXSGN_VMA}; move the three sections here and in verify_self.pdx"
 PK_SIZE="$(stat -c %s "${PK}")"
 [[ "${PK_SIZE}" -eq "${PDX_PK_BYTES}" ]] || fail 1 "PK file is ${PK_SIZE} bytes, expected ${PDX_PK_BYTES}"
 

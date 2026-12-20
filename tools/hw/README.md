@@ -99,11 +99,11 @@ Before committing:
 
 ## 4. Hardware smokes
 
-Status as of 2026-12-17.
+Status as of 2026-12-20.
 
 | Target | What to run | Pass fingerprint | Status |
 |---|---|---|---|
-| UEFI boot to shell | §1, then §2 | Every line of `tests/expected-t14-fidelity.golden`, in order | Blocked: the UEFI stub does not load `kernel.elf` yet. Under OVMF the boot stops with #UD right after `UEFI EBS OK`. Never run on hardware. |
+| UEFI boot to shell | §1, then §2 | Every line of `tests/expected-t14-fidelity.golden`, in order | Not run on hardware. The stub loads `kernel.elf` and enters it; a refusal is printed on the screen as `paideia boot: FAIL ...`. |
 | NVMe attach and first read | Boot as in §2 | `tag_nvme_attach_ok`, then `tag_nvme_smoke` (`src/kernel/core/klog/keys.pdx`) | Blocked by the boot row. NVMe I/O queues are not created at boot yet, so expect `tag_nvme_smoke_skip`. |
 | xHCI and USB keyboard attach | Boot as in §2 with the external keyboard plugged in | `tag_xhci_attach_ok`, `tag_hid_kbd_attach_ok` (`keys.pdx`) | Blocked by the boot row. Key presses do not reach the shell yet: nothing calls the HID report path at runtime. |
 | VMD refusal | Boot as in §2, first with VMD enabled, then disabled | Enabled: `tag_vmd_boot_refused`. Disabled: `tag_vmd_clear` (`src/kernel/devices/vmd/vmd_detect.pdx`) | Blocked by the boot row. |

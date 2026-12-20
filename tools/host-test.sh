@@ -45,6 +45,8 @@ if [[ "${1:-}" == --gated ]]; then
     # The host formatter against the library it links and the kernel validators that must accept its images.
     want mkfs-pdxb && suite --any-row --name mkfs-pdxb --src "${REPO_ROOT}/src/tools/mkfs-pdxb" \
         --src "${REPO_ROOT}/tools/user/libpdx-volume/src" --src "${REPO_ROOT}/src/kernel" "${REPO_ROOT}"/tests/tools/mkfs_pdxb/*.pdx
+    # The UEFI stub's firmware-free half. --any-row is off: nothing here may touch the machine.
+    want uefi-boot && suite --name uefi-boot --src "${REPO_ROOT}/src/boot" "${REPO_ROOT}"/tests/boot/*_l1.pdx
     # Every kernel witness, linked against the whole kernel archive; the xfail file is a ratchet.
     want kernel && suite --any-row --xfail "${REPO_ROOT}/tools/gates/rules/l1-kernel-xfail.tsv" --src "${REPO_ROOT}/src/kernel" \
         $(find "${REPO_ROOT}/tests/kernel" -name '*.pdx' -not -path '*/drivers/elaborator/*' \

@@ -48,7 +48,8 @@ mkdir -p "${BUILD_DIR}"
 [[ -f "${NVME_IMG}" ]] || truncate -s 16M "${NVME_IMG}"
 
 QEMU_ARGS=(
-    -machine q35 -cpu "${T14_CPU}" -smp 4 -m 8G "${FIRMWARE_ARGS[@]}"
+    # S3 off for the reason tools/smoke/qemu.sh gives.
+    -machine q35 -global ICH9-LPC.disable_s3=1 -cpu "${T14_CPU}" -smp 4 -m 8G "${FIRMWARE_ARGS[@]}"
     -display none -serial stdio -no-reboot
     # intremap=on so the kernel's MSI-X interrupt-remapping path finds a DMAR to use.
     -device "intel-iommu,intremap=on,caching-mode=on"
