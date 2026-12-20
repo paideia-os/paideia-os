@@ -1,6 +1,6 @@
 # PaideiaOS MASTER_PLAN — MECE Breadth-First Ecosystem Implementation Plan
 
-**Status:** DRAFT, awaiting user confirmation before any execution.
+**Status:** SUPERSEDED 2026-12-20 by `design/roadmap/ecosystem-plan-2026-12.md`; kept as history. Was: DRAFT, awaiting user confirmation before any execution.
 **Date drafted:** 2026-09-03.
 **Vantage:** Post `R91-XREPO.M1` (satellites produce runnable ELFs, 0 unresolved refs), post `libpdx-argv v1.1.0` cascade (nine real consumers), monorepo at 0 open issues. Both wave-plan artefacts (`design/roadmap/next-wave-synthesis.md` for the 581 driver+GUI issues; `design/roadmap/persistent-home-wave.md` for the R106–R109 multi-user substrate) are frozen and cross-referenced.
 **Scope:** 47 GitHub repos in the `paideia-os` org, ~470 open issues today, ~581 next-wave issues to be filed, four cascade waves (Wave 0 through Wave 3), two coordinated cross-repo cascades (R106–R109 persistent-home, R110-XREPO semantic-pipe 2.0), an estimated 6–8 weeks wall-clock at the current continuous-loop tempo.
