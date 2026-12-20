@@ -30,8 +30,15 @@ InitCap (16 bytes, natural 8-byte alignment)
   +2    u16 kind            (KIND_* value — matches src/kernel/core/cap/kind.pdx)
   +4    u32 rights          (RIGHTS_* mask — matches src/kernel/core/cap/rights.pdx)
   +8    u64 target_ptr      (kind-specific; e.g. for KIND_IPC_ENDPOINT: endpoint tail per kind_endpoint.pdx,
-                             a badge in [62:32], and EP_FRESH_ID as the id for a fresh endpoint of the task's own)
+                             a badge in [62:32], and EP_FRESH_ID as the id for a fresh endpoint of the task's own;
+                             for any kind, KSVC_REF (bit 63) with a ksvc index in [15:0] names a kernel service)
 ```
+
+The loader admits a sidecar only whole, against the tier it gives the image
+(`design/capabilities/per-task-cspace.md` §Authenticating sidecars): `EP_FRESH` is any tier's, a `KSVC_REF`
+entry follows `KSVC_POLICY` (`src/kernel/core/cap/ksvc.pdx`), and any other entry its kind's
+`KIND_SEEDABLE_TIER`. `init_caps_validate` skips its kind check for a `KSVC_REF` entry, whose kind must be the
+policy's instead (the root volume's `KIND_VOLUME` is no directly seedable kind). A refusal is `-EPERM` (or `-EBUSY` for a held singleton) from `execve`.
 
 The 16-byte record is intentionally sized to a power of two so a
 count × 16 stride computation is a single left-shift. All fields are

@@ -178,20 +178,20 @@ The tmpfs arm (backend_id=0) has no authority gate. The block arm
 - the slot reaches its row only through `volume_row_of_slot` (a live
   `KIND_VOLUME`), and the cap must carry `R_VOL_INVOKE`, the right both
   volume-mint syscalls grant; otherwise `SYS_MOUNT_ENODEV`;
-- the caller must hold it: `cap_owner_get(slot) == cap_owner_caller_key()`;
-  otherwise `PDXB_MOUNT_CAP_DENIED` (0xFFFFE621), forwarded as is.
+- the caller must hold it: a `CS_PRIVATE` caller's handle is that proof, a
+  `CS_VIEW` caller must own the row (`cap_owner_get(slot) ==
+  cap_owner_caller_key()`), and kernel context acts on any; a kernel-held cap
+  is refused. Otherwise `PDXB_MOUNT_CAP_DENIED` (0xFFFFE621), forwarded as is.
 
-One kernel-held cap passes without an owner match: the boot's root
-volume's (slot 176, `CAP_OWNER_NONE`). No task can hold it — `KIND_VOLUME`
-is not loader-seedable and nothing claims slot 176 — and that volume is
-every task's root filesystem, which the boot mounted and keeps for the
-whole boot; binding it gives no task more than the namespace already
-promises them all. Any other kernel-held volume cap is refused.
+The boot's root volume cap (slot 176) is kernel-held (`CAP_OWNER_KERNEL`). A
+task reaches it through its own copy, `KSVC_ROOT_VOLUME`, which only a sealed
+`/bin` image may ask for (`design/capabilities/per-task-cspace.md`
+§Kernel-held caps).
 
 A root the boot leaves locked (`PDXB ROOT LOCKED`) keeps that standing:
 `mount_bootstrap` mints its cap at slot 176 all the same, and
-`pdxb_boot_volume_row` names it until its row is reused. Any task may then
-mount it below the tmpfs `/`, but only once keyd has sealed its K_blk;
+`pdxb_boot_volume_row` names it until its row is reused. A holder of its
+`KSVC_ROOT_VOLUME` copy may then mount it below the tmpfs `/`, but only once keyd has sealed its K_blk;
 before that the mount is `PDXB_VOLUME_LOCKED`. `vol_header` (sysno 151)
 uses this gate too.
 

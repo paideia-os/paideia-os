@@ -10,6 +10,12 @@
            CS_PRIVATE. A CS_VIEW slot is a row: no two images name one (the loader refuses the second seed at
            boot), and each is below CAP_SIDECAR_SLOT_LIMIT, the bound whole-table claims keep clear of.
            A CS_PRIVATE slot is an index of the image's own cspace: below CSPACE_SLOTS, each named once.
+  tier     each entry is within the tier the loader gives the image (per-task-cspace.md §Authenticating sidecars):
+           T0 embedded and boot-spawned, T1 seeded into /bin by the kernel, T2 written to /bin by init. An image
+           that ships nowhere has no tier and is not checked.
+           EP_FRESH is any tier's; a KSVC_REF entry names a KSVC_POLICY service of its kind (SVC-UNKNOWN) within
+           that service's tier, and as init_caps_validate does, skips KIND-NOT-SEEDABLE; any other entry stays
+           within its kind's KIND_SEEDABLE_TIER (SIDECAR-TIER).
 Every policy also runs against a seeded violation of a real image, so a policy that cannot fail fails the gate.
 
 Usage: verify-user-images.py [<image-dir>]
@@ -31,6 +37,11 @@ KIND_SRC = "src/kernel/core/cap/kind.pdx"
 SPAWN_SRC = "src/kernel/core/loader/boot_spawn.pdx"
 CLAIM_SRC = "src/kernel/core/cap/slot_claim.pdx"
 CSPACE_SRC = "src/kernel/core/cap/cspace_handles.pdx"
+KSVC_SRC = "src/kernel/core/cap/ksvc.pdx"
+BIN_SEEDS_SRC = "src/kernel/boot/witness/bin_seeds.pdx"
+KERNEL_EMBED = "tools/build/userbin_embed.S"      # in the kernel image: T0, or T1 once bin_seeds writes it to /bin
+INIT_EMBED = "tools/build/init_userbin_embed.S"   # written to /bin by init in ring 3: T2
+KSVC_REF = 1 << 63
 LD_FIXTURES = ROOT / "tests/linker/fixtures/rule3"
 
 
@@ -126,7 +137,48 @@ class Elf:
 
 # ---------------------------------------------------------------------------- image policies
 
-def check_images(images, budget, seedable, slot_limit, cspace_slots):
+def image_tiers(root):
+    """{elf name: the least trusted tier any of its shipping paths gives it}."""
+    seeded = set(re.findall(r"\b(_\w+_bin_start)\b", (root / BIN_SEEDS_SRC).read_text()))
+    tiers = {}
+    for src, ring3 in ((KERNEL_EMBED, False), (INIT_EMBED, True)):
+        for sym, name in re.findall(r"^(_\w+_bin_start):\s*\n\s*\.incbin\s+\"build/user/([^\"]+)\"",
+                                    (root / src).read_text(), re.M):
+            tier = 2 if ring3 else 1 if sym in seeded else 0
+            tiers[name] = max(tiers.get(name, 0), tier)
+    return tiers
+
+
+def tier_of(name, tiers):
+    """A seeded copy named ~t<N>~... is tier N; an image that ships nowhere has none (None)."""
+    m = re.match(r"~t(\d)~", name)
+    return int(m.group(1)) if m else tiers.get(name)
+
+
+def check_tier(name, tier, slot, kind, target, tiering):
+    """[(tag, message)] for one sidecar entry against the image's tier."""
+    seed_tier, policy = tiering
+    if target & KSVC_REF:
+        idx = target & 0xFFFF
+        pol = policy[idx] if idx < len(policy) else 0
+        if not pol or pol & 0xFFFF != kind:
+            return [("SVC-UNKNOWN", f"{name}: slot {slot} names ksvc {idx} as kind {kind:#x}; KSVC_POLICY has "
+                                    f"{'no such service' if not pol else f'kind {pol & 0xFFFF:#x} there'}")]
+        need = (pol >> 16) & 0xFF
+        what = f"ksvc {idx}"
+    elif kind == 5 and target & 0xFFFF == 0xFFFF:
+        return []
+    elif kind in seed_tier:
+        need, what = seed_tier[kind], f"kind {kind:#x}"
+    else:
+        return []
+    if tier is not None and tier > need:
+        return [("SIDECAR-TIER", f"{name}: slot {slot} asks {what}, which needs T{need}; the image is T{tier}, "
+                                 f"so its exec fails -EPERM")]
+    return []
+
+
+def check_images(images, budget, seedable, slot_limit, cspace_slots, tiering, tiers):
     """[(tag, message)] for [(name, bytes)]; also returns a summary dict."""
     out, slot_owner = [], {}
     info = {"images": 0, "sidecars": 0, "max_pages": 0}
@@ -177,10 +229,11 @@ def check_images(images, budget, seedable, slot_limit, cspace_slots):
             continue
         seen = set()
         for k in range(count):
-            slot, kind = struct.unpack_from("<HH", raw, k * 16)
-            if kind not in seedable:
+            slot, kind, _rights, target = struct.unpack_from("<HHIQ", raw, k * 16)
+            if kind not in seedable and not target & KSVC_REF:
                 out.append(("KIND-NOT-SEEDABLE", f"{name}: slot {slot} names kind {kind:#x}, not in "
                                                  f"KIND_SEEDABLE_TABLE; the loader would refuse to spawn it"))
+            out += check_tier(name, tier_of(name, tiers), slot, kind, target, tiering)
             if mode == 1:
                 if slot >= cspace_slots:
                     out.append(("SIDECAR-INDEX", f"{name}: index {slot} is not below CSPACE_SLOTS ({cspace_slots})"))
@@ -202,7 +255,7 @@ def check_images(images, budget, seedable, slot_limit, cspace_slots):
     return out, info
 
 
-def seeds(images, budget, seedable, slot_limit, cspace_slots):
+def seeds(images, budget, seedable, slot_limit, cspace_slots, tiering):
     """[(tag, needle, expected, images)]: copies of real images, each on one side of a policy's edge.
     A violation must yield `tag` with `needle` in its message; the edge's accepted side must not yield the tag."""
     def patched(data, *edits):
@@ -279,6 +332,37 @@ def seeds(images, budget, seedable, slot_limit, cspace_slots):
             ("UNREADABLE", "_init_caps is not", True, mine((carried.sym_at["_init_caps"] + 8, "<Q", 1 << 40))),
             ("UNREADABLE", "malformed symbol table", True, mine((carried.sym_at["_init_caps"], "<I", 1 << 28))),
         ]
+        policy = tiering[1]
+        svc = next((i for i, p in enumerate(policy) if p and p & 0xFFFF == kind), None)
+        # One entry, so the case is the edit alone and no other entry of the image speaks.
+        as_tier = lambda t, *edits: [(f"~t{t}~{carried.name}", patched(carried.data, (count_off, "<Q", 1), *edits))]
+        raw_ep = ((ents_off + 2, "<H", 5), (ents_off + 8, "<Q", 0x20003))
+        out += [
+            ("SVC-UNKNOWN", "", True, as_tier(0, (ents_off + 8, "<Q", KSVC_REF | len(policy)))),
+            ("SVC-UNKNOWN", "", True, as_tier(0, (ents_off + 8, "<Q", KSVC_REF | policy.index(0)))),
+            # A raw endpoint id is T0's; a fresh endpoint is anyone's.
+            ("SIDECAR-TIER", "", True, as_tier(1, *raw_ep)),
+            ("SIDECAR-TIER", "", False, as_tier(0, *raw_ep)),
+            ("SIDECAR-TIER", "", False, as_tier(2, (ents_off + 2, "<H", 5), (ents_off + 8, "<Q", 0x1FFFF))),
+        ]
+        # A service of a kind no sidecar may seed directly (the root volume) passes as KSVC_REF in either mode.
+        far = next((i for i, p in enumerate(policy) if p and p & 0xFFFF not in seedable), None)
+        if far is not None:
+            ksvc_far = ((ents_off + 2, "<H", policy[far] & 0xFFFF), (ents_off + 8, "<Q", KSVC_REF | far))
+            out += [
+                ("KIND-NOT-SEEDABLE", "", False, as_tier(0, *ksvc_far)),
+                ("KIND-NOT-SEEDABLE", "", False, as_tier(0, (count_off + 2, "<B", 1), *ksvc_far)),
+                ("SVC-UNKNOWN", "", False, as_tier(0, *ksvc_far)),
+                ("KIND-NOT-SEEDABLE", "", True, as_tier(0, ksvc_far[0], (ents_off + 8, "<Q", far))),
+            ]
+        if svc is not None:
+            need = (policy[svc] >> 16) & 0xFF
+            out += [
+                ("SVC-UNKNOWN", "", False, as_tier(0, (ents_off + 8, "<Q", KSVC_REF | svc))),
+                ("SVC-UNKNOWN", "", True, as_tier(0, (ents_off + 2, "<H", alien), (ents_off + 8, "<Q", KSVC_REF | svc))),
+                ("SIDECAR-TIER", "", True, as_tier(need + 1, (ents_off + 8, "<Q", KSVC_REF | svc))),
+                ("SIDECAR-TIER", "", False, as_tier(need, (ents_off + 8, "<Q", KSVC_REF | svc))),
+            ]
     return out
 
 
@@ -393,6 +477,10 @@ def main(argv):
         seedable = set(tree.array_values([KIND_SRC], "KIND_SEEDABLE_TABLE"))
         slot_limit = tree.const([CLAIM_SRC], "CAP_SIDECAR_SLOT_LIMIT")
         cspace_slots = tree.const([CSPACE_SRC], "CSPACE_SLOTS")
+        kinds = tree.array_values([KIND_SRC], "KIND_SEEDABLE_TABLE")
+        tiering = (dict(zip(kinds, tree.array_values([KIND_SRC], "KIND_SEEDABLE_TIER"))),
+                   tree.array_values([KSVC_SRC], "KSVC_POLICY"))
+        tiers = image_tiers(ROOT)
     except RuleError as e:
         print(f"[user-images] FAIL - {e}", file=sys.stderr)
         return 1
@@ -402,15 +490,15 @@ def main(argv):
 
     paths = sorted(image_dir.glob("*.elf")) if image_dir.is_dir() else []
     images = [(p.name, p.read_bytes()) for p in paths]
-    problems, info = check_images(images, budget, seedable, slot_limit, cspace_slots)
+    problems, info = check_images(images, budget, seedable, slot_limit, cspace_slots, tiering, tiers)
     scripts = sorted((ROOT / "src/user").glob("*.ld"))
     fixtures = sorted(LD_FIXTURES.glob("*.ld")) if LD_FIXTURES.is_dir() else []
     problems += lint_scripts(scripts, fixtures) + lint_self_test(scripts, fixtures)
 
-    seeded = seeds(images, budget, seedable, slot_limit, cspace_slots)
+    seeded = seeds(images, budget, seedable, slot_limit, cspace_slots, tiering)
     for tag, needle, violating, mutant in seeded:
-        if violating != any(t == tag and needle in m
-                            for t, m in check_images(mutant, budget, seedable, slot_limit, cspace_slots)[0]):
+        if violating != any(t == tag and needle in m for t, m in
+                            check_images(mutant, budget, seedable, slot_limit, cspace_slots, tiering, tiers)[0]):
             problems.append(("SEED", f"a seeded {tag} {needle!r} was {'missed' if violating else 'flagged'}: "
                                      f"the policy {'cannot fail' if violating else 'rejects what it must accept'}"))
 

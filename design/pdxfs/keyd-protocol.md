@@ -21,8 +21,10 @@ the `LPV_KEYD_*` constants in libpdx-volume `keyd_wire.pdx`. This note uses thei
 
 - The authority is the badge on a seeded send cap, not a pid (`userspace-server-substrate.md` §4.6). keyd is
   `CS_PRIVATE` and holds its endpoint (`KEYD_ENDPOINT_ID`, which `keyd_endpoints_bringup` claims at boot) at index
-  0. mount.pdxfs's send cap carries `KEYD_BADGE_UNLOCK` and may only UNLOCK; mkfs.pdxfs's carries
-  `KEYD_BADGE_WRAP` and may only WRAP. Another op gets `DENIED`.
+  0, from the singleton `KSVC_KEYD_RECV`. mount.pdxfs's send cap is `KSVC_KEYD_UNLOCK`, whose kernel row carries
+  `KEYD_BADGE_UNLOCK`, and may only UNLOCK; mkfs.pdxfs's is `KSVC_KEYD_WRAP` (`KEYD_BADGE_WRAP`) and may only WRAP.
+  Another op gets `DENIED`. Only a T1 image, a sealed `/bin` file, may ask for any of the three
+  (`design/capabilities/per-task-cspace.md` §Authenticating sidecars).
 - Each request carries a reply handle on the client's own fresh reply endpoint (`IPC_XFER_REPLY`); keyd answers
   on it, which spends it. A request without one gets no answer.
 - UNLOCK carries the volume as a copied handle (`IPC_XFER_COPY`), and keyd binds the key slot to it: it reads the
@@ -33,15 +35,18 @@ the `LPV_KEYD_*` constants in libpdx-volume `keyd_wire.pdx`. This note uses thei
 
 ## What is not enforced today
 
-- **Forged sidecars.** Any image's `_init_caps` can name keyd's endpoint with either badge, so the badge proves
-  which seeded image sent only once sidecars are authenticated (`per-task-cspace.md` step 5, tiers).
 - **Leaked rows.** `KIND_DEK` rows are capped at 16. A mounted volume's rows go at its umount, and
   mount.pdxfs drops the rows of a mount that failed (`dek_scrub`, `sys-dek-seal-abi.md` §12). A client
   that unlocks and never mounts or scrubs still holds a row until reboot.
+- **Handing keyd's row on.** keyd can move its receive row to another task by `cap_grant` MOVE; that task then
+  receives in its place, with keyd's cooperation, and the endpoint's one-receiver claim refuses a concurrent second
+  receiver. init's ring-3 rewrites of `/bin/ls`, `cat` and `ps` clear their seal, so those run at T2.
 
 Fixed by `per-task-cspace.md` step 4: impersonation by reply id (keyd keys on the badge, and reply ids no longer
 route to a fresh endpoint), receiving on keyd's or a client's endpoint (keyd's row is in its own cspace, each
 reply endpoint is fresh and owned by its client, and `CS_VIEW` hides both), and the unbound UNLOCK (above).
+Fixed by step 5: forged sidecars. A sidecar names keyd's endpoint only through `KSVC_REF`, the badge comes from the
+kernel's row, and an image that is not a sealed `/bin` file is refused (`-EPERM`), as is a second keyd (`-EBUSY`).
 
 ## Requests and replies
 
@@ -118,15 +123,15 @@ neither, WRAP fails with `NO_ENTROPY` rather than wrap a guessable DEK.
 ## Where this stops today
 
 - The smoke `keyd_enc_mount` runs the whole path on a host-formatted encrypted root. The boot logs
-  `PDXB ROOT LOCKED`, falls back to a tmpfs `/` and keeps the volume's cap at slot 176.
+  `PDXB ROOT LOCKED`, falls back to a tmpfs `/` and keeps the volume's cap, kernel-held, as `KSVC_ROOT_VOLUME`.
   `mount.pdxfs --passphrase-fd` reads the key slot through `vol_header`, and keyd unlocks and seals
   K_blk. `sys_mount` then arms and mounts the volume, and a file written through the VFS bridge is
   sealed in the data region and opens on read.
 - keyd starts after `mount_bootstrap`, so an encrypted root first mounts below the tmpfs `/`.
   `mount.pdxfs --pivot` then makes it `/` through `root_pivot` (`encrypted-root-designation.md`);
-  keyd keeps running from the tmpfs. Only the root the boot chose can be pivoted to; the seeded
-  `KIND_ROOT_PIVOT` is no authority until sidecars are authenticated.
-- Still open: authenticated sidecars (above) and #2774. Under #2774 hot-plug volume caps are unowned, so `vol_header` and `sys_mount` refuse them
+  keyd keeps running from the tmpfs. Only the root the boot chose can be pivoted to, and only by an image holding
+  `KIND_ROOT_PIVOT`, which a T1 image gets through `KSVC_ROOT_PIVOT`.
+- Still open: #2774. Under #2774 hot-plug volume caps are unowned, so `vol_header` and `sys_mount` refuse them
   from ring 3, and a file in a block mount holds a single block.
 - keyd serves one request at a time. A busy keyd answers `EAGAIN`, and the client yields and
   retries.

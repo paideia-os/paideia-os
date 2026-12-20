@@ -103,18 +103,18 @@ Absolute slots in the single global `cap_table`, partitioned by image.
 | 5 | **kernel boot witness** | `loader_seed_witness` (`kernel_main.pdx`) mints here |
 | 6–7 | *reserved* | |
 | 8–9 | `acpi_supervisor` | 8 = RPC endpoint (ep 3, `R_IPC_ALL`); 9 = `KIND_ACPI` (`R_ACPI_READ`) |
-| 10–11 | `rm` (tools/user/rm) | 10 = elevate broker (ep 16, `WRITE\|INVOKE`, badge 32); 11 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 10–11 | *free* | `rm` (tools/user/rm) seeds `CS_PRIVATE` indices (`per-task-cspace.md` step 5) |
 | 12–13 | `pci_enumerator` | 12 = RPC endpoint (ep 4, `R_IPC_ALL`); 13 = `KIND_PCI_DEV` (`R_DEV_CONFIG_READ`) |
 | 14–15 | `audio_supervisor` | two `KIND_IPC_ENDPOINT` |
 | 16 | *free* | `elevate_broker_daemon` seeds a `CS_PRIVATE` index (`per-task-cspace.md` step 4) |
 | 17 | *free* | `keyd` seeds a `CS_PRIVATE` index |
-| 18–19 | `mount.pdxfs` | 18 = keyd (ep 25, `WRITE\|INVOKE`, badge UNLOCK); 19 = own fresh reply endpoint (`READ\|INVOKE`) |
-| 20–21 | `mkfs.pdxfs` | 20 = keyd (ep 25, `WRITE\|INVOKE`, badge WRAP); 21 = own fresh reply endpoint (`READ\|INVOKE`) |
-| 22–23 | `mv` (tools/user/mv) | 22 = elevate broker (ep 16, `WRITE\|INVOKE`, badge 28); 23 = own fresh reply endpoint (`READ\|INVOKE`) |
-| 24 | `mount.pdxfs` | `KIND_ROOT_PIVOT` (`R_ROOT_PIVOT`), found by owner by `root_pivot` (`design/pdxfs/encrypted-root-designation.md`) |
-| 25–26 | `mount.pdxfs` | 25 = elevate broker (ep 16, `WRITE\|INVOKE`, badge 29); 26 = own fresh reply endpoint (`READ\|INVOKE`) |
-| 27–28 | `mkfs.pdxfs` | 27 = elevate broker (ep 16, `WRITE\|INVOKE`, badge 30); 28 = own fresh reply endpoint (`READ\|INVOKE`) |
-| 29 | *free* | `umount.pdxfs` seeds `CS_PRIVATE` indices |
+| 18–19 | `mount.pdxfs` | 18 = `KSVC_KEYD_UNLOCK` (`WRITE\|INVOKE`); 19 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 20–21 | `mkfs.pdxfs` | 20 = `KSVC_KEYD_WRAP` (`WRITE\|INVOKE`); 21 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 22–23 | *free* | `mv` (tools/user/mv) seeds `CS_PRIVATE` indices (`per-task-cspace.md` step 5) |
+| 24 | `mount.pdxfs` | `KSVC_ROOT_PIVOT` (`R_ROOT_PIVOT`), found by owner by `root_pivot` (`design/pdxfs/encrypted-root-designation.md`) |
+| 25–26 | `mount.pdxfs` | 25 = `KSVC_ELEVATE_SEND` (`WRITE\|INVOKE`, badge 29); 26 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 27–28 | `mkfs.pdxfs` | 27 = `KSVC_ELEVATE_SEND` (`WRITE\|INVOKE`, badge 30); 28 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 29 | `mount.pdxfs` | `KSVC_ROOT_VOLUME` (`R_VOL_ALL`), what its `cap:volume:0x00B0` names; nothing while no root is up |
 | 30–31 | `cspace_probe` | two fresh endpoints (`R_IPC_ALL`); 30 sends with badge 90 |
 | 32–98 | free | |
 | 99 | **kernel boot witness** | `kind_pdxfs_mount_table_witness` stages its parent here and scrubs it before init runs |
@@ -289,6 +289,9 @@ Every future addition must land here, one row per issue, with the
 reason a boot image may be handed authority of that kind without asking
 anyone.
 
+Since `per-task-cspace.md` step 5 each kind also has a tier in `KIND_SEEDABLE_TIER`, the least trusted image that
+may seed it directly; a kernel service is asked for by `KSVC_REF` instead (`design/loader/init-caps-sidecar.md`).
+
 ---
 
 ## 6. Guardrails, and the mutations that prove they bite
@@ -300,6 +303,8 @@ anyone.
 | build-time kind accept set | `KIND-NOT-SEEDABLE` | name kind 3 in `acpi_supervisor`'s sidecar |
 | seedable table integrity | `TABLE-ENTRY-NOT-A-KIND` | put 0x31 in `KIND_SEEDABLE_TABLE` |
 | predicate/table agreement | `SCAN-BOUND` | make the predicate scan 4 of 5 entries |
+| sidecar within its image's tier | `SIDECAR-TIER` | name a raw endpoint id in a `/bin` image's sidecar |
+| `KSVC_REF` names a service of its kind | `SVC-UNKNOWN` | point a `KSVC_REF` entry at an index `KSVC_POLICY` leaves 0 |
 | validator narrowing | `R20b INIT CAPS FMT FAIL` (sub-test 5) | add kind 3 to `KIND_SEEDABLE_TABLE` |
 
 The narrowing mutation was run: re-admitting kind 3 to

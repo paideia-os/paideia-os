@@ -341,8 +341,8 @@ the syscall layer for cp / mv / rm. The full recipe:
 ```
 
 **The parent (#2778).** `vol_slot` is a `KIND_VOLUME` cap with `R_VOL_WRITE` on the volume txn records
-journal into (`pdxb_root_row`): the caller's own, or the root's kernel-held cap at `MBOT_ROOT_VOLUME_CAP_SLOT`,
-which any task may name (`design/pdxfs/sys-mount-abi.md` §2.6). A volume cap binds the txn to the volume it
+journal into (`pdxb_root_row`): the caller's own, such as its copy of the root's kernel-held cap
+(`KSVC_ROOT_VOLUME`, `design/pdxfs/sys-mount-abi.md` §2.6). A volume cap binds the txn to the volume it
 changes; a `KIND_MEMORY` mint parent names no volume, and no task holds one. Kernel witnesses keep that parent
 through `pdxfs_txn_open_kernel`. The caller holds the txn cap, so its death frees the row.
 

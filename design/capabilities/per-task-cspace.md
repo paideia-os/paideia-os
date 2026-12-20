@@ -1,6 +1,6 @@
 # Per-task capability spaces
 
-Status: steps 0–4 landed; step 5 is next (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
+Status: steps 0–5 landed; step 6 is next (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
 `loader-seeded-slot-allocation.md` §2–§4.
 
 ## Problem
@@ -41,9 +41,9 @@ Precedents:
 | cspace mode | one task qword below the cspace | `CS_VIEW` (identity view, for today's images) or `CS_PRIVATE` |
 | `cap_row_gen` | column beside `cap_owner`, split from the row for the same reason (`cap/table.pdx`) | [u64; 256] = 2 KiB. Every write that ends or replaces a row bumps it; handles compare the low 32 bits. |
 | `cap_offer_to` | column | [u64; 256] = 2 KiB: the addressee owner key of a pending grant, spent by one CAS |
-| `ksvc` service table | kernel | 16 entries × 16 B: row and generation, minimum tier, holder key of a singleton |
+| `ksvc` service table | kernel | 16 entries × 16 B: row and generation, holder key of a singleton; kind, minimum tier and singleton are the rodata `KSVC_POLICY` |
 | exec shadow cspace | kernel .bss | 1 KiB; `_execve_lock` (`sys_execve_shim`) serialises it with `_execve_image_scratch` |
-| sealed bit | tmpfs inode | 1 bit: set by `/bin` seeding, cleared by any write or truncate |
+| sealed bit | tmpfs inode | `TMPFS_INODE_FLAG_SEALED` in the flags byte: set by `tmpfs_bin_seal` after the last seeding witness, cleared by `tmpfs_write` before it writes |
 | IPC transfer | each queued message | 2 × 8 B: (row, generation, copy or move) |
 
 In the kernel, "row" means a `cap_table` index and "index" means a cspace position. Kernel code keeps passing rows; only
@@ -94,6 +94,13 @@ endpoints, and root pivot. A sidecar entry names one by index (a `KSVC_REF` tag 
 endpoint of its own (`EP_FRESH`); it never names a raw endpoint id. The loader grants a handle only when the image's
 tier is at least the entry's minimum, and grants a singleton (the receive sides) only while no live task holds it.
 No `ksvc` row is ever registered with the service broker (`svc_lookup`).
+
+Planned, not implemented (step 6): a tool that takes a capability on its command line (`cap:volume:N`, `cap:blkdev:N`) gets it from the shell at
+exec, by index: in the forked child the shell sets `H_EXEC_KEEP` on its handle `N` (`cspace_op` FLAGS) and clears
+it on every other handle, and the exec keeps that handle at index `N`, where the tool's argv still names it. This
+is fd inheritance across exec, so it needs no new syscall and no grant round trip. Tools put their sidecar entries
+at indices a shell does not pass, and a clash fails the exec before commit. It needs a `CS_PRIVATE` shell and a
+volume or block-device row a task can own (#2774); until both exist, mount.pdxfs and mkfs.pdxfs stay `CS_VIEW`.
 
 ## Authenticating sidecars
 
@@ -201,11 +208,27 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
    because they name rows no cspace can hold yet: the command line's `cap:volume:N` and `cap:blkdev:N`, and the
    root volume (row 176). They move with step 5's `ksvc` root-volume handle and a shell that passes handles at exec.
    `cspace_probe` gained rows 30 and 31; its deny line is now acpi_supervisor's row 8, since keyd's endpoint row is
-   claimed, not 17. Open: T2's sealed-inode audit; slots inside `cap_invoke`'s `op_arg`.
+   claimed, not 17. A root revoke wakes the endpoint's receiver with `-ECONNRESET`, and a second concurrent
+   receiver gets `-EBUSY` (userspace-server-substrate.md §4.6). Open: T2's sealed-inode audit; slots inside
+   `cap_invoke`'s `op_arg`.
 5. **`ksvc` and tiers.** Sidecars use `KSVC_REF` and `EP_FRESH`; add the sealed `/bin` bit and the tier column. Proof:
    `verify-user-images.py` checks each shipped sidecar against its tier (`SIDECAR-TIER`, `SVC-UNKNOWN`). Smokes show
    that a copy of `/bin/keyd` in `/tmp` fails exec with `-EPERM`, a second `/bin/keyd` fails with `-EBUSY`, and
    `root_pivot` without `KIND_ROOT_PIVOT` is refused.
+   *Status:* landed. `ksvc` is `cap/ksvc.pdx`; `KSVC_REF` is `target_ptr` bit 63 with the index in [15:0], and an
+   endpoint entry keeps a badge in [62:32], which a badged kernel row overrides. The loader mints the image a row of
+   its own from the kernel row, rights narrowed; a service that is down (no root volume) seeds nothing. Keyd's and
+   the broker's endpoints and root pivot register in `ksvc_bringup` after the last boot witness; the root volume
+   registers where row 176 is stamped, which makes the row `CAP_OWNER_KERNEL`. A singleton is busy while the task
+   whose owner key holds it lives. `cspace_seed_tier` gives every load T0 but execve's, whose tier the shim sets from
+   the inode it read; `tmpfs_bin_seal` seals `/bin` once, before init runs. `KIND_SEEDABLE_TIER` is the tier column:
+   a raw endpoint id is T0's. A refusal fails the whole seed: `-EPERM` logging `SIDECAR TIER DENY`, `-EBUSY` logging
+   `KSVC BUSY`. `pdxb_mount_cap_row` admits a `CS_PRIVATE` handle, a `CS_VIEW` caller's own row, or kernel context,
+   and no sysno admits a kernel-held row any more. keyd, the broker daemon, umount.pdxfs, mv, rm and cp are
+   `CS_PRIVATE`; mount.pdxfs and mkfs.pdxfs use `KSVC_REF` from `CS_VIEW` rows (§Kernel-held caps says why), and
+   mount.pdxfs reads `cap:volume:0x00B0` as its own root-volume copy until step 6 retires that literal. Proof: smoke
+   `ksvc_tiers`, `cspace_probe`'s `pivot` line, and L1 `ksvc_l1`, `loader_tier_l1`, `tmpfs_seal_l1`. Open: slots
+   inside `cap_invoke`'s `op_arg`; init rewrites `/bin/ls`, `cat` and `ps` from ring 3, so they run as T2.
 6. **Flip, then delete.** `verify-user-images.py` refuses `CS_VIEW` images, and `CS_VIEW` is removed together with
    everything the gate table marks as deleted and the §3 table. Fixed row literals (`MBOT_ROOT_VOLUME_CAP_SLOT`, the
    staging slots) become claimed rows held in variables. Proof: a `forbid.tsv` row bans the literals, the full smoke
