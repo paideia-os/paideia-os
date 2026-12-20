@@ -1,6 +1,7 @@
 # PaideiaOS Next-Wave Roadmap — Synthesis
 
-**Status:** Canonical unified proposal, merging `next-wave-osarch.md` (766 lines, systems-architecture voice) and `next-wave-softarch.md` (1170 lines, software-architecture voice).
+**Status:** Superseded by `design/roadmap/ecosystem-plan-2026-12.md` as the sequence of work. The decisions in §10 (D1–D7) and the pitfall register in §4 stay in force.
+**Origin:** merges `next-wave-osarch.md` and `next-wave-softarch.md`.
 **Date:** 2026-08-11.
 **Vantage:** Post-`mvp-v0.1` (paideia-os commit `836ec0d`; paideia-as commit `cdbf779`).
 **Scope:** R29–R40 (driver axis) + G1–G12 (GUI axis) — **24 milestones, ~500 issues, ~15–22 months** at continuous-loop tempo. Both agents reached agreement on all architectural commitments; disagreements are procedural (numbering, sequencing granularity) and resolved below.

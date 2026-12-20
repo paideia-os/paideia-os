@@ -1,7 +1,8 @@
 # R102 (softarch) — User-Space Graphical Display Stack: libpdx-font + libpdx-gfx + libpdx-event + svc-compositor + svc-wm + pdxterm + pdxclock + pdxwatch + pdxpaint
 
-**Status:** proposal (2026-09-01, softarch counterpart to osarch R101 kernel
-plan being drafted in parallel).
+**Status:** Partial — landed: nine satellite repositories outside this tree, which nothing here builds or runs (the `boot_r102_*` smokes expect skip lines); open: #2840, which replaces `svc-compositor` with `src/user/compositor`
+
+**Origin:** softarch counterpart to the osarch R101 kernel plan (2026-09-01).
 
 **Companion (osarch):** `design/graphics/r101-kernel-plan.md` — the
 kernel-side half of this wave. This document is the userland half. As

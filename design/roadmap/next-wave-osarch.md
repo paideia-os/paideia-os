@@ -1,6 +1,6 @@
 # PaideiaOS Post-MVP Roadmap — Systems-Architecture Proposal (R29–R43)
 
-**Status:** Independent proposal for synthesis with softarch counterpart (parallel wave).
+**Status:** Superseded by `design/roadmap/next-wave-synthesis.md`. The synthesis merged this proposal with the softarch one and adopted its pitfall register (§3.0).
 **Author:** osarch voice.
 **Date:** 2026-08-11.
 **Vantage:** Post-R28 MVP demo (bootable USB + T14 G4 first-boot smoke). Commit `836ec0d` tags `mvp-v0.1`.

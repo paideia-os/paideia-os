@@ -1,4 +1,5 @@
 ---
+status: "Partial — landed: constants and five entry points (`src/kernel/core/drv/registry.pdx`) that return `INVOKE_UNSUPPORTED` and have no caller; open: #2867"
 issue: 2521
 wave: 59
 item: D4
@@ -30,7 +31,6 @@ related:
 
 # Driver registry v2 — in-kernel signed-manifest + rollback substrate
 
-**Status:** Draft v0.1 (frozen for Wave 59 D4 skeleton landing)
 **Date:** 2026-10-10
 **Wave / issue:** Wave 59 D4 (paideia-os#2521)
 **Repository:** paideia-os (kernel-side primitive)

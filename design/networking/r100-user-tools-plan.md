@@ -1,6 +1,7 @@
 # R100 (softarch) — User-Space Networking Tools: pdxcurl + libpdx-net + libpdx-url + pdxping + pdxdig + pdxsock + pdxtrust
 
-**Status:** proposal (2026-09-01, softarch counterpart to osarch R91-R99, renumbered R93→R100 due to osarch R93=DHCP+UDP+DNS collision)
+**Status:** Partial — landed: `pdxsock` (`tools/user/pdxsock`), compiled by `tools/gates/verify-user-satellites.sh` but not seeded into `/bin`, and six repositories outside this tree; open: #2837, #2838
+**Origin:** softarch counterpart to osarch R91–R99 (2026-09-01), renumbered from R93 because osarch took R93 for DHCP, UDP and DNS.
 **Companion (osarch):** kernel-side networking round, parallel effort — drivers,
 IP/TCP/UDP substrate, ICMP, DHCP, and the TLS-placement decision. This
 document is the user-side half. As of this writing no

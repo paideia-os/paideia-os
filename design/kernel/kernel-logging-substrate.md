@@ -1,7 +1,7 @@
 ---
 doc: kernel-logging-substrate
 scope: Cross-cutting kernel diagnostics + structured logging
-status: Design v0.1 (proposal — pre-implementation)
+status: "Partial — landed: levels, ring, exception and panic dumps, stack walk, assertions and dmesg (`src/kernel/core/klog/`, `sys_dmesg`); open: #2859 (the per-CPU re-entrancy gate of §7.2)"
 issues: (this design is the referent; downstream issues filed as `logging-mN-NNN-...`)
 subsystem: kernel diagnostics / observability
 prereq:

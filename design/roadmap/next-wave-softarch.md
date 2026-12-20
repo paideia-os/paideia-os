@@ -1,6 +1,6 @@
 # PaideiaOS Next-Wave Roadmap — Software-Architecture Voice (softarch)
 
-**Status:** Independent planning proposal for post-MVP wave (R29-onward).
+**Status:** Superseded by `design/roadmap/next-wave-synthesis.md`. The synthesis adopted its two-axis numbering, and its capability catalogue (§5.2) became `design/architecture/next-wave-derived-kinds.md`.
 **Date:** 2026-08-11.
 **Vantage:** Post-`mvp-v0.1` (commit `836ec0d`); R18–R28 landed. Blocker #1015 (userspace-server substrate) open.
 **Companion:** `osarch` next-wave proposal (parallel; synthesis follows).

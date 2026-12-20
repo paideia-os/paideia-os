@@ -222,12 +222,7 @@ def status():
     w("## Design")
     w("")
     docs = [p for p in (ROOT / "design").rglob("*.md")]
-    drafts = 0
-    for p in docs:
-        head = "\n".join(p.read_text(errors="replace").splitlines()[:12])
-        if re.search(r"^\**Status:?\**:?\s*\**\s*(draft|planned|proposed)", head, re.I | re.M):
-            drafts += 1
-    w(f"Design docs: {len(docs)} files, {sum(sum(1 for _ in p.open(errors='replace')) for p in docs):,} lines; {drafts} with a draft, planned or proposed status line.")
+    w(f"Design docs: {len(docs)} files, {sum(sum(1 for _ in p.open(errors='replace')) for p in docs):,} lines.")
     return "\n".join(out) + "\n"
 
 

@@ -1,7 +1,7 @@
 ---
 doc: boot-transcript
 scope: Human-readable serial boot transcript format for paideia-os
-status: Design proposal (pre-implementation)
+status: "Partial — landed: phases A and B of §8.1 and most of phase C (`src/kernel/core/klog/`, 0b5919e9 to e54b0c23); open: the remaining `… OK` messages, removing the `[legacy: …]` suffixes (phase D) and muting `CAP INVOKE` lines (phase E): #2876"
 supersedes-format-in: src/kernel/core/klog/emit.pdx (step 6..10 line composition)
 related:
   - design/kernel/kernel-logging-substrate.md    (existing substrate — this doc revises §3.3 wire format only)

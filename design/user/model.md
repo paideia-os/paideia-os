@@ -1,6 +1,6 @@
 # PaideiaOS User Management — Design
 
-**Status:** proposal (2026-08-11)
+**Status:** Partial — landed: the elevation broker (`src/user/elevate_broker_daemon.pdx`), which init starts and `mount.pdxfs` asks for grants, and the `KIND_USER` handler (`src/kernel/core/cap/kind_user.pdx`), which only a boot witness mints; open: #2842 (remote login); first boot, login and user records, whose code in `src/kernel/core/user/` has no caller: #2880
 **Scope:** how users are represented, created, authenticated, delegated to, and removed on PaideiaOS.
 **Depends on:** the capability model (KIND_ enum, linear caps, cascade revocation), the ML-DSA-65 root key from R32, PdxFS v1 (R42) for durable + snapshotted per-user home partitions.
 **Does not depend on:** Unix uid/gid, `/etc/passwd`, PAM, setuid, capabilities(7). All of these are replaced by the model below.

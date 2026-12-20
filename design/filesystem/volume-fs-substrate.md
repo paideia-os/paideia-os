@@ -1,6 +1,7 @@
 # R52 — PdxFS-on-Block: Volume Filesystem Substrate (softarch half)
 
-**Status:** proposal (2026-08-21, softarch of a two-part R51/R52 planning wave)
+**Status:** Partial — landed: the PDXB format, probe, mount, root selection, and file lookup, create, read, write and readdir through the VFS (`src/kernel/core/fs/pdxfs/`, smokes `boot_r53_round_trip` and `pdxb_vfs_bridge_root`); open: #2871 (copy-on-write), #2847 (crash consistency); replay that applies records, unlink, mkdir, rmdir and rename on a volume, inode signatures, and the block cache on the live path: #2874
+**Origin:** softarch half of the R51/R52 planning wave (2026-08-21).
 **Companion (osarch):** `design/kernel/nvme-ahci-block-substrate.md` — the HW half (NVMe queue-pair driver, AHCI port driver, `KIND_BLOCK_DEVICE` cap kind, DMA-domain consent, IOMMU/IOVA wiring). This document depends on the `KIND_BLOCK_DEVICE` cap ops set (`BD_OP_READ_LBA`, `BD_OP_WRITE_LBA`, `BD_OP_FLUSH`, `BD_OP_TRIM`, `BD_OP_QUERY`) and does not redesign that KIND.
 **Depends on:** paideia-os kernel through R48b substrate-prep (`KIND_PDXFS_FILE = 0x195`, `KIND_PDXFS_TXN = 0x196`, `KIND_TTY = 0x197`) and R42 PdxFS scaffold family (`core/fs/pdxfs/{wal,journal_fence,journal_replay,journal_csum,cow_read,cow_write,cow_gc,refcount,nvme_write,durability,snap_*,upgrade_*,lite_reader}.pdx`); the R16.M1 mount table (`core/fs/mount.pdx`); the R17 backend registry (`core/fs/backend_registry.pdx`); paideia-as ≥ v0.33-crypto-kdf (ML-DSA-65 verify) for signed-inode tails.
 **Also depends on (companion):** `KIND_BLOCK_DEVICE` from osarch's R51 (ordinal owned by osarch; softarch does not allocate it here).

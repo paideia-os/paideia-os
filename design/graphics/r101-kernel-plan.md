@@ -1,6 +1,7 @@
 # R101 (+ R103–R105 if split) Plan: Lighting Up a Framebuffer — QEMU + T14 G4
 
-**Status:** Proposal — osarch voice, kernel-side only. Ready for milestone/issue filing.
+**Status:** Partial — landed: the Bochs and virtio-gpu backends, `KIND_FRAMEBUFFER`, `KIND_PAGE_FLIP` and the display syscalls (108–113), used only by boot witnesses (smokes `boot_r101_stdvga`, `boot_r103_virtio_gpu`, `boot_r105_flip_client_std`); open: #2840 (a ring-3 client), #2419 (Iris Xe scanout on the T14); vblank interrupts completing page flips, and mapping a framebuffer into ring 3: #2875
+**Origin:** osarch plan, kernel side only; landed as R101 and R103–R105.
 **Date:** 2026-09-01.
 **Scope:** Complete the kernel-side graphical display stack so a user-space
 compositor (the sibling softarch wave's design) can hold a display-authority

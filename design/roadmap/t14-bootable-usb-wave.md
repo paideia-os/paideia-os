@@ -1,6 +1,7 @@
 # R111 / R112 — T14 G4 Bootable USB Wave
 
-**Status:** Proposal — osarch voice; pairs with an R112 softarch companion plan (not yet written; §10).
+**Status:** Partial — landed: the image builder (`tools/image/mkimage.sh`), NVMe and xHCI attach at boot, and a UEFI bridge and firmware loader that no boot reaches yet; open: #2858 (the stub never loads `kernel.elf`), #2831 (hardware run); USB key presses reaching the shell: #2878
+**Origin:** osarch plan; its R112 softarch companion (§10) was never written.
 **Date:** 2026-09-07.
 **Anchor issue (proposed):** paideia-os R111.M0 "T14 G4 bootable USB image — one `dd`, one boot, one `$` prompt".
 **Round numbering:** R111 (osarch, odd) + R112 (softarch, even) per [[feedback-osarch-softarch-numbering]]. Grep-verified against `design/**/r1*-plan.md`, `design/round-retrospectives/`, and `MASTER_PLAN.md` (2026-09-07): R100/R101/R102 taken by the network-tools + graphics waves; R103-R105 taken by the R101 graphics split; R106-R109 taken by the persistent-home wave; R110 taken by the libpdx-semantic-pipe 2.0 XREPO cascade. R111 and R112 are the next free odd/even pair.

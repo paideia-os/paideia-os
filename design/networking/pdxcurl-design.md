@@ -1,7 +1,8 @@
 # `pdxcurl` — Flagship Design
 
-**Status:** proposal (2026-09-01, companion to `design/networking/r93-user-tools-plan.md`)
-**Wave:** R93. Full tool-inventory, kernel-coordination, and milestone
+**Status:** Partial — landed: the `pdxcurl` repository (v1.5.0, no encryption), which is outside this tree and nothing here builds; open: #2838, #2837 (TLS)
+**Companion:** `design/networking/r100-user-tools-plan.md` (2026-09-01).
+**Wave:** R100, drafted as R93. Full tool-inventory, kernel-coordination, and milestone
 context lives in the parent plan — this document is the deep dive on
 `pdxcurl` alone, mirroring the level of per-tool detail
 `design/tooling/volume-tooling-ux.md` §3–§5 gives `mkfs.pdxfs`/

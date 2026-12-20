@@ -1,6 +1,7 @@
 # R53 (softarch half) — Volume Tooling UX: mkfs.pdxfs + mount.pdxfs + umount.pdxfs + libpdx-volume
 
-**Status:** proposal (2026-08-22, softarch half of the R53 volume-tooling wave)
+**Status:** Partial — landed: `mkfs.pdxfs`, `mount.pdxfs`, `umount.pdxfs` and `libpdx-volume` (`tools/user/`), seeded into `/bin` and run by the `pdxfs_fixtures` and `keyd_*` smokes; open: signing with a real key, writing to `cap:blkdev:` targets, and the handle revocation of `umount.pdxfs --force`: #2879
+**Origin:** softarch half of the R53 volume-tooling wave (2026-08-22).
 **Companion (osarch):** `design/kernel/*` — QEMU `--with-disk` wiring, kernel-side `sys_mount` / `sys_umount` syscall bodies, boot-time PDXB probe → rescue-shell fallback, `KIND_BLOCK_DEVICE` mint semantics for VirtIO/NVMe backing. This document is the user-side half. Overlap with the osarch half is limited to the two coordination points at §12 (syscall ordinals + mkfs argv contract).
 **Depends on:**
 - `design/filesystem/volume-fs-substrate.md` (R52) — PDXB superblock format, `KIND_VOLUME = 0x1A0`, `KIND_INODE_HANDLE = 0x1A2`, `KIND_SIG_KEY = 0x1A3`, on-disk WAL, bitmap allocator, ML-DSA-65 signed superblock + inode tails.

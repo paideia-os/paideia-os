@@ -1,6 +1,7 @@
 # R91–R99 Plan: Reaching the Internet from a QEMU Guest
 
-**Status:** Proposal — osarch voice, kernel-side only. Ready for milestone/issue filing.
+**Status:** Partial — landed: NIC dispatch with three drivers, routing, DHCP, DNS, TCP and UDP sockets (`src/kernel/core/net/`, smoke `boot_net_smoke`); open: #2822 (NIC DMA domains and interrupt delivery); the `sys_poll` timeout: #2877
+**Origin:** osarch plan, kernel side only.
 **Date:** 2026-09-01.
 **Scope:** Complete the kernel-side networking stack (NIC drivers → L2 → L3 →
 L4 → sockets syscall surface → DHCP/DNS → TLS placement decision → boot

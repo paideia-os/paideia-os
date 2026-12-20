@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 868 files, 276,130 lines; 0 with a draft, planned or proposed status line.
+Design docs: 868 files, 276,140 lines.

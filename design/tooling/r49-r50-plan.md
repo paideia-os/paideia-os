@@ -1,6 +1,7 @@
 # R49 + R50 — Unified Tooling Wave (Architecture Half, §1–§4)
 
-**Status:** proposal (2026-08-21, osarch Round 1 of a 2-round planning wave)
+**Status:** Partial — landed: `/bin/sh`, `ls`, `cat`, `cp`, `mv`, `rm` and `mkdir`, built from `src/user/`, and `libpdx-argv`, `libpdx-audit` and `libpdx-elevate`; their satellite versions in `tools/user/` are compiled but not seeded; open: #2839 (pkg), #2841 (doc), #2815 (shell), #2816 (coreutils), #2835 (`libpdx-cap`, `libpdx-semantic-pipe`)
+**Origin:** osarch Round 1 of a 2-round planning wave (2026-08-21).
 **Companion:** `design/tooling/plan.md` (Tier-3 catalogue + invariants I1–I7), `design/tooling/priority-and-release.md` (round/priority table).
 **Depends on:** paideia-os kernel through R48 (user management: `KIND_USER = 0x190`, elevate protocol via `KIND_IPC_ENDPOINT` frames at `elevate_channel.pdx` / `elevate_policy.pdx` / `user_events_journal.pdx`); R42-scheduled PdxFS v1 (`KIND_PDXFS_FILE`, `KIND_PDXFS_TXN`); R41 semterm engine + resultset (commits `92ee50c` and `251cd7c`); G1–G6 GPU-native GUI stack; paideia-as ≥ v0.33-crypto-kdf (Argon2id + ChaCha20-Poly1305 + ML-DSA-65 verify).
 **Round 2 owner:** softarch — extends this doc with a §5 that lists per-tool milestones, issues, and internal module structure. This §1–§4 is the source of record for the 9 tool repos + 5 shared-library repos main will create after softarch closes.
