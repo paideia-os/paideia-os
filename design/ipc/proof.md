@@ -1,6 +1,6 @@
 # PaideiaOS — Wait-Free Dataflow IPC: Paper-Grade Informal Proof
 
-**Status:** Draft v0.1
+**Status:** Open — #2826
 **Date:** 2026-06-17
 **Scope:** The paper-grade informal proof of wait-freedom, linearizability, and deadlock-freedom for the PaideiaOS novel wait-free dataflow IPC primitive (Q1). Discharges the cross-decision tension #1 from `01-foundational-decisions.md` §3 — the verification-friendly posture's commitment to a rigorous informal proof when mechanized verification was declined (Q2). Companion to `wait-free-dataflow.md` and the (future) TLA+ specification.
 

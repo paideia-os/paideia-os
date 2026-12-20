@@ -1,6 +1,6 @@
 # PaideiaOS — IPC: Typed State-Handoff Certificate
 
-**Status:** Draft v0.1
+**Status:** Open — #2826
 **Date:** 2026-06-17
 **Scope:** Specification of the typed handoff certificate that supports Q14 live state-handoff for channels participating in the opt-in handoff mechanism. Addresses IPC-O5.
 

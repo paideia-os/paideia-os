@@ -1,6 +1,7 @@
 # PaideiaOS — IPC: Cross-Host Bridge
 
-**Status:** Draft v0.1
+**Status:** Superseded by design/shell/remote-shell-daemon.md
+Cross-host transport shipped as the in-kernel svc.remote-shell (`src/kernel/core/svc/remote_*`, ML-KEM-768 handshake), not a userspace bridge pair; its remaining work is #2842.
 **Date:** 2026-06-17
 **Scope:** Specification of the cross-host bridge that extends the local wait-free dataflow IPC primitive into a network-mediated transport for distributed capabilities (D14). Addresses IPC-O8.
 

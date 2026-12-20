@@ -1,6 +1,6 @@
 # PaideiaOS — Post-Quantum Signature Migration (Ed25519 → Ed25519 ‖ ML-DSA-65)
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: ML-DSA-65-only PDXB superblock signatures (`src/kernel/core/fs/pdxfs/superblock_sig.pdx`, 386df634); open: #2843
 **Date:** 2026-09-18
 **Scope:** Migration plan for every PaideiaOS signature-bearing artifact
 (`.pdxpkg` packages, `.pdxtrust` trust anchors, `.pdxfs` volume

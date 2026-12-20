@@ -1,6 +1,7 @@
 # PaideiaOS — UDP Socket RPC Schema (KIND_UDP_SOCKET)
 
-**Status:** Draft v0.1 (R27.M6 scaffolding)
+**Status:** Superseded by `src/kernel/core/net/udp_socket.pdx`
+UDP shipped in-kernel behind sys_socket(SOCK_DGRAM) and sys_bind/connect/send/recv (2d9d00f7, connected UDP only); there is no net_supervisor RPC.
 **Date:** 2026-08-11
 **Issue:** #994 (r27-m6-002)
 **Depends on:** #1015 (userspace-server substrate — see r20-closure blocker)

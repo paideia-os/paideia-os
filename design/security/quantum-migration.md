@@ -1,6 +1,7 @@
 # PaideiaOS — Security: Quantum-Readiness Migration Plan
 
-**Status:** Living document
+**Status:** Open — #2844
+§3's ML-KEM-1024 is #2844's decision: paideia-as-crypto and `core/svc/remote_*` implement ML-KEM-768.
 **Date:** 2026-06-17
 **Scope:** Plan for migrating away from classical components when a cryptographically-relevant quantum computer (CRQC) emerges. Addresses PQ-O13.
 

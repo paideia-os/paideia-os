@@ -1,6 +1,7 @@
 # PaideiaOS — IPC: Capability Reclamation Policy
 
-**Status:** Draft v0.1
+**Status:** Superseded by design/capabilities/ownership-and-lineage.md
+A death revokes every row the task owns (`cap_owner_sweep_revoke`, `src/kernel/core/cap/owner.pdx`); no supervisor reclaim channel exists.
 **Date:** 2026-06-17
 **Scope:** Specification of how capabilities held in dying channels are reclaimed. Addresses IPC-O9.
 

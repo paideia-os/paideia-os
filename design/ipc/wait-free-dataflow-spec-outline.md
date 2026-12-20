@@ -1,6 +1,6 @@
 # PaideiaOS — TLA+ Specification Outline for the Wait-Free Dataflow IPC
 
-**Status:** Draft v0.1 — outline for the TLA+ spec, not the spec itself
+**Status:** Open — #2826
 **Date:** 2026-06-17
 **Scope:** A structured outline of what `design/ipc/wait-free-dataflow.tla` (the TLA+ formal specification, planned per IPC-O1) will contain. Lays out the model, the operators, the properties to be checked, and the verification strategy. The actual `.tla` file is a phase-1 deliverable; this outline is the design that guides its construction.
 

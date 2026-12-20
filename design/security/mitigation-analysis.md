@@ -1,6 +1,7 @@
 # PaideiaOS — Security: Same-AS Mitigation Optimization Analysis
 
-**Status:** Draft v0.1
+**Status:** Open — #2850
+The kernel issues no IBPB and fills no RSB on any switch yet, so there is nothing to skip.
 **Date:** 2026-06-17
 **Scope:** Informal proof that the same-AS mitigation optimization (SCH-Q10) is sound. Addresses SCH-O8.
 

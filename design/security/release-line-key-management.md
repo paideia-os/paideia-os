@@ -1,6 +1,6 @@
 # PaideiaOS — Security: Release-Line Key Management
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: hybrid signing with PKCS#11 and YubiHSM2 backends (`tools/paideia-as/crates/paideia-pq-sign/src/hsm/`); open: #2849
 **Date:** 2026-06-17
 **Scope:** Detailed key management for the release-line signing tier. Addresses PQ-O1 (KMS for ML-DSA) follow-up.
 

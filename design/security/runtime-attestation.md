@@ -1,6 +1,6 @@
 # PaideiaOS — Security: Runtime Capability Attestation
 
-**Status:** Draft v0.1
+**Status:** Open — #2851
 **Date:** 2026-06-17
 **Scope:** Detail specification of the runtime capability-attestation feature (per `pq-trust-root.md` §9.4). Addresses PQ-O11 and PQ-O14. Phase 2 deliverable.
 

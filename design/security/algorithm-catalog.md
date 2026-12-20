@@ -1,6 +1,7 @@
 # PaideiaOS — Security: Algorithm Catalog
 
-**Status:** Living document — schema specified; entries grow over time
+**Status:** Open — #2848
+The `paideia-pq-kem-v1` entry's ML-KEM-1024 is #2844's decision: paideia-as-crypto and `core/svc/remote_*` implement ML-KEM-768.
 **Date:** 2026-06-17
 **Scope:** The authoritative catalog of cryptographic schemes used in PaideiaOS. Each scheme has a stable identifier; the catalog tracks active, deprecated, and revoked schemes. Addresses PQ-O6.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — IPC: Per-Server Liveness Checker
 
-**Status:** Draft v0.1
+**Status:** Open — #2826
 **Date:** 2026-06-17
 **Scope:** Static-analysis specification of the liveness checker that verifies a server's main loop satisfies the deadlock-freedom proof's "every consumer eventually dequeues" assumption (per `proof.md` §5.5). Addresses IPC-O11.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Block Device RPC Schema (KIND_BLKDEV)
 
-**Status:** Draft v0.1 (R24.M5 scaffolding)
+**Status:** Open — #2853
 **Date:** 2026-08-11
 **Issue:** #905 (r24-m5-003)
 **Depends on:** #1015 (userspace-server substrate — see r20-closure blocker)
@@ -29,10 +29,8 @@ The transport is the wait-free dataflow IPC substrate from
 Each RPC is a request/reply pair over a per-client endpoint minted by
 the NVMe driver-server.
 
-Until #1015 lands the substrate is not in the syscall table (no
-`sys_ipc_recv` / `sys_ipc_reply`), so wire code is intentionally absent
-from R24.M5. The kernel-side sync helper `nvme_read_blocking` is the
-proxy the eventual driver-server will call once it exists.
+R20b put `sys_ipc_recv` / `sys_ipc_reply` in the syscall table, but no NVMe
+driver-server runs in ring 3, so the kernel serves block I/O itself (`nvme_boot_disk_rw`).
 
 ## 2. RPC methods
 

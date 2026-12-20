@@ -1,6 +1,6 @@
 # PaideiaOS — IPC: Merger Node Design
 
-**Status:** Draft v0.1
+**Status:** Open — #2826
 **Date:** 2026-06-17
 **Scope:** The *merger node* — a userspace process that fan-ins from N SPSC channels into one. Addresses IPC-O6. Combined with the splitter node, the merger enables MPSC, MPMC, and arbitrary fan-in patterns over the wait-free SPSC primitive (per IPC-Q2).
 

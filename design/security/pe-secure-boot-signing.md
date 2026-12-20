@@ -1,6 +1,6 @@
 # PaideiaOS — Security: Self-hosted PE32+ Secure-Boot Signing
 
-**Status:** Draft v0.1 — deferred to R32/R33
+**Status:** Open — #2844
 **Date:** 2026-08-11
 **Round:** R28 — MVP demo consolidation
 **Issue:** #1001 (r28-m1-004) — self-hosted PE32+ signing of `PAIDEIA.EFI`

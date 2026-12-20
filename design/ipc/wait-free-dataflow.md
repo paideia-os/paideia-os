@@ -1,6 +1,6 @@
 # PaideiaOS — Wait-Free Dataflow IPC Primitive
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: §8.7 slot-cap economy and §8.8 boundary rings on pipe edges (`src/kernel/core/ipc/slot_cap.pdx`, `src/kernel/core/cap/pipeline_edge_boundary.pdx`); open: #2826
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the wait-free dataflow IPC primitive mandated by Q1 of `01-foundational-decisions.md`. Covers topology, channel discipline, the SPSC algorithm, message representation, capability transport, session typing, scheduler integration, backpressure, fault model, observability, paideia-as implementation strategy, and the Q1/Q2 verification obligation.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — IPC: Multiparty Session Types
 
-**Status:** Draft v0.1 (deferred — phase 3+)
+**Status:** Open — #2826
 **Date:** 2026-06-17
 **Scope:** Sketch of the multiparty session-types extension. Phase 1–2: dataflow graph composition via merger/splitter nodes. Phase 3+: optional multiparty session types as a single primitive. Addresses IPC-O2.
 

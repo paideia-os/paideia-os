@@ -1,6 +1,7 @@
 # PaideiaOS — Post-Quantum Trust Root
 
-**Status:** Draft v0.1
+**Status:** Open — #2844
+The ML-KEM-1024 choice below (PQ-Q6) is #2844's decision: paideia-as-crypto and `core/svc/remote_*` implement ML-KEM-768.
 **Date:** 2026-06-17
 **Scope:** The post-quantum trust root: hybrid posture, trust hierarchy, algorithm selection per role, key residency matrix (HSM/KMS/enclave/TPM), software-enclave design for client hardware lacking TDX/SGX, KEM application scope, operational quorum, layered remote attestation, key rotation policy, and algorithm-agile migration. Settles the open items from Q11 of `01-foundational-decisions.md` and `02-development-environment.md` §6.2/§14 (items H1, H2, H6, S1, S4).
 

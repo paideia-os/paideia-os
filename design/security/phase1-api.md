@@ -1,6 +1,7 @@
 # PaideiaOS — Security: Phase-1 PQ Trust Root API
 
-**Status:** Draft v0.1
+**Status:** Superseded by design/pdxfs/mldsa65-verify-intrinsic.md
+The kernel calls paideia-as-crypto through the satellite runtime (`paideia_crypto_blake3_hash`, `mldsa65_verify_runtime_entry`) and verifies ML-DSA-65 directly; no Ed25519-only `p1_*` layer exists.
 **Date:** 2026-06-17
 **Scope:** Phase-1 simplified trust-root operations. Addresses PQ-O15.
 

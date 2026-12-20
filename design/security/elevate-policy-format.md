@@ -1,5 +1,8 @@
 # /system/policy file format (v1)
 
+**Status:** Superseded by design/services/svc-elevate-broker-registration.md
+svc.elevate-broker decides from `_elvbd_policy_table` (`src/user/elevate_broker/policy.pdx`); `/system/policy` is still seeded at boot and read only by the `elevate_broker_dispatch` witness.
+
 Tracking: paideia-os #2119 (R90-XREPO.011.M1-004).
 
 Consumers: the elevate broker daemon (`svc.elevate-broker`, R48b

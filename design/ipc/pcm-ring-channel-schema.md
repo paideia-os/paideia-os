@@ -1,5 +1,7 @@
 # pcm-ring-channel-schema — R33.M3-004 (#1150)
 
+**Status:** Landed — `src/kernel/core/ipc/pcm_ring_channel.pdx` (b6132ffe)
+
 ## §0 Purpose
 
 The wire face of a KIND_PCM_STREAM: a session-typed contract between a

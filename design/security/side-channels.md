@@ -1,6 +1,6 @@
 # PaideiaOS — Security: Side-Channel Hardening for Software Enclave
 
-**Status:** Draft v0.1
+**Status:** Open — #2852
 **Date:** 2026-06-17
 **Scope:** Side-channel mitigations for the PaideiaOS software enclave (per PQ-Q5). Addresses PQ-O9.
 

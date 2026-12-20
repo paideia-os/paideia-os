@@ -1,6 +1,7 @@
 # PaideiaOS — Security: TLS Configuration
 
-**Status:** Draft v0.1
+**Status:** Open — #2844
+TLS-D2's ML-KEM-1024 and §4's certificates are #2844's decision: paideia-as-crypto and `core/svc/remote_*` implement ML-KEM-768.
 **Date:** 2026-06-17
 **Scope:** TLS 1.3 configuration with hybrid PQ KEM. Addresses PQ-O8.
 

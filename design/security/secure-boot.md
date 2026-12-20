@@ -1,6 +1,6 @@
 # PaideiaOS — Security: Secure Boot Configuration
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: kernel-image measurement into PCR 4 via UEFI TCG2 (`src/boot/uefi_tcg2.pdx`) and the log-only self-verify of efi-signing.md; open: #2844
 **Date:** 2026-06-17
 **Scope:** UEFI Secure Boot integration: PK/KEK/db/dbx population, measured-boot extension, PaideiaOS-specific PCR usage. Addresses PQ-O4-equivalent.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — IPC: Splitter Node Design
 
-**Status:** Draft v0.1
+**Status:** Open — #2826
 **Date:** 2026-06-17
 **Scope:** The *splitter node* — a userspace process that fan-outs from one SPSC channel to N. Addresses IPC-O7. Mirror of the merger node (`merger-node.md`); together they enable MPMC patterns over the wait-free SPSC primitive.
 

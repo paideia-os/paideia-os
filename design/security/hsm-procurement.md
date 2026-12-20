@@ -1,6 +1,6 @@
 # PaideiaOS — Security: HSM Procurement
 
-**Status:** Draft v0.1
+**Status:** Open — #2849
 **Date:** 2026-06-17
 **Scope:** HSM vendor selection criteria for the root signing key. Addresses PQ-O5.
 

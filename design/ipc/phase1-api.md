@@ -1,6 +1,7 @@
 # PaideiaOS — IPC Phase-1 Fallback API
 
-**Status:** Draft v0.1
+**Status:** Superseded by design/capabilities/per-task-cspace.md
+Ring-3 IPC shipped as endpoints with handle transfers and badges (`src/kernel/core/ipc/ipc_xfer.pdx`); the phase-1 ring survives only as the global u64 ring in `enqueue.pdx`/`dequeue.pdx` that `ipc_smoke` drives at boot.
 **Date:** 2026-06-17
 **Scope:** The phase-1 IPC API that ships before the wait-free dataflow primitive (Q1), the session-typed channels, the slot-cap economy, and the algebraic-effect dispatch all come online. Addresses IPC-O12 from `wait-free-dataflow.md`. The phase-1 API is a strict subset of the phase-2 API; code written against phase-1 carries forward without modification.
 

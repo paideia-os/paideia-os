@@ -1,5 +1,8 @@
 # svc.elevate-broker dispatch body
 
+**Status:** Superseded by design/services/svc-elevate-broker-registration.md
+The ring-3 svc.elevate-broker decides from a per-kind table (`src/user/elevate_broker/policy.pdx`); `elevate_broker_serve_one` below runs only in the `elevate_broker_dispatch` boot witness.
+
 Tracking: paideia-os #2122 (R90-XREPO.011.M1-003).
 
 Consumers: kernel-side elevation requests routed through

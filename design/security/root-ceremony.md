@@ -1,6 +1,6 @@
 # PaideiaOS — Security: Root Ceremony Protocol
 
-**Status:** Draft v0.1
+**Status:** Open — #2849
 **Date:** 2026-06-17
 **Scope:** Operational protocol for the root signing ceremony (per `pq-trust-root.md` §8.1). Addresses PQ-O7.
 
