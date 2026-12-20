@@ -239,12 +239,12 @@ elevation-broker hookup for the priv-port bit).
 
 | # | Debt item | First flagged | Retire trigger |
 |---|-----------|---------------|-----------------|
-| 1 | TX completion reap on virtio + rtl8139 | R91.M6 | driver-cleanup follow-up |
+| 1 | TX completion reap on virtio (rtl8139: #2873 checks TSD.OWN) | R91.M6 | driver-cleanup follow-up |
 | 2 | virtio MSI-X path | R91.M6 | shared MSI-X primitive round |
-| 3 | PCI Command-register BME enable | R91.M6 | same |
+| 3 | ~~PCI Command-register BME enable~~ RETIRED #2873 (e1000e, rtl8139) | R91.M6 | -- |
 | 4 | rtl8139 ERTXTH tuning | R91.M6 | T14 G4 real-hardware optimisation |
-| 5 | Unbounded RX loop guard on virtio + rtl8139 | R91.M6 | driver-cleanup follow-up |
-| 6 | Live STATUS.LU / LINKB link poll on e1000e + rtl8139 | R91.M6 | driver-scope link-change watcher |
+| 5 | Unbounded RX loop guard on virtio (rtl8139: #2873) | R91.M6 | driver-cleanup follow-up |
+| 6 | ~~Live STATUS.LU / LINKB link poll~~ RETIRED #2873 | R91.M6 | -- |
 | 7 | rtl8139 IDT vector wiring | R91.M6 | same round as virtio MSI-X |
 | 8 | ~~boot_r91_nic smoke mode~~ RETIRED R98.M1-001 | R91.M6 | -- |
 | 9 | TSC calibration primitive | R92.M4 | `design/kernel/tsc-cal.md` (not yet written) |
@@ -263,7 +263,7 @@ elevation-broker hookup for the priv-port bit).
 | 22 | paideia-as ECDSA-P256 sign+verify | R97.M4 | paideia-as-side |
 | 23 | paideia-as submodule bump (v0.24.0 -> v0.27.0+) | R97.M4 | main-scope |
 | 24 | `.githooks/pre-push` gate for `PAIDEIA_NET_SMOKE=1` | R98.M4 | run of consecutive clean lane passes |
-| 25 | Tighten `boot_r92_icmp` golden to require ok line | R98.M4 | after R93 DHCP proves ok path reliably |
+| 25 | ~~Tighten `boot_r92_icmp` golden~~ RETIRED #2873 | R98.M4 | -- |
 | 26 | `MODE=http` consumer -- pdxcurl-shaped smoke | R98.M4 | R100 wave |
 
 ## Next-wave pointer

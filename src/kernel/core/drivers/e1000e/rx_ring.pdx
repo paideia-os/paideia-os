@@ -28,47 +28,15 @@
 // R25 lands VT-d contexts for the NIC).
 //
 // -----------------------------------------------------------------------------
-// Receive-buffer pool (2 KiB per descriptor)
+// Ownership
 // -----------------------------------------------------------------------------
 //
-// 128 × 2048 B = 256 KiB. Sized to hold one MTU-worth (1500 B) plus
-// Ethernet framing (14 B) plus 4 B FCS with slack — 2048 B matches the
-// e1000e RCTL.BSIZE=00 (2 KB) default and requires no BSEX flip. Each
-// buffer lives at `_e1000e_rx_buffers + i*2048`. Callers may substitute
-// a phys_alloc-derived pool by passing an alternate `buffers_pa` to
-// e1000e_rx_refill — the .bss default is a bring-up convenience.
+// Descriptor i always points at buffer i, 2048 bytes, the size RCTL.BSIZE = 0 selects. The device
+// owns [RDH, RDT); RDT == RDH means it has no buffer, so one descriptor always stays with software
+// and a full refill leaves RDT = 127. A finished descriptor has DD set; software clears it and moves
+// RDT up to it once the stack is done with the buffer.
 //
-// -----------------------------------------------------------------------------
-// Ring programming discipline
-// -----------------------------------------------------------------------------
-//
-//   RDBAL   (0x2800)  = ring_pa & 0xFFFFFFFF
-//   RDBAH   (0x2804)  = ring_pa >> 32
-//   RDLEN   (0x2808)  = 2048        (bytes; multiple of 128)
-//   RDH     (0x2810)  = 0           (SW-visible; HW-managed)
-//   RDT     (0x2818)  = 127 after refill
-//                       (HW owns [RDH..RDT); SW owns [RDT..RDH))
-//
-// The (RDT = size - 1) initial value after refill hands every
-// descriptor to the controller.
-//
-// -----------------------------------------------------------------------------
-// R27.M2 posture: dormant at boot
-// -----------------------------------------------------------------------------
-//
-// e1000e_rx_ring_init + e1000e_rx_refill are callable symbols at M2
-// but are NOT wired into kernel_main.pdx. Real activation lands at
-// R27.M3 driver-attach after MSI-X vector programming (this module's
-// msix.pdx) + IRQ handler installation.
-//
-// -----------------------------------------------------------------------------
-// paideia-as encoder-gap posture (v0.22.x)
-// -----------------------------------------------------------------------------
-//
-//   G1: u32 MMIO writes route via e1000e_reg_write_u32.
-//       Per-descriptor sub-8B stores use mov_b / mov_w / mov_d.
-//
-// Reserved-label discipline: labels prefixed `e1krx_`.
+// Labels are prefixed `e1krx_`.
 
 module RxRing = structure {
 
@@ -91,114 +59,72 @@ module RxRing = structure {
   pub let E1000E_RXD_STAT_TCPCS     : u64 = 0x20
   pub let E1000E_RXD_STAT_IPCS      : u64 = 0x40
 
-  // ============================================================================
-  // Canonical .bss slots
-  // ============================================================================
-  //
-  //   _e1000e_rx_ring     : 256 x u64 = 2048 B (128 descriptors x 16 B)
-  //   _e1000e_rx_buffers  : 32768 x u64 = 262144 B (128 buffers x 2048 B)
-  //   _e1000e_rx_next     : driver-side "next-to-clean" cursor (0..127)
-  //   _e1000e_rx_pkts     : cumulative RX-completed-packet counter
-  //
-  // 4 KiB alignment is stricter than the 128-B RDLEN constraint but
-  // simplifies R25 IOMMU-domain mapping (page-granular vtd_slpt_map).
+  // RX descriptor error bits (byte @+13) that make the frame unusable: CE, SE, SEQ, CXE, RXE. The two
+  // checksum-offload bits are left out: the stack verifies checksums itself.
+  pub let E1000E_RXD_ERR_FRAME      : u64 = 0x97
 
   pub let mut _e1000e_rx_ring       : [u64; 256]   = uninit @align(4096)
   pub let mut _e1000e_rx_buffers    : [u64; 32768] = uninit @align(4096)
-  pub let mut _e1000e_rx_next       : u64          = 0
-  pub let mut _e1000e_rx_pkts       : u64          = 0
+  pub let mut _e1000e_rx_next       : u64          = 0    // next descriptor to look at
+  pub let mut _e1000e_rx_pkts       : u64          = 0    // frames handed to the stack
+  pub let mut _e1000e_rx_frag       : u64          = 0    // 1 inside a frame that spans buffers
 
-  // ============================================================================
-  // e1000e_rx_ring_init(bar0, ring_pa) -> ()  — #976
-  // ============================================================================
-  //
-  // SysV: (bar0: u64, ring_pa: u64) -> ()
-  //   rdi = BAR0 base (MMIO physical address)
-  //   rsi = physical address of the 2048-byte RX descriptor ring
-  //         (may be `lea _e1000e_rx_ring` under the identity-map alias,
-  //         or a phys_alloc-derived buffer for IOMMU-domain layouts).
-  //
-  // Body:
-  //   (1) rep_stosb-zero the 2048-byte descriptor ring at ring_pa.
-  //   (2) Program RDBAL/RDBAH/RDLEN via e1000e_reg_write_u32.
-  //   (3) Program RDH = 0, RDT = 0 (empty; the refill path advances
-  //       RDT once buffers are attached).
-  //
-  // Register plan (2-push callee-save):
-  //   rbx = bar0
-  //   rbp = ring_pa
-  //
-  //   2 pushes = 16 B; entry rsp%16==8 -> 24, sub rsp,8 -> 32,
-  //   %16==0 (aligned for every nested e1000e_reg_write_u32 without
-  //   extra pad).
-
+  // e1000e_rx_ring_init(bar0, ring): clears the ring at kernel address `ring`, programs it into the
+  // device and enables the receiver. The ring is empty until e1000e_rx_refill moves the tail.
   pub let e1000e_rx_ring_init : (u64, u64) -> () !{sysreg, mem} @{boot} =
-    fn (bar0: u64, ring_pa: u64) -> unsafe {
+    fn (bar0: u64, ring: u64) -> unsafe {
       effects: { sysreg, mem },
       capabilities: { boot },
-      justification: "R27-M2-001 (#976). Program the e1000e Receive-Descriptor-Ring base/length registers and zero the 2048-byte descriptor block. Body: (1) 2-push callee-save prologue (rbx=bar0, rbp=ring_pa) + `sub rsp,8` for alignment — 16 B pushes + 8 = 24; entry rsp%16==8 -> 32, %16==0 (aligned for every nested e1000e_reg_write_u32 without extra pre-call pad). (2) rep_stosb-zero 2048 bytes at ring_pa: rdi=ring_pa, rcx=2048, rax=0, cld, rep_stosb. rep_stosb clobbers rdi/rcx/rax but rbx/rbp survive per SysV. (3) Program RDBAL = ring_pa & 0xFFFFFFFF via e1000e_reg_write_u32(bar0, 0x2800, ring_pa_lo); low-32-of-64 handled inside the sized-mov_d MMIO store. (4) Program RDBAH = ring_pa >> 32 via e1000e_reg_write_u32(bar0, 0x2804, ring_pa_hi) — hi 32 bits computed via `mov rax, rbp; shr rax, 32`. (5) Program RDLEN = 2048 via e1000e_reg_write_u32(bar0, 0x2808, 2048). RDLEN is a byte-count and must be a multiple of 128 per 82574 §13.4.27; 2048 = 16 * 128, conformant. (6) Program RDH = 0 via e1000e_reg_write_u32(bar0, 0x2810, 0). (7) Program RDT = 0 via e1000e_reg_write_u32(bar0, 0x2818, 0). RDT stays at 0 until e1000e_rx_refill attaches buffers and advances it. (8) Emit fingerprint klog_s1(INFO, E1KE, tag_e1000e_rx_ring) — descriptor ring is a fixed 2048-byte block, no per-init KV variance justifies structured KV output at this stage. Reserved labels: `e1krx_`. Every nested callee preserves rbx/rbp per SysV.",
+      justification: "The ring is programmed by bus address: the device cannot reach the kernel's higher-half alias. The 82574 wants the receiver enabled before the tail first moves.",
       block: {
         push rbx;
         push rbp;
         sub rsp, 8;
 
         mov rbx, rdi;                            // rbx = bar0
-        mov rbp, rsi;                            // rbp = ring_pa
+        mov rbp, rsi;                            // rbp = ring
 
-        // ============================================================
-        // (2) Zero the 2048-byte descriptor ring.
-        // ============================================================
         mov rdi, rbp;
         xor rax, rax;
-        mov rcx, 2048;
+        mov rcx, 2048;                           // E1000E_RX_RING_BYTES
         cld;
         rep_stosb;
 
-        // ============================================================
-        // (3) RDBAL = ring_pa & 0xFFFFFFFF.
-        // ============================================================
+        mov rdi, rbp;
+        call kva_dma_addr;
+        mov rbp, rax;                            // rbp = the ring's bus address
+
         mov rdi, rbx;
         mov rsi, 0x2800;                         // E1000E_REG_RDBAL
-        mov rdx, rbp;                            // low 32 bits taken by mov_d MMIO store
+        mov rdx, rbp;
         call e1000e_reg_write_u32;
 
-        // ============================================================
-        // (4) RDBAH = ring_pa >> 32.
-        // ============================================================
-        mov rax, rbp;
-        shr rax, 32;
         mov rdi, rbx;
         mov rsi, 0x2804;                         // E1000E_REG_RDBAH
-        mov rdx, rax;
+        mov rdx, rbp;
+        shr rdx, 32;
         call e1000e_reg_write_u32;
 
-        // ============================================================
-        // (5) RDLEN = 2048.
-        // ============================================================
         mov rdi, rbx;
         mov rsi, 0x2808;                         // E1000E_REG_RDLEN
         mov rdx, 2048;
         call e1000e_reg_write_u32;
 
-        // ============================================================
-        // (6) RDH = 0.
-        // ============================================================
         mov rdi, rbx;
         mov rsi, 0x2810;                         // E1000E_REG_RDH
         xor rdx, rdx;
         call e1000e_reg_write_u32;
 
-        // ============================================================
-        // (7) RDT = 0 (empty; e1000e_rx_refill will advance).
-        // ============================================================
         mov rdi, rbx;
         mov rsi, 0x2818;                         // E1000E_REG_RDT
         xor rdx, rdx;
         call e1000e_reg_write_u32;
 
-        // ============================================================
-        // (8) Fingerprint.
-        // ============================================================
+        mov rdi, rbx;
+        mov rsi, 0x100;                          // E1000E_REG_RCTL
+        mov rdx, E1000E_RCTL_RUN;
+        call e1000e_reg_write_u32;
+
         mov rdi, 3;                              // LEVEL_INFO
         lea rsi, [rip + SUBSYS_E1KE];
         lea rdx, [rip + tag_e1000e_rx_ring];
@@ -211,93 +137,137 @@ module RxRing = structure {
       }
     }
 
-  // ============================================================================
-  // e1000e_rx_refill(bar0, ring_pa, buffers_pa) -> ()  — #977
-  // ============================================================================
-  //
-  // SysV: (bar0: u64, ring_pa: u64, buffers_pa: u64) -> ()
-  //   rdi = BAR0 base
-  //   rsi = physical address of the descriptor ring (2048 B)
-  //   rdx = physical address of the receive-buffer pool
-  //         (128 * 2048 B = 262144 B, page-aligned)
-  //
-  // For each descriptor i in 0..128:
-  //   ring[i].buffer_addr (u64 @+0) = buffers_pa + i * 2048
-  //   ring[i].status      (u8  @+12) = 0
-  //   ring[i].errors      (u8  @+13) = 0
-  //   (length/checksum/vlan already zeroed by ring_init)
-  //
-  // Then program RDT = 127 to hand all 128 descriptors to the controller.
-  //
-  // Register plan (4-push callee-save):
-  //   rbx = bar0
-  //   rbp = ring_pa (base of descriptor block)
-  //   r12 = buffers_pa (base of the 256 KiB pool)
-  //   r13 = i (descriptor index)
-  //
-  //   4 pushes = 32 B; entry rsp%16==8 -> 40, %16==8. Add `sub rsp,8`
-  //   -> 48, %16==0 (aligned for nested e1000e_reg_write_u32).
-
+  // e1000e_rx_refill(bar0, ring, buffers): points each descriptor at its buffer and hands the ring to
+  // the device. `ring` and `buffers` are kernel addresses.
   pub let e1000e_rx_refill : (u64, u64, u64) -> () !{sysreg, mem} @{boot} =
-    fn (bar0: u64, ring_pa: u64, buffers_pa: u64) -> unsafe {
+    fn (bar0: u64, ring: u64, buffers: u64) -> unsafe {
       effects: { sysreg, mem },
       capabilities: { boot },
-      justification: "R27-M2-002 (#977). Attach a 2 KiB receive buffer to each of the 128 RX descriptors and hand the ring to the controller by advancing RDT. Body: (1) 4-push callee-save prologue (rbx=bar0, rbp=ring_pa, r12=buffers_pa, r13=i) + `sub rsp,8` — 32 + 8 = 40; entry rsp%16==8 -> 48, %16==0 (aligned for nested e1000e_reg_write_u32). (2) Loop `e1krx_refill_loop`: initialize r13 = 0. Bounds check `cmp r13, 128; jae e1krx_refill_done`. (3) Compute desc_addr = ring_pa + i*16 via `mov rax, r13; shl rax, 4; add rax, rbp`. (4) Compute buf_addr = buffers_pa + i*2048 via `mov r10, r13; shl r10, 11; add r10, r12` (2048 = 2^11). (5) Store buf_addr as u64 @ desc+0 via `mov [rax+0], r10`. (6) Zero status/errors: `xor r11, r11; mov_b [rax+12], r11; mov_b [rax+13], r11`. length/checksum/vlan are already zero from ring_init's rep_stosb, so we don't rewrite them per-refill (spurious MMIO stores to the descriptor tail would trigger unnecessary IOMMU page-walks under R25). (7) Advance i: `add r13, 1; jmp e1krx_refill_loop`. (8) Write RDT = 127 via e1000e_reg_write_u32(bar0, 0x2818, 127). RDT points one past the last SW-owned slot; hardware owns [RDH, RDT). (9) Persist driver-side next-to-clean cursor: `xor rax,rax; mov [rip + _e1000e_rx_next], rax` — cursor tracks the next descriptor the IRQ handler expects to complete; a fresh refill resets it to 0 in lockstep with RDH which is HW-reset to 0 on ring re-init. Reserved labels: `e1krx_`.",
+      justification: "Descriptors carry bus addresses. The pool is physically contiguous, so one translation serves all 128.",
       block: {
         push rbx;
         push rbp;
-        push r12;
-        push r13;
         sub rsp, 8;
 
         mov rbx, rdi;                            // rbx = bar0
-        mov rbp, rsi;                            // rbp = ring_pa
-        mov r12, rdx;                            // r12 = buffers_pa
+        mov rbp, rsi;                            // rbp = ring
+        mov rdi, rdx;
+        call kva_dma_addr;                       // rax = bus address of buffer 0
 
-        xor r13, r13;                            // i = 0
-
+        xor rcx, rcx;
+        mov rdx, rbp;                            // rdx = descriptor
+        xor r8, r8;
       e1krx_refill_loop:
-        cmp r13, 128;
-        jae e1krx_refill_done;
+        mov [rdx + 0], rax;
+        mov [rdx + 8], r8;                       // length, status, errors = 0
+        add rax, 2048;
+        add rdx, 16;
+        add rcx, 1;
+        cmp rcx, 128;
+        jb e1krx_refill_loop;
 
-        // desc_addr = ring_pa + i*16
-        mov rax, r13;
-        shl rax, 4;
-        add rax, rbp;
+        mov [rip + _e1000e_rx_next], r8;
+        mov [rip + _e1000e_rx_frag], r8;
 
-        // buf_addr = buffers_pa + i*2048
-        mov r10, r13;
-        shl r10, 11;                             // * 2048
-        add r10, r12;
-
-        // ring[i].buffer_addr (u64 @+0) = buf_addr
-        mov [rax + 0], r10;
-
-        // ring[i].status (u8 @+12) = 0
-        // ring[i].errors (u8 @+13) = 0
-        xor r11, r11;
-        mov_b [rax + 12], r11;
-        mov_b [rax + 13], r11;
-
-        add r13, 1;
-        jmp e1krx_refill_loop;
-
-      e1krx_refill_done:
-        // ============================================================
-        // (8) RDT = 127 (all 128 descriptors HW-owned).
-        // ============================================================
         mov rdi, rbx;
         mov rsi, 0x2818;                         // E1000E_REG_RDT
         mov rdx, 127;
         call e1000e_reg_write_u32;
 
-        // ============================================================
-        // (9) Reset driver-side next-to-clean cursor.
-        // ============================================================
-        xor rax, rax;
-        mov [rip + _e1000e_rx_next], rax;
-
         add rsp, 8;
+        pop rbp;
+        pop rbx;
+        ret
+      }
+    }
+
+  // e1000e_rx_poll(bar0) -> frames handed to the stack.
+  //
+  // Reads only memory while the ring is empty, so a poll loop costs no device access. One call takes at
+  // most a ring's worth, so a flood cannot hold the caller.
+  pub let e1000e_rx_poll : (u64) -> u64 !{sysreg, mem} @{} =
+    fn (bar0: u64) -> unsafe {
+      effects: { sysreg, mem },
+      capabilities: {},
+      justification: "Drains finished descriptors, dropping errored frames and every buffer of a frame that spans several. The frame is used in place: its descriptor returns to the device only when RDT moves, at the end.",
+      block: {
+        push rbx;
+        push rbp;
+        push r12;
+        push r13;
+        push r14;
+
+        mov rbx, rdi;                            // rbx = bar0
+        xor r12, r12;                            // r12 = descriptors taken
+        xor rbp, rbp;                            // rbp = frames handed up
+        mov r13, [rip + _e1000e_rx_next];        // r13 = descriptor index
+
+      e1krx_poll_loop:
+        cmp r12, 128;                            // E1000E_RX_RING_DESCS
+        jae e1krx_poll_done;
+        mov r14, r13;
+        shl r14, 4;
+        lea rax, [rip + _e1000e_rx_ring];
+        add r14, rax;                            // r14 = descriptor
+
+        xor rax, rax;
+        mov_b rax, [r14 + 12];                   // status
+        mov rcx, rax;
+        and rcx, 1;                              // E1000E_RXD_STAT_DD
+        cmp rcx, 0;
+        je e1krx_poll_done;
+
+        // Skip this buffer if it is not the frame's last, or follows one that was not.
+        shr rax, 1;                              // E1000E_RXD_STAT_EOP
+        and rax, 1;
+        xor rax, 1;
+        mov rcx, [rip + _e1000e_rx_frag];
+        mov [rip + _e1000e_rx_frag], rax;
+        or rcx, rax;
+        cmp rcx, 0;
+        jne e1krx_poll_release;
+
+        xor rax, rax;
+        mov_b rax, [r14 + 13];                   // errors
+        and rax, 0x97;                           // E1000E_RXD_ERR_FRAME
+        cmp rax, 0;
+        jne e1krx_poll_release;
+
+        xor rdx, rdx;
+        mov_w rdx, [r14 + 8];                    // length; nic_dispatch_rx_dispatch bounds it
+        mov rsi, r13;
+        shl rsi, 11;
+        lea rax, [rip + _e1000e_rx_buffers];
+        add rsi, rax;
+        mov rdi, 1;                              // NIC_KIND_E1000E
+        call nic_dispatch_rx_dispatch;
+        add rbp, 1;
+
+      e1krx_poll_release:
+        xor rax, rax;
+        mov [r14 + 8], rax;                      // clear DD before the device gets it back
+        add r13, 1;
+        and r13, 127;
+        mov [rip + _e1000e_rx_next], r13;
+        add r12, 1;
+        jmp e1krx_poll_loop;
+
+      e1krx_poll_done:
+        cmp r12, 0;
+        je e1krx_poll_ret;
+        mov rax, [rip + _e1000e_rx_pkts];
+        add rax, rbp;
+        mov [rip + _e1000e_rx_pkts], rax;
+        mov rdx, r13;
+        sub rdx, 1;
+        and rdx, 127;                            // the last descriptor released
+        mov rdi, rbx;
+        mov rsi, 0x2818;                         // E1000E_REG_RDT
+        call e1000e_reg_write_u32;
+
+      e1krx_poll_ret:
+        mov rax, rbp;
+        pop r14;
         pop r13;
         pop r12;
         pop rbp;

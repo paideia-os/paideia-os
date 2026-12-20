@@ -70,7 +70,9 @@ yields
 ### Smoke modes
 
 The networking modes are rows in `tools/smoke/modes.tsv` with the `net`
-profile (the NIC and `PAIDEIA_HOSTFWD` above); `boot_r94_tcp_offbox` adds
+profile (the NIC and `PAIDEIA_HOSTFWD` above); the `nic-e1000e` and
+`nic-rtl8139` profiles fix the NIC whatever `PAIDEIA_NIC` says.
+`boot_r94_tcp_offbox` adds
 the `responder` profile, which starts `tools/smoke/net-smoke-httpd.sh` on
 host tcp/5555 and forwards it to the guest. No env gate opts them in.
 
@@ -107,7 +109,7 @@ When `PAIDEIA_NIC` is `virtio`, `e1000e`, or `rtl8139`, the guest sees:
 | Role         | IPv4          | Notes                                                    |
 |--------------|---------------|----------------------------------------------------------|
 | Guest        | `10.0.2.15/24`| Assigned via SLIRP's built-in DHCP server (R93 lease).   |
-| Gateway      | `10.0.2.2`    | R92 ICMP witness pings this; SLIRP proxies to host.      |
+| Gateway      | `10.0.2.2`    | R92 ICMP witness pings this; SLIRP answers it.           |
 | DNS          | `10.0.2.3`    | R93 DNS witness queries this; SLIRP forwards to resolver.|
 | Netmask      | `255.255.255.0` | /24 -- rt_init default matches SLIRP.                  |
 | Broadcast    | `10.0.2.255`  | Never actually used on the wire at R94 scope.            |
@@ -139,13 +141,14 @@ failing the R94 leg on a missing responder.
 | Mode                  | Witness file                                          | Proves                                                                                    |
 |-----------------------|-------------------------------------------------------|-------------------------------------------------------------------------------------------|
 | `boot_r91_nic`        | `boot/witness/r91_nic_probe.pdx`                      | NIC dispatch cascade -> KIND_NIC published -> readback via `nic_dispatch_mac` / `_link`.  |
-| `boot_r92_icmp`       | `boot/witness/r92_icmp_ping.pdx`                      | route table mutable; ARP resolve against SLIRP gw; ICMP echo (permissive skip variant).   |
+| `boot_r92_icmp`       | `boot/witness/r92_icmp_ping.pdx`                      | route table mutable; ARP resolve against SLIRP gw; ICMP echo reply from the gateway.       |
 | `boot_r93_udp_dns`    | `boot/witness/r93_udp_dns.pdx`                        | DHCP DISCOVER/OFFER/REQUEST/ACK; A-record resolve of `example.com`.                       |
+| `boot_nic_e1000e`, `boot_nic_rtl8139` | the three above                    | That driver end to end: live link, MAC, DHCP lease, ICMP echo, DNS answer.                |
 | `boot_r94_tcp_offbox` | `boot/witness/r94_tcp_offbox.pdx`                     | virtio TX/RX ring; TCP 3-way handshake to `localhost:5555`; 4 B payload roundtrip; close. |
 
-`boot_r92_icmp` is not in `boot_net_smoke`: its permissive skip golden
-asserts little, while the three members' goldens need the NIC and, for
-R94, the external responder.
+`boot_r92_icmp` is not in `boot_net_smoke`, but the two `boot_nic_*` modes
+need the same echo reply and run in the push gate. SLIRP answers for
+`10.0.2.2` itself, so no host ping permission is involved.
 
 ---
 

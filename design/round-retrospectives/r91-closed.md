@@ -37,7 +37,7 @@ resolves to the same driver each probe lands on.
   synthetic KIND_DEVICE parent and a KIND_NIC row, exercising every
   QUERY op via cap_invoke plus a rights-denial cross-check.
 
-### R91.M2 — e1000e driver — LANDED
+### R91.M2 — e1000e driver — probe and RX ring landed; TX, RX poll and MAC by #2873
 - `src/kernel/core/drivers/e1000e/` (probe / regs / reset / rx_ring /
   tx_ring / mac / irq / msix / phy). Probe filters `_pci_devices` for
   class 0x02/subclass 0x00 with VID=0x8086 and six DID ranges covering
@@ -58,7 +58,7 @@ resolves to the same driver each probe lands on.
   paths; link status from DEVICE cfg's status u16 bit 0 with a
   safe-default of 1.
 
-### R91.M4 — RTL8139 driver — LANDED
+### R91.M4 — RTL8139 driver — landed, but carried no traffic before #2873
 - `src/kernel/core/drivers/rtl8139/` (probe / rx / tx / mac / irq).
   Probe filters `_pci_devices` for (0x10EC, 0x8139), records BAR1
   (MMIO) as the primary carrier and BAR0 (I/O ports) as unused MVP
@@ -138,12 +138,9 @@ libpdx-net satellite is the next dependent.
    the legacy INTx-style ISR-status byte read; MSI-X delivery skips
    that byte per virtio 1.1 §4.1.4.5 and the vector-per-queue mode
    needs a separate wiring. Not blocking any current smoke.
-3. **PCI Command-register bus-master enable.** Currently BIOS/OVMF-
-   dependent (QEMU's `-device` path pre-enables bus-master on the
-   PCI Command register); real hardware requires the driver to set
-   `PCI_CFG_CMD.BME`. Trivial to add — one `pci_config_write_u16`
-   per driver's probe activation tail — deferred to a follow-up
-   round bundled with the same `pci_config_write_u16` primitive.
+3. **PCI Command-register bus-master enable.** Closed for e1000e and
+   rtl8139 by #2873: QEMU does not pre-enable bus mastering, so neither
+   had ever moved a frame. Both probes now set it.
 4. **rtl8139 ERTXTH tuning (R91.M4-005+).** `rtl8139_tx_send` writes
    TSD with ERTXTH=0 (an 8-byte early-tx threshold), which is safe
    but wasteful — a larger threshold amortises the FIFO refill cost
@@ -157,12 +154,8 @@ libpdx-net satellite is the next dependent.
    risk under QEMU (finite guest-driven traffic) but real on
    real hardware under load. Adds a `max_iter` argument to each
    poll body in a follow-up.
-6. **Live STATUS.LU / MSR.LINKB link-status poll.** `nic_dispatch_
-   link`'s e1000e + rtl8139 arms return a hard-coded 1 today (probe-
-   time activation pinned NIC_LINK_UP). The virtio arm is live via
-   `virtio_net_link_status`. Wiring live polls for the other two is
-   deferred to the same milestone that adds a driver-scope link-
-   change watcher.
+6. **Live STATUS.LU / MSR.LINKB link-status poll.** Closed by #2873;
+   all three arms read the device.
 7. **IDT vector wiring for rtl8139_isr_handle.** rtl8139 IRQ arrives
    at legacy INTx vector (typically 43 = IRQ 11); the trampoline is
    written but not registered. Polling via the R91.M5-003 witness's

@@ -37,8 +37,8 @@ What the tracker does not show:
 - **Linked but never executed.** Wi-Fi (10.7K lines), Bluetooth (10.1K), Thunderbolt (17.8K),
   Iris Xe display (22.3K) and GPU (15.7K), HDA (7.8K), I²C and GPIO (14.2K), camera, WWAN and TPM
   are compiled into `kernel.elf`. Of the 89 smoke modes only `boot_r104_iris_xe` (probe and skip
-  paths) touches any of them; VT-d (`core/iommu`, 3.5K), e1000e and rtl8139 have QEMU models and
-  no mode either (`PAIDEIA_NIC` defaults to virtio everywhere). Their witnesses (tb 30, gpu 25,
+  paths) touches any of them; VT-d (`core/iommu`, 3.5K) has a QEMU model and no mode
+  either; e1000e and rtl8139 got theirs with #2873. Their witnesses (tb 30, gpu 25,
   wifi 22, hda 17, bt 15, dpy 14) are synthetic L1 tests of parsers and state machines.
 - **Closed as skeleton.** 51 files under `core/` carry a "skeleton" justification. The two ring-3
   supervisors (`acpi_supervisor.pdx`, 45 lines; `audio_supervisor.pdx`, 35 lines) answer every

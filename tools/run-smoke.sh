@@ -25,7 +25,7 @@ BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,release,uefi,seq,exits,q35,"
+KNOWN_PROFILES=",smp,cpu-max,dev,net,nic-e1000e,nic-rtl8139,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,release,uefi,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
@@ -56,6 +56,12 @@ lint_table() {
         done
         if qemu_has "${profile}" vga-std && qemu_has "${profile}" vga-virtio; then
             echo "modes.tsv:${n}: vga-std and vga-virtio conflict" >&2; bad=1
+        fi
+        if qemu_has "${profile}" nic-e1000e && qemu_has "${profile}" nic-rtl8139; then
+            echo "modes.tsv:${n}: nic-e1000e and nic-rtl8139 conflict" >&2; bad=1
+        fi
+        if [[ ",${profile}" == *,nic-* ]] && ! qemu_has "${profile}" net && ! qemu_has "${profile}" dev; then
+            echo "modes.tsv:${n}: nic-* picks the NIC of the net or dev profile; add one" >&2; bad=1
         fi
         f=0
         for p in nvme-blank pdxb pdxb-fresh pdxb-enc; do qemu_has "${profile}" "${p}" && f=$((f + 1)); done
@@ -137,6 +143,8 @@ lint_self_test() {
         $'boot_x\t-\t0\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\t-\t5\tr8/expected-boot-min.txt\t-\t3'
         $'boot_x\tvga-std,vga-virtio\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tnet,nic-e1000e,nic-rtl8139\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tnic-e1000e\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tnvme-blank,pdxb\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tq35,pdxb-fresh,pdxb-enc\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tseq\t-\tboot_min no_such_mode\t-\t-'

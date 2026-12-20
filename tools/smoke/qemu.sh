@@ -6,7 +6,8 @@
 # QEMU_ESP and QEMU_FIRMWARE from qemu_ovmf_args (uefi).
 #
 # Environment:
-#   PAIDEIA_NIC=virtio|e1000e|rtl8139|none  NIC of the dev and net profiles (default virtio)
+#   PAIDEIA_NIC=virtio|e1000e|rtl8139|none  NIC of the dev and net profiles (default virtio); a row's
+#                                           nic-* profile wins over it
 #   PAIDEIA_HOSTFWD=SPEC[,SPEC]             SLIRP hostfwd rules, e.g. tcp::5555-:5555
 #   PAIDEIA_VGA=none|std|virtio             display adapter when the profile names none
 #   PAIDEIA_KVM=0|1                         dev profile: 1 swaps -cpu max for -enable-kvm -cpu host
@@ -45,7 +46,7 @@ qemu_ovmf_args() {
 }
 
 qemu_cmd() {
-    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" fwd="" spec specs pc=0
+    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" nic="${PAIDEIA_NIC:-virtio}" fwd="" spec specs pc=0
     QEMU_CMD=(qemu-system-x86_64)
 
     if qemu_has "${profiles}" uefi; then
@@ -97,13 +98,15 @@ qemu_cmd() {
     if qemu_has "${profiles}" dev || qemu_has "${profiles}" net; then
         IFS=',' read -ra specs <<< "${PAIDEIA_HOSTFWD:-}"
         for spec in "${specs[@]}"; do [[ -n "${spec}" ]] && fwd+=",hostfwd=${spec}"; done
-        case "${PAIDEIA_NIC:-virtio}" in
+        qemu_has "${profiles}" nic-e1000e && nic=e1000e
+        qemu_has "${profiles}" nic-rtl8139 && nic=rtl8139
+        case "${nic}" in
             none)    (( pc )) && QEMU_CMD+=(-nic none)
                      [[ -z "${fwd}" ]] || echo "qemu: hostfwd rules ignored because PAIDEIA_NIC=none" >&2 ;;
             e1000e)  QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device e1000e,netdev=net0) ;;
             virtio)  QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device virtio-net-pci,netdev=net0) ;;
             rtl8139) QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device rtl8139,netdev=net0) ;;
-            *) echo "qemu: PAIDEIA_NIC='${PAIDEIA_NIC}' invalid; expected virtio, e1000e, rtl8139 or none" >&2
+            *) echo "qemu: PAIDEIA_NIC='${nic}' invalid; expected virtio, e1000e, rtl8139 or none" >&2
                return 2 ;;
         esac
     elif (( pc )); then
