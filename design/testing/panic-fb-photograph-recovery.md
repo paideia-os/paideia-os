@@ -38,10 +38,11 @@ The R23.M3-002 (#884) wire, unchanged since R23 close:
    handler tests `[_fb_console_active] != 0` and, when true, calls
    `fb_console_puts(&k_panic_fb_banner, 26)` — the 26-byte bold-red
    `\x1b[1;31m*** PANIC ***\x1b[0m\r\n` sequence.
-2. **`klog_ring_dump_panic` step 4** — the ring-drain body carries a
-   per-byte hook that mirrors each byte written to COM1 through
-   `fb_console_putchar`, so the eDP frame and the UART wire see the
-   same bytes in the same order.
+2. **`klog_ring_dump_panic` step 4** — each byte written to COM1 is fed
+   to the console (`fb_console_feed`), and each completed line is drawn
+   before the next is sent (`fb_console_flush`), so the eDP frame and the
+   UART wire see the same bytes in the same order. `klog_panic` first calls
+   `fb_console_on_panic`, which redraws the whole text.
 3. **`klog_panic` step 6** — post-drain, `cli; hlt` spin freezes the
    BSP with the display state intact.
 

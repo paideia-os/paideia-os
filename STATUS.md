@@ -8,18 +8,18 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 340 | 180,130 |
+| `src/kernel/core/drivers` | 340 | 179,770 |
 | `src/kernel/core/cap` | 180 | 163,908 |
 | `src/user` | 148 | 125,198 |
-| `src/kernel/boot` | 123 | 58,474 |
+| `src/kernel/boot` | 123 | 58,476 |
 | `src/kernel/core/fs` | 71 | 33,413 |
 | `src/kernel/core/syscall` | 96 | 26,623 |
 | `src/kernel/core/ipc` | 60 | 23,327 |
 | `src/kernel/core/svc` | 17 | 19,882 |
-| `src/kernel/core/graphics` | 29 | 18,653 |
+| `src/kernel/core/graphics` | 29 | 18,654 |
 | `src/kernel/core/driver` | 16 | 11,573 |
 | `src/kernel/core/net` | 16 | 10,019 |
-| `src/kernel/core/klog` | 17 | 9,971 |
+| `src/kernel/core/klog` | 17 | 9,986 |
 | `src/kernel/core/shell` | 9 | 7,198 |
 | `src/kernel/core/sched` | 34 | 6,697 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1412 | 790,556 |
-| tests | 591 | 168,586 |
+| **src total** | 1412 | 790,215 |
+| tests | 593 | 170,413 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 520 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 522 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 94 (29 in the push gate) |
@@ -92,7 +92,7 @@ Baselines (may only shrink):
 
 | File | Rows |
 |---|---:|
-| `stack-abi-baseline.tsv` | 1224 |
+| `stack-abi-baseline.tsv` | 1222 |
 | `stack-abi-satellites.tsv` | 64 |
 | `effect-rows-baseline.tsv` | 247 |
 | `l1-kernel-xfail.tsv` | 8 |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 871 files, 276,536 lines.
+Design docs: 871 files, 276,537 lines.
