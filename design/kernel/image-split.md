@@ -8,31 +8,31 @@ Profiles (P3.3, #2825) build on the mechanism below.
 
 ## 1. What `kernel_main` calls
 
-`image-split-inventory.tsv` classifies all 101 sites, in boot order: 95 witness calls, 5 inline checks and
-`pdxfs_fault_enable`, which arms a test.
+`image-split-inventory.tsv` classifies all 102 sites, in boot order: 96 witness calls, 5 inline checks and
+`pdxfs_fault_enable`, which arms a test. Production work already moved out is a `boot` row of `steps.tsv` instead.
 
 | class | sites | meaning |
 |---|---:|---|
-| PURE | 89 | no later production code needs it |
-| MIXED | 8 | part of it is boot initialisation that nothing else performs |
+| PURE | 94 | no later production code needs it |
+| MIXED | 4 | part of it is boot initialisation that nothing else performs |
 | PRODUCTION | 4 | the rootfs seeds: all of it is needed |
 
 The class follows from state: what the call's closure writes, and whether code reachable from the other boot
 steps, the syscall table or the interrupt handlers reads it. A PURE call may still leave residue that nothing
 reads; the TSV lists it.
 
-The eight MIXED calls hold most of the kernel's initialisation:
+Eight calls were MIXED at first and held most of the kernel's initialisation:
 
-| call | production part |
-|---|---|
-| `witness_r16_vfs` | mounts `/` |
-| `witness_r16_tmpfs` | creates the tmpfs root and `/tmp`, fills the vnode operations |
-| `witness_r20b_substrate` | creates `/system` and the audit log; turns audit forwarding on |
-| `witness_r30_platform` | mounts the PDXB root, finds the boot disk, probes LPSS I2C and GPIO |
-| `fd_hygiene_witness_bringup` | fills the pipe operations |
-| `witness_r16_uart_rx` | initialises the UART receive ring and routes IRQ 4 |
-| `witness_r16_tty` | initialises the TTY and its operations |
-| `witness_r17_init_sched` | loads `/init`; sets the syscall MSRs, the APIC, the run queue and the idle task |
+| call | production part | the step that does it |
+|---|---|---|
+| `witness_r16_vfs` | mounts `/` | `vfs_boot_mount` |
+| `witness_r16_tmpfs` | creates the tmpfs root and `/tmp`, fills the vnode operations | `tmpfs_boot_init` |
+| `witness_r20b_substrate` | creates `/system` and the audit log; turns audit forwarding on | `audit_boot_open` |
+| `witness_r30_platform` | mounts the PDXB root, finds the boot disk, probes LPSS I2C and GPIO | slice 6 |
+| `fd_hygiene_witness_bringup` (gone) | fills the pipe operations | `pipe_vops_init` |
+| `witness_r16_uart_rx` | enables the UART receive interrupt and routes IRQ 4 | slice 4 |
+| `witness_r16_tty` | initialises the TTY and its operations | slice 4 |
+| `witness_r17_init_sched` | loads `/init`; sets the syscall MSRs, the APIC, the run queue and the idle task | slice 5 |
 
 Three PURE calls do harm that a product image must not inherit:
 
@@ -76,12 +76,20 @@ unnoticed. P3.3 adds a `t14` row and a third step class.
   walk resumes at the next step. `klog_panic` prints the running step's address as `BOOT STEP`.
 - Steps take no arguments. Inline blocks that pass registers to each other become one named step each.
 - The generator refuses a step whose signature is not `() -> ()` or `() -> u64`, or whose effect and capability
-  rows exceed the walker's. An indirect call is invisible to `verify-effect-rows.py`. It also refuses a
-  `witness_*` function in `boot/witness/` with neither a row nor a caller. `tests/tools/test-gen-boot-steps.py`
-  plants each violation.
+  rows exceed the walker's. An indirect call is invisible to `verify-effect-rows.py`. It refuses a `boot` row
+  declared where the product image does not link it: outside `src/kernel`, or in `boot/witness/`, and one whose reach
+  by name names such a declaration. It also refuses a
+  `witness_*` function in `boot/witness/` with neither a row nor a caller in `src/kernel`.
+  `tests/tools/test-gen-boot-steps.py` plants each violation.
 - The walker masks its rsp to 16 on entry, because the boot stub keeps whatever rsp the loader left.
   `kernel_main`'s own calls carry baselined B1709 rows, so a moved step can change its entry alignment. Fix the
-  B1709 rows of a moved step's module in the same commit.
+  B1709 rows of a moved step's module in the same commit, and of what a moved `boot` step calls.
+- One walk, no stop marker: the table grows upwards from where it began, and `boot_continue_after_ring3` calls the
+  walker once. A step that still contains production work is a `test` row until its slice.
+- A `boot` step reads only what the prologue or an earlier `boot` row wrote, and panics if it cannot do its work.
+  `tests/kernel/boot/*_steps_l1.pdx` run them with no `test` row between them.
+- `_boot_step` is cleared only at the end of the walk, so a step that never returns leaves its name for a later
+  panic. None does yet. The ring-3 check will (slice 7): clear it where the #GP handler resumes boot.
 - The generated module is one data array, so the gates that scan sources skip it; object rules and the link read
   its object. `src/kernel/boot/run_steps.pdx` is an ordinary source with a file id.
 
@@ -132,9 +140,10 @@ Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, p
 2. **Table, generator and walker** (done), moving one run of calls without inline code between them: from
    `witness_r90_xrepo_010_pdxfs_read_bytes` to `witness_r94_bounded_l3_rx`. The `uart_rx_poll` calls among them
    become `boot` rows. Modes: `boot_r121_pipe_boundary`, `boot_net_smoke`.
-3. **Filesystem steps** out of `r16_vfs`, `r16_tmpfs`, `r20b_substrate` and `fd_hygiene`. `r16_vfs` asserts an empty
-   mount table first, so its checks split around the mount. Modes: `boot_r119_shell_fd_hygiene`,
-   `boot_r86_relative_path`.
+3. **Filesystem steps** (done) out of `r16_vfs`, `r16_tmpfs`, `r20b_substrate` and `fd_hygiene`. `r16_vfs` asserts an
+   empty mount table first, so its checks split around the mount. The table now starts at `gs_base_init_bsp` and
+   holds everything down to slice 2's rows; the firmware loader's inline block between them became
+   `firmware_boot_load`. Modes: `boot_r119_shell_fd_hygiene`, `boot_r86_relative_path`.
 4. **Console steps** out of `r16_uart_rx` and `r16_tty`. Modes: `boot_r16_uart_rx`, `boot_r228_shell_tab`.
 5. **CPU, scheduler and init steps** out of `r17_init_sched`. Modes: `boot_r17_init`, `boot_smp`,
    `boot_r69_smp_dispatch`, `cspace_probe`.

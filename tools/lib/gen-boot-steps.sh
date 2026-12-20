@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Generate an image's boot table: the rows of src/kernel/boot/steps.tsv in the named classes, in order, 0-ended.
 # Usage: bash tools/lib/gen-boot-steps.sh <class>... > build/gen/<image>/boot_steps.pdx
-# Fails on a row boot_run_steps may not call: the call is indirect, so verify-effect-rows.py cannot see it.
+# Fails on a row boot_run_steps may not call (the call is indirect, so verify-effect-rows.py cannot see it)
+# and on a boot row that reaches a witness or a test.
 # Refusals are exercised by tests/tools/test-gen-boot-steps.py.
 set -euo pipefail
 export LC_ALL=C
@@ -14,6 +15,7 @@ import re
 import sys
 
 TABLE, WALKER, CLASSES = "src/kernel/boot/steps.tsv", "boot_run_steps", ("boot", "test")
+KERNEL, WITNESSES = "src/kernel", "src/kernel/boot/witness"
 SIGNATURES = ("() -> ()", "() -> u64")
 want, errs, rows = sys.argv[1:], [], []
 if not want or set(want) - set(CLASSES):
@@ -33,7 +35,7 @@ for n, line in enumerate(pathlib.Path(TABLE).read_text().splitlines(), 1):
     else:
         rows.append((n, *f))
 
-texts = {p: p.read_text(errors="replace") for d in ("src/kernel", "tests/kernel") for p in pathlib.Path(d).rglob("*.pdx")}
+texts = {p: p.read_text(errors="replace") for d in (KERNEL, "tests/kernel") for p in pathlib.Path(d).rglob("*.pdx")}
 names = "|".join(sorted({s for _, s, _ in rows} | {WALKER}))
 decls = {}
 
@@ -47,6 +49,11 @@ for path, text in texts.items():
     for m in re.finditer(rf"pub let ({names})\s*:([^=]*)=", text):
         if starts_line(text, m.start()):
             decls.setdefault(m[1], []).append((path, " ".join(re.sub(r"//[^\n]*", "", m[2]).split())))
+
+
+def product(path):
+    """Whether the product image links path (design/kernel/image-split.md section 2)."""
+    return path.is_relative_to(KERNEL) and not path.is_relative_to(WITNESSES)
 
 
 def rows_of(sym):
@@ -63,22 +70,49 @@ def rows_of(sym):
 walker = rows_of(WALKER)
 if isinstance(walker, str):
     sys.exit(f"gen-boot-steps: {WALKER} {walker}")
-for n, sym, _ in rows:
+for n, sym, cls in rows:
     d = rows_of(sym)
     if isinstance(d, str):
         errs.append(f"{TABLE}:{n}: {sym} {d}")
         continue
+    if cls == "boot" and not product(decls[sym][0][0]):
+        errs.append(f"{TABLE}:{n}: {sym} is declared in {decls[sym][0][0]}; a boot step lives in {KERNEL}, outside boot/witness")
     if d[0] not in SIGNATURES:
         errs.append(f"{TABLE}:{n}: {sym} has signature `{d[0]}`; a step is `{'` or `'.join(SIGNATURES)}`")
     for what, have, allowed in (("effects", d[1], walker[1]), ("capabilities", d[2], walker[2])):
         if have - allowed:
             errs.append(f"{TABLE}:{n}: {sym} needs {what} {', '.join(sorted(have - allowed))}, which {WALKER} lacks")
 
-# A boot witness nobody runs tests nothing, and no other gate would say so.
-used = {s for _, s, _ in rows} | {m[1] for t in texts.values() for m in re.finditer(r"call +(witness_\w+)", t)
-                                  if starts_line(t, m.start())}
+# The product image links no witness, so nothing a boot row names, directly or through what it names, may be
+# declared outside the product files. Reached by name (call, lea, &): an over-approximation, which the tree satisfies.
+bodies = {}
+for path, text in texts.items():
+    marks = list(re.finditer(r"^[ \t]*pub let (?:mut )?(\w+)\s*:", text, re.M))
+    for m, nxt in zip(marks, marks[1:] + [None]):
+        body = re.sub(r"//[^\n]*", "", text[m.start():nxt.start() if nxt else len(text)])
+        bodies.setdefault(m[1], []).append((path, re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', body)))
+roots = [s for _, s, c in rows if c == "boot"]
+via, todo = dict.fromkeys(roots), list(roots)
+while todo:
+    sym = todo.pop()
+    for path, body in bodies.get(sym, []):
+        if product(path):
+            for word in set(re.findall(r"[A-Za-z_]\w*", body)):
+                if word in bodies and word not in via:
+                    via[word] = sym
+                    todo.append(word)
+for sym, parent in sorted(via.items()):
+    if parent and not any(product(p) for p, _ in bodies[sym]):
+        chain = [sym]
+        while via[chain[-1]]:
+            chain.append(via[chain[-1]])
+        errs.append(f"{TABLE}: boot step {chain[-1]} reaches {sym}, declared in {bodies[sym][0][0]}, through {' <- '.join(chain)}")
+
+# A boot witness nobody runs tests nothing, and no other gate would say so. A caller in tests/ does not run it at boot.
+used = {s for _, s, _ in rows} | {m[1] for p, t in texts.items() if p.is_relative_to(KERNEL)
+                                  for m in re.finditer(r"call +(witness_\w+)", t) if starts_line(t, m.start())}
 for path, text in sorted(texts.items()):
-    if path.is_relative_to("src/kernel/boot/witness"):
+    if path.is_relative_to(WITNESSES):
         for sym in re.findall(r"^[ \t]*pub let (witness_\w+)\s*:\s*\(\) ->", text, re.M):
             if sym not in used:
                 errs.append(f"{path}: {sym} has no row in {TABLE} and no caller")

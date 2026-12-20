@@ -400,19 +400,7 @@ sys_dmesg_ok_msg: .ascii "SYS DMESG OK\n\0"
 .align 8
 sys_dmesg_fail_msg: .ascii "SYS DMESG FAIL\n\0"
 
-# logging-m9-003 (#710): audit-log bridge witness — paths, tag, markers.
-.global system_dir_name
-.align 8
-system_dir_name: .ascii "system\0"
-
-.global audit_dir_name
-.align 8
-audit_dir_name: .ascii "audit\0"
-
-.global audit_log_name
-.align 8
-audit_log_name: .ascii "log.pdaudit\0"
-
+# logging-m9-003 (#710): audit-log bridge witness — tag, markers.
 .global audit_bridge_ok_msg
 .align 8
 audit_bridge_ok_msg: .ascii "AUDIT BRIDGE OK\n\0"

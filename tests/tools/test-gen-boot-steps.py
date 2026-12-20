@@ -41,6 +41,15 @@ CASES = [  # (name, {path: text appended}, what the refusal must say)
     ("unknown class", {TABLE: "poll\tt14\n"}, f"{TABLE}:7: want symbol<TAB>class"),
     ("spaces for the tab", {TABLE: "poll boot\n"}, f"{TABLE}:7: want symbol<TAB>class"),
     ("a witness without a row", {WITNESS: fn("witness_c")}, f"{WITNESS}: witness_c has no row in {TABLE} and no caller"),
+    ("a witness only a test calls", {WITNESS: fn("witness_c"), "tests/kernel/t.pdx": "      call witness_c;\n"},
+     f"{WITNESS}: witness_c has no row in {TABLE} and no caller"),
+    ("a boot step among the witnesses", {TABLE: "witness_b\tboot\n"},
+     f"{TABLE}:7: witness_b is declared in {WITNESS}; a boot step lives in src/kernel, outside boot/witness"),
+    ("a boot step reaching a witness",
+     {"src/kernel/core/poll.pdx": "      call helper;\n", "src/kernel/boot/main.pdx": fn("helper") + "      call witness_b;\n"},
+     f"{TABLE}: boot step poll reaches witness_b, declared in {WITNESS}, through witness_b <- helper <- poll"),
+    ("a boot step in tests/", {TABLE: "probe_t\tboot\n"},
+     f"{TABLE}:7: probe_t is declared in tests/kernel/t.pdx; a boot step lives in src/kernel, outside boot/witness"),
 ]
 
 
