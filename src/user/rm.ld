@@ -3,10 +3,9 @@
  * 0x00600000, bss contiguous with .data. rm is single-object, so there
  * is nothing distinctive here beyond ENTRY(_start).
  *
- * rm has no .bss content (no scratch buffer); rodata (rm_path, rm_msg_ok,
- * rm_msg_fail) is folded into the text PT_LOAD by the ALIGN(8) .rodata
- * clause below. The R31.M2-1595 (#1595) contiguity rule between .data and
- * .bss is preserved verbatim even though both are empty for this binary.
+ * rodata is folded into the text PT_LOAD by the ALIGN(8) .rodata clause
+ * below. The one mutable word is rm_dirs (the -d flag). The R31.M2-1595
+ * (#1595) contiguity rule between .data and .bss is preserved verbatim.
  */
 
 OUTPUT_FORMAT(elf64-x86-64)

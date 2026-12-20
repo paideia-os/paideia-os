@@ -1,0 +1,811 @@
+// src/kernel/core/fs/pdxfs/dir_ops.pdx -- removing and renaming entries of a PDXB volume.
+//
+// Every change obeys three rules (Ganger and Patt's soft updates, done here with flushes): a row is on media
+// before an entry names it; an entry is gone before its inode is freed, and the inode before its block; a moved
+// file gains its new name before it loses the old one. volume-fs-substrate.md §3.6 lists the writes, and what a
+// crash in a rename leaves: two names on one inode, or a link count above its names. Both are repaired here.
+// Callers serialize (pdxb_vfs_lock). Results are 0 or an inode number, -errno for a refusal, or a 0xFFFFxxxx code.
+
+module DirOps = structure {
+
+  // pdxfs_rename's argument block, 8 qwords: source directory, name, length; destination directory, name, length;
+  // then, written on success, the moved inode and the inode it replaced (0: none).
+  pub let PDXFS_RENAME_ARGS_BYTES : u64 = 64
+
+  let mut _pdo_row : [u64; 16] = uninit @align(64)   // the inode a name resolved to
+  let mut _pdo_dst : [u64; 16] = uninit @align(64)   // a rename's existing destination
+  let mut _pdo_chk : [u64; 16] = uninit @align(64)   // a directory pdxfs_dir_single checks
+
+  // pdxfs_entry_load(bdev, dir_ino, name_ptr, name_len, row) -> ino | 0 (no such name) | error. row gets the inode,
+  // checked: a file or a directory, one to 2^32 - 1 links, a body pdxfs_row_body_check accepts.
+  pub let pdxfs_entry_load : (u64, u64, u64, u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (bdev: u64) (dir_ino: u64) (name_ptr: u64) (name_len: u64) (row: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "A damaged row is refused before anything is freed or rewritten through it. rbx=bdev, r12=row, r13=ino.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        mov r12, r8;
+        call pdxfs_dir_lookup;
+        cmp rax, 0;
+        je  pdel_out;
+        mov r10, 0x1000000;              // inode numbers stay below 2^24
+        cmp rax, r10;
+        jae pdel_out;
+        mov r13, rax;
+        mov rdi, rbx;
+        mov rsi, r13;
+        mov rdx, r12;
+        call pdxfs_row_load;
+        cmp rax, 0;
+        jne pdel_out;
+        mov rax, [r12 + 0];
+        shr rax, 48;
+        cmp rax, 0x0101;                 // in_use, VNODE_TYPE_REG
+        je  pdel_links;
+        cmp rax, 0x0102;                 // in_use, VNODE_TYPE_DIR
+        jne pdel_corrupt;
+      pdel_links:
+        mov rax, [r12 + 40];             // refcount
+        cmp rax, 0;
+        je  pdel_corrupt;
+        shr rax, 32;
+        cmp rax, 0;
+        jne pdel_corrupt;
+        mov rdi, r12;
+        call pdxfs_row_body_check;
+        cmp rax, 0;
+        jne pdel_out;
+        mov rax, r13;
+        jmp pdel_out;
+      pdel_corrupt:
+        mov rax, 0xFFFFED59;             // PDXFS_DIR_CORRUPT
+      pdel_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxfs_links_add(bdev, ino, delta) -> 0 | error: the inode's link count. The next commit's flush orders it.
+  let pdxfs_links_add : (u64, u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (bdev: u64) (ino: u64) (delta: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "Reloads the row: a directory's own row may have moved to a new block since the caller read it. The staged _pdb_buf is not touched. rbx=bdev, r12=ino, r13=delta.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        mov r12, rsi;
+        mov r13, rdx;
+        call pdxfs_vol_use;
+        cmp rax, 0;
+        jne pdla_out;
+        mov rdi, rbx;
+        mov rsi, r12;
+        lea rdx, [rip + _pdo_row];
+        call pdxfs_row_load;
+        cmp rax, 0;
+        jne pdla_out;
+        lea rdx, [rip + _pdo_row];
+        mov rax, [rdx + 40];             // refcount
+        add rax, r13;
+        mov [rdx + 40], rax;
+        mov rdi, rbx;
+        mov rsi, r12;
+        call inode_write;
+      pdla_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxfs_links_settle(bdev, vol_row, ino, row) -> the inode's names | error. row is its checked row; a link count
+  // other than 1 is recounted and, when it is wrong, rewritten in row and on disk.
+  pub let pdxfs_links_settle : (u64, u64, u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (bdev: u64) (vol_row: u64) (ino: u64) (row: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "No volume has hard links, so the count is the names; the scan runs only off the usual 1. It reuses the directory scratch, so it comes before any staging. rbx=bdev, rbp=vol_row, r12=ino, r13=row, r14=names.",
+      block: {
+        push rbx;
+        push rbp;
+        push r12;
+        push r13;
+        push r14;
+        mov rbx, rdi;
+        mov rbp, rsi;
+        mov r12, rdx;
+        mov r13, rcx;
+        mov rax, 1;
+        mov rcx, [r13 + 40];             // refcount
+        cmp rcx, 1;
+        je  pdls_out;
+        mov rdi, rbx;
+        mov rsi, r12;
+        call pdxfs_names_count;
+        mov r14, rax;
+        cmp rax, 0;
+        je  pdls_corrupt;                // an entry led here
+        mov r10, 0x100000000;            // more names than a count holds, or an error
+        cmp rax, r10;
+        jae pdls_out;
+        mov rcx, [r13 + 40];
+        cmp rcx, r14;
+        je  pdls_names;
+        mov rdi, rbx;
+        mov rsi, rbp;
+        call sb_mark_dirty;
+        cmp rax, 0;
+        jne pdls_out;
+        mov [r13 + 40], r14;
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, r13;
+        call inode_write;
+        cmp rax, 0;
+        jne pdls_out;
+        mov rdi, rbx;
+        call jnl_bdev_flush;
+        cmp rax, 0;
+        jne pdls_out;
+      pdls_names:
+        mov rax, r14;
+        jmp pdls_out;
+      pdls_corrupt:
+        mov rax, 0xFFFFED59;             // PDXFS_DIR_CORRUPT
+      pdls_out:
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbp;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxfs_dir_single(vol_row, ino) -> 1 when the directory has exactly one name, 0 when it has more | error.
+  pub let pdxfs_dir_single : (u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (vol_row: u64) (ino: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "A rename asks it of every directory above its destination: one with two names is a path the caller cannot see, so a move beneath it could close a loop. rbx=bdev, r12=vol_row, r13=ino.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov r12, rdi;
+        mov r13, rsi;
+        call volume_row_device_slot;
+        mov rbx, rax;
+        mov rdi, rax;
+        call pdxfs_vol_use;
+        cmp rax, 0;
+        jne pdds_out;
+        mov rdi, rbx;
+        mov rsi, r13;
+        lea rdx, [rip + _pdo_chk];
+        call pdxfs_row_load;
+        cmp rax, 0;
+        jne pdds_out;
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, r13;
+        lea rcx, [rip + _pdo_chk];
+        call pdxfs_links_settle;
+        cmp rax, 1;
+        je  pdds_out;
+        mov r10, 0x100000000;
+        cmp rax, r10;
+        jae pdds_out;
+        xor eax, eax;
+      pdds_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxfs_link_drop(bdev, ino): one name of ino is gone from media. The last one frees the inode, then its block.
+  let pdxfs_link_drop : (u64, u64) -> () !{mem, sysreg} @{cap} =
+    fn (bdev: u64) (ino: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "The name is already gone, so a failure here only leaks and the caller's change still stands. The flush keeps a block from being reused while its old inode is on media. rbx=bdev, r12=ino, r13=extent.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        mov r12, rsi;
+        call pdxfs_vol_use;
+        cmp rax, 0;
+        jne pdkd_out;
+        mov rdi, rbx;
+        mov rsi, r12;
+        lea rdx, [rip + _pdo_row];
+        call pdxfs_row_load;
+        cmp rax, 0;
+        jne pdkd_out;
+        lea r10, [rip + _pdo_row];
+        mov r13, [r10 + 48];             // extent[0]
+        mov rax, [r10 + 40];             // refcount
+        cmp rax, 1;
+        jbe pdkd_free;
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, 0xFFFFFFFFFFFFFFFF;     // -1
+        call pdxfs_links_add;
+        jmp pdkd_out;
+      pdkd_free:
+        mov rdi, rbx;
+        mov rsi, r12;
+        call inode_scrub_slot;
+        cmp rax, 0;
+        jne pdkd_out;
+        mov rdi, rbx;
+        call jnl_bdev_flush;
+        cmp rax, 0;
+        jne pdkd_out;
+        cmp r13, 0;
+        je  pdkd_out;
+        mov rdi, rbx;
+        mov rsi, r13;
+        call alloc_extent_free;
+      pdkd_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxfs_file_truncate(bdev, ino) -> 0 | error: the file being removed gives its block up first, for the directory
+  // to take, on a volume whose reserve is already gone (a crash leaked it, or an older kernel filled it).
+  let pdxfs_file_truncate : (u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (bdev: u64) (ino: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "Only a file with one name, whose bytes the caller is deleting anyway: a crash after it leaves the name on an empty file. The row is on media before the block can be reused. ALLOC_EXHAUSTED when there is nothing to give. rbx=bdev, r12=ino, r13=extent.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        mov r12, rsi;
+        lea r10, [rip + _pdo_row];
+        mov r13, [r10 + 48];             // extent[0]
+        mov rax, [r10 + 0];
+        shr rax, 48;
+        cmp rax, 0x0101;                 // in_use, VNODE_TYPE_REG
+        jne pdft_none;
+        mov rax, [r10 + 40];             // refcount
+        cmp rax, 1;
+        jne pdft_none;
+        cmp r13, 0;
+        je  pdft_none;
+        xor rax, rax;
+        mov [r10 + 48], rax;
+        mov [r10 + 16], rax;             // byte_len
+        mov rdi, rbx;
+        mov rsi, r12;
+        lea rdx, [rip + _pdo_row];
+        call inode_write;
+        cmp rax, 0;
+        jne pdft_out;
+        mov rdi, rbx;
+        call jnl_bdev_flush;
+        cmp rax, 0;
+        jne pdft_out;
+        mov rdi, rbx;
+        mov rsi, r13;
+        call alloc_extent_free;
+        jmp pdft_out;
+      pdft_none:
+        mov rax, 0xFFFFED10;             // ALLOC_EXHAUSTED
+      pdft_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxfs_remove(vol_row, dir_ino, name_ptr, name_len, type) -> the removed inode | error. type is the VNODE_TYPE_*
+  // the name must have: -EISDIR or -ENOTDIR otherwise, -ENOTEMPTY for a directory with entries, -ENOENT for no name.
+  // With no block left for the directory, a file's own block is given up first; anything else is ALLOC_EXHAUSTED.
+  pub let pdxfs_remove : (u64, u64, u64, u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (vol_row: u64) (dir_ino: u64) (name_ptr: u64) (name_len: u64) (node_type: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "Every refusal comes before the first write. rbx=bdev, rbp=vol_row, r12=dir_ino, r13/r14=name, r15=type then ino.",
+      block: {
+        push rbx;
+        push rbp;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 8;
+        mov rbp, rdi;
+        mov r12, rsi;
+        mov r13, rdx;
+        mov r14, rcx;
+        mov r15, r8;
+        call volume_row_device_slot;
+        mov r10, 0xFFFFFFFFFFFFFFFF;     // VOL_DECODE_BAD
+        cmp rax, r10;
+        je  pdrm_bad_vol;
+        mov rbx, rax;
+
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, r13;
+        mov rcx, r14;
+        lea r8, [rip + _pdo_row];
+        call pdxfs_entry_load;
+        cmp rax, 0;
+        je  pdrm_absent;
+        mov r10, 0x1000000;
+        cmp rax, r10;
+        jae pdrm_out;
+        lea r10, [rip + _pdo_row];
+        mov rcx, [r10 + 0];
+        shr rcx, 48;
+        and rcx, 0xFF;                   // file_type
+        cmp rcx, r15;
+        jne pdrm_type;
+        mov r15, rax;
+        cmp rcx, 2;                      // VNODE_TYPE_DIR
+        jne pdrm_go;
+        mov rcx, [r10 + 16];             // byte_len
+        cmp rcx, 0;
+        jne pdrm_full;
+
+      pdrm_go:
+        mov rdi, rbx;
+        mov rsi, rbp;
+        mov rdx, r15;
+        lea rcx, [rip + _pdo_row];
+        call pdxfs_links_settle;
+        mov r10, 0x100000000;
+        cmp rax, r10;
+        jae pdrm_out;
+        mov rdi, rbx;
+        mov rsi, rbp;
+        call sb_mark_dirty;
+        cmp rax, 0;
+        jne pdrm_out;
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, r13;
+        mov rcx, r14;
+        call pdxfs_dir_drop;
+        cmp rax, 0;
+        je  pdrm_dropped;
+        mov r10, 0xFFFFED10;             // ALLOC_EXHAUSTED: not even the reserve is left
+        cmp rax, r10;
+        jne pdrm_out;
+        mov rdi, rbx;
+        mov rsi, r15;
+        call pdxfs_file_truncate;
+        cmp rax, 0;
+        jne pdrm_out;
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, r13;
+        mov rcx, r14;
+        call pdxfs_dir_drop;
+        cmp rax, 0;
+        jne pdrm_out;
+      pdrm_dropped:
+        mov rdi, rbx;
+        mov rsi, r15;
+        call pdxfs_link_drop;
+        mov rax, r15;
+        jmp pdrm_out;
+
+      pdrm_type:
+        mov rax, 0xFFFFFFFFFFFFFFEC;     // -ENOTDIR
+        cmp r15, 2;
+        je  pdrm_out;
+        mov rax, 0xFFFFFFFFFFFFFFEB;     // -EISDIR
+        jmp pdrm_out;
+      pdrm_full:
+        mov rax, 0xFFFFFFFFFFFFFFD9;     // -ENOTEMPTY
+        jmp pdrm_out;
+      pdrm_absent:
+        mov rax, 0xFFFFFFFFFFFFFFFE;     // -ENOENT
+        jmp pdrm_out;
+      pdrm_bad_vol:
+        mov rax, 0xFFFFED0B;             // PDXB_WRITE_BAD_VOL (cow_write.pdx)
+      pdrm_out:
+        add rsp, 8;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbp;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxfs_rename_room(bdev, args, replaced) -> 0 | ALLOC_EXHAUSTED | error: whether the rename's commits get their
+  // blocks. The first to allocate decides: the destination's, or the source's drop when the destination is appended.
+  let pdxfs_rename_room : (u64, u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (bdev: u64) (args: u64) (replaced: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "A rename that fails for want of a block would raise the count and add the name only to undo both. A later commit frees as much as an earlier one took. rbx=bdev, r12=args, r13=replaced; [rsp] the source's place.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        sub rsp, 16;
+        mov rbx, rdi;
+        mov r12, rsi;
+        mov r13, rdx;
+        mov rsi, 1;                      // two free blocks: every commit gets one
+        call alloc_extent_room;
+        cmp rax, 0;
+        je  pdrr_out;
+        mov r10, 0xFFFFED10;             // ALLOC_EXHAUSTED
+        cmp rax, r10;
+        jne pdrr_out;
+        cmp r13, 0;
+        jne pdrr_spare;                  // the destination's entry takes a fresh block
+        mov rdi, rbx;
+        mov rsi, [r12 + 24];
+        lea rdx, [rip + _pdo_chk];
+        call pdxfs_row_load;
+        cmp rax, 0;
+        jne pdrr_out;
+        lea r10, [rip + _pdo_chk];
+        mov rax, [r10 + 48];             // extent[0]
+        cmp rax, 0;
+        je  pdrr_none;                   // its first block is an ordinary allocation
+        mov rdi, rbx;
+        xor rsi, rsi;
+        call alloc_extent_room;
+        cmp rax, 0;
+        je  pdrr_out;
+        mov r10, 0xFFFFED10;             // ALLOC_EXHAUSTED
+        cmp rax, r10;
+        jne pdrr_out;
+        mov rax, [r12 + 0];
+        mov rcx, [r12 + 24];
+        cmp rax, rcx;
+        je  pdrr_none;                   // the source entry is no longer the last
+        mov rdi, rbx;
+        mov rsi, [r12 + 0];
+        mov rdx, [r12 + 8];
+        mov rcx, [r12 + 16];
+        mov r8, rsp;
+        call pdxfs_dir_stage_drop;
+        mov r10, 4096;                   // PDXFS_DIR_BLOCK_BYTES: above it, an error
+        cmp rax, r10;
+        ja  pdrr_out;
+        xor eax, eax;
+        mov rcx, [rsp + 0];
+        cmp rcx, 2;                      // PDXFS_PLACE_KEEP
+        je  pdrr_out;
+      pdrr_none:
+        mov rax, 0xFFFFED10;             // ALLOC_EXHAUSTED
+        jmp pdrr_out;
+      pdrr_spare:
+        mov rdi, rbx;
+        xor rsi, rsi;
+        call alloc_extent_room;
+      pdrr_out:
+        add rsp, 16;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // pdxfs_rename(vol_row, args) -> 0 | error. Two entries naming one inode are a move a crash interrupted: the source
+  // entry goes, completing it. A directory with two names moves no further (-EMLINK). The caller has refused a move
+  // into the moved directory's own subtree, and beneath a directory with two names: entries hold no parent.
+  pub let pdxfs_rename : (u64, u64) -> u64 !{mem, sysreg} @{cap} =
+    fn (vol_row: u64) (args: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap},
+      justification: "The link count is raised first, so a crash that leaves both names leaves a count that covers both. rbx=bdev, rbp=vol_row, r12=args, r13=moved, r14=replaced, r15=staged length then an error.",
+      block: {
+        push rbx;
+        push rbp;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 8;
+        mov rbp, rdi;
+        mov r12, rsi;
+        xor rax, rax;
+        mov [r12 + 48], rax;
+        mov [r12 + 56], rax;
+        call volume_row_device_slot;
+        mov r10, 0xFFFFFFFFFFFFFFFF;     // VOL_DECODE_BAD
+        cmp rax, r10;
+        je  pdrn_bad_vol;
+        mov rbx, rax;
+
+        mov rdi, rbx;
+        mov rsi, [r12 + 0];
+        mov rdx, [r12 + 8];
+        mov rcx, [r12 + 16];
+        lea r8, [rip + _pdo_row];
+        call pdxfs_entry_load;
+        cmp rax, 0;
+        je  pdrn_absent;
+        mov r10, 0x1000000;
+        cmp rax, r10;
+        jae pdrn_out;
+        mov r13, rax;
+        mov rax, [r12 + 24];
+        cmp r13, rax;                    // into itself
+        je  pdrn_inval;
+
+        mov rdi, rbx;
+        mov rsi, [r12 + 24];
+        mov rdx, [r12 + 32];
+        mov rcx, [r12 + 40];
+        lea r8, [rip + _pdo_dst];
+        call pdxfs_entry_load;
+        mov r10, 0x1000000;
+        cmp rax, r10;
+        jae pdrn_out;
+        mov r14, rax;
+        cmp r14, r13;
+        je  pdrn_same;
+
+        mov rdi, rbx;
+        mov rsi, rbp;
+        mov rdx, r13;
+        lea rcx, [rip + _pdo_row];
+        call pdxfs_links_settle;
+        mov r10, 0x100000000;
+        cmp rax, r10;
+        jae pdrn_out;
+        cmp rax, 1;
+        je  pdrn_single;
+        lea r10, [rip + _pdo_row];
+        mov rax, [r10 + 0];
+        shr rax, 48;
+        cmp rax, 0x0102;                 // a directory with two names
+        je  pdrn_mlink;
+      pdrn_single:
+        cmp r14, 0;
+        je  pdrn_room;
+        mov rdi, rbx;
+        mov rsi, rbp;
+        mov rdx, r14;
+        lea rcx, [rip + _pdo_dst];
+        call pdxfs_links_settle;
+        mov r10, 0x100000000;
+        cmp rax, r10;
+        jae pdrn_out;
+
+        lea r10, [rip + _pdo_row];
+        mov rax, [r10 + 0];
+        lea r10, [rip + _pdo_dst];
+        mov rcx, [r10 + 0];
+        shr rax, 48;
+        shr rcx, 48;                     // in_use and file_type of each
+        cmp rcx, 0x0102;                 // VNODE_TYPE_DIR
+        je  pdrn_over_dir;
+        cmp rax, 0x0102;
+        je  pdrn_notdir;                 // a directory over a file
+        jmp pdrn_room;
+      pdrn_over_dir:
+        cmp rax, 0x0102;
+        jne pdrn_isdir;
+        mov rax, [r10 + 16];             // byte_len
+        cmp rax, 0;
+        jne pdrn_full;
+
+      pdrn_room:
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, r14;
+        call pdxfs_rename_room;
+        cmp rax, 0;
+        jne pdrn_out;
+        cmp r14, 0;
+        je  pdrn_stage_add;
+      pdrn_stage_point:
+        mov rdi, rbx;
+        mov rsi, [r12 + 24];
+        mov rdx, [r12 + 32];
+        mov rcx, [r12 + 40];
+        mov r8, r13;
+        call pdxfs_dir_stage_point;
+        jmp pdrn_staged;
+      pdrn_stage_add:
+        mov rdi, rbx;
+        mov rsi, [r12 + 24];
+        mov rdx, [r12 + 32];
+        mov rcx, [r12 + 40];
+        mov r8, r13;
+        call pdxfs_dir_stage_add;
+      pdrn_staged:
+        mov r10, 4096;                   // PDXFS_DIR_BLOCK_BYTES: above it, an error
+        cmp rax, r10;
+        ja  pdrn_out;
+        mov r15, rax;
+
+        mov rdi, rbx;
+        mov rsi, rbp;
+        call sb_mark_dirty;
+        cmp rax, 0;
+        jne pdrn_out;
+        mov rdi, rbx;
+        mov rsi, r13;
+        mov rdx, 1;
+        call pdxfs_links_add;
+        cmp rax, 0;
+        jne pdrn_out;
+
+        mov rcx, 1;                      // PDXFS_PLACE_SAME
+        cmp r14, 0;
+        je  pdrn_commit;
+        xor rcx, rcx;                    // PDXFS_PLACE_NEW: an entry changes meaning
+      pdrn_commit:
+        mov rdi, rbx;
+        mov rsi, [r12 + 24];
+        mov rdx, r15;
+        call pdxfs_dir_commit;
+        mov r15, rax;
+        mov r10, PDXFS_DIR_UNSURE;
+        cmp rax, r10;
+        je  pdrn_fail;
+        cmp rax, 0;
+        jne pdrn_unlink_count;
+
+        mov rdi, rbx;
+        mov rsi, [r12 + 0];
+        mov rdx, [r12 + 8];
+        mov rcx, [r12 + 16];
+        call pdxfs_dir_drop;
+        mov r15, rax;
+        mov r10, PDXFS_DIR_UNSURE;
+        cmp rax, r10;
+        je  pdrn_fail;
+        cmp rax, 0;
+        jne pdrn_undo;
+
+        mov rdi, rbx;
+        mov rsi, r13;
+        mov rdx, 0xFFFFFFFFFFFFFFFF;     // -1
+        call pdxfs_links_add;            // a failure leaves the count high: a leak later
+        cmp r14, 0;
+        je  pdrn_done;
+        mov rdi, rbx;
+        mov rsi, r14;
+        call pdxfs_link_drop;
+      pdrn_done:
+        mov [r12 + 48], r13;
+        mov [r12 + 56], r14;
+        xor eax, eax;
+        jmp pdrn_out;
+
+      pdrn_undo:                         // the old name stays, so the new one goes again
+        mov rdi, rbx;
+        mov rsi, [r12 + 24];
+        mov rdx, [r12 + 32];
+        mov rcx, [r12 + 40];
+        cmp r14, 0;
+        je  pdrn_undo_add;
+        mov r8, r14;
+        call pdxfs_dir_point;
+        jmp pdrn_undone;
+      pdrn_undo_add:
+        call pdxfs_dir_drop;
+      pdrn_undone:
+        cmp rax, 0;
+        jne pdrn_fail;                   // both names stand, and the count covers them
+      pdrn_unlink_count:
+        mov rdi, rbx;
+        mov rsi, r13;
+        mov rdx, 0xFFFFFFFFFFFFFFFF;
+        call pdxfs_links_add;
+      pdrn_fail:
+        mov rax, r15;
+        jmp pdrn_out;
+
+      pdrn_same:                         // one inode: the same entry, or the two a crash left
+        cmp r13, 0;
+        je  pdrn_absent;
+        mov rax, [r12 + 0];
+        mov rcx, [r12 + 24];
+        cmp rax, rcx;
+        jne pdrn_finish;
+        mov rax, [r12 + 16];
+        mov rcx, [r12 + 40];
+        cmp rax, rcx;
+        jne pdrn_finish;
+        mov rsi, [r12 + 8];
+        mov rdi, [r12 + 32];
+      pdrn_same_byte:
+        cmp rax, 0;
+        je  pdrn_noop;
+        xor rcx, rcx;
+        mov_b rcx, [rsi + 0];
+        xor rdx, rdx;
+        mov_b rdx, [rdi + 0];
+        cmp rcx, rdx;
+        jne pdrn_finish;
+        add rsi, 1;
+        add rdi, 1;
+        sub rax, 1;
+        jmp pdrn_same_byte;
+      pdrn_noop:
+        xor eax, eax;
+        jmp pdrn_out;
+      pdrn_finish:
+        mov rdi, rbx;
+        mov rsi, rbp;
+        mov rdx, r13;
+        lea rcx, [rip + _pdo_row];
+        call pdxfs_links_settle;
+        mov r10, 0x100000000;
+        cmp rax, r10;
+        jae pdrn_out;
+        mov r15, rax;                    // its names, both entries among them
+        mov rdi, rbx;
+        mov rsi, rbp;
+        call sb_mark_dirty;
+        cmp rax, 0;
+        jne pdrn_out;
+        mov rdi, rbx;
+        mov rsi, [r12 + 0];
+        mov rdx, [r12 + 8];
+        mov rcx, [r12 + 16];
+        call pdxfs_dir_drop;
+        cmp rax, 0;
+        jne pdrn_out;
+        cmp r15, 1;
+        jbe pdrn_finished;               // a damaged count: never below 1
+        mov rdi, rbx;
+        mov rsi, r13;
+        mov rdx, 0xFFFFFFFFFFFFFFFF;     // -1
+        call pdxfs_links_add;
+      pdrn_finished:
+        mov [r12 + 48], r13;
+        xor r14, r14;
+        jmp pdrn_done;
+      pdrn_mlink:
+        mov rax, 0xFFFFFFFFFFFFFFE1;     // -EMLINK
+        jmp pdrn_out;
+      pdrn_absent:
+        mov rax, 0xFFFFFFFFFFFFFFFE;     // -ENOENT
+        jmp pdrn_out;
+      pdrn_inval:
+        mov rax, 0xFFFFFFFFFFFFFFEA;     // -EINVAL
+        jmp pdrn_out;
+      pdrn_isdir:
+        mov rax, 0xFFFFFFFFFFFFFFEB;     // -EISDIR
+        jmp pdrn_out;
+      pdrn_notdir:
+        mov rax, 0xFFFFFFFFFFFFFFEC;     // -ENOTDIR
+        jmp pdrn_out;
+      pdrn_full:
+        mov rax, 0xFFFFFFFFFFFFFFD9;     // -ENOTEMPTY
+        jmp pdrn_out;
+      pdrn_bad_vol:
+        mov rax, 0xFFFFED0B;             // PDXB_WRITE_BAD_VOL (cow_write.pdx)
+      pdrn_out:
+        add rsp, 8;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbp;
+        pop rbx;
+        ret
+      }
+    }
+}
