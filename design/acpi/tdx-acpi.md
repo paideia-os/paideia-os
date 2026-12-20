@@ -1,6 +1,6 @@
 # PaideiaOS — ACPI: TDX Guest ACPI Semantics
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** ACPI handling when PaideiaOS runs as a TDX guest. Addresses AC-O9.
 

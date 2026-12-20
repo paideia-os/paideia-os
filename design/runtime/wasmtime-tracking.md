@@ -1,6 +1,6 @@
 # PaideiaOS — Runtime: wasmtime Upstream Tracking
 
-**Status:** Draft v0.1
+**Status:** Open — #2864
 **Date:** 2026-06-17
 **Scope:** wasmtime upstream commit pin and update cadence. Addresses JAIL-O1.
 

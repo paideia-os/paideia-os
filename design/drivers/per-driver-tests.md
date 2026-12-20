@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Per-Driver Test Pattern
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: lifecycle and crash-restart boot witnesses for the framework (`src/kernel/boot/witness/r29_driver_fsm.pdx`, `r30_crash_isolation.pdx`) and synthetic L1 tests under `tests/kernel/drivers/`; open: #2830, #2832
 **Date:** 2026-06-17
 **Scope:** Test patterns each driver must ship. Addresses DR-O11.
 

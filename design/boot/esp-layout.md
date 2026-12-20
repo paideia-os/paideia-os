@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 # ESP Layout — T14 boot wave M6 firmware bundling
 
-**Status:** Draft v0.1 (R111.M6-022, paideia-os #2374 — 2026-09-07).
+**Status:** Partial — landed: the ESP tree (`tools/image/mkimage.sh`) and the manifest path from stub to loader (`firmware_load_all_from_manifest`); signatures are a dev bypass and the stub does not load `kernel.elf`; open: #2843 (signatures), #2858 (`kernel.elf`)
 **Scope:** Canonical on-ESP directory + file layout that the UEFI stub
 (`src/boot/uefi_stub.pdx`), the R111.M7-025 image builder
 (`tools/image/mkimage.sh`), and the kernel-side blob loader (R111.M6-022+ —

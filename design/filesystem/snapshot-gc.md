@@ -1,6 +1,6 @@
 # PaideiaOS — Filesystem: Snapshot Retention and GC
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: snapshot create and prune and block reclaim over in-memory tables (`src/kernel/core/fs/pdxfs/snap_create.pdx`, `snap_prune.pdx`, `cow_gc.pdx`), which only L1 tests call; nothing reaches the PDXB volume; open: #2871
 **Date:** 2026-06-17
 **Scope:** Snapshot pinning, retention policy, and garbage collection. Addresses FS-O8.
 

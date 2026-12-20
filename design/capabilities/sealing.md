@@ -1,6 +1,6 @@
 # PaideiaOS — Capabilities: Sealing Details
 
-**Status:** Draft v0.1
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** Detailed mechanics of capability sealing per CAP-Q9: seal/unseal pair management, the supervisor's grant policy, revocation interactions, and the use-case patterns. Addresses CAP-O8.
 

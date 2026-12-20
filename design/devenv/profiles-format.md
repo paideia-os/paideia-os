@@ -1,6 +1,6 @@
 # PaideiaOS — Dev Env: CI Profiles Format
 
-**Status:** Draft v0.1
+**Status:** Superseded by `tools/smoke/modes.tsv`. Machine and CPU profiles are names in its `profile` column, expanded to QEMU flags by `tools/smoke/qemu.sh`; there are no TOML profile files.
 **Date:** 2026-06-17
 **Scope:** Format of QEMU CPU-feature profile files. Addresses dev-env J1.
 

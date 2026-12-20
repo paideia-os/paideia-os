@@ -1,6 +1,6 @@
 # PaideiaOS — Network: QUIC Connection Migration
 
-**Status:** Draft v0.1
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** QUIC connection migration interaction with reserved-core poll-mode. Addresses NET-O10.
 

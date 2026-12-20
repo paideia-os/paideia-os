@@ -1,6 +1,6 @@
 # PaideiaOS — Network Stack
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: a ring-0 IPv4 stack with ARP, DHCP, ICMP, UDP, TCP and a DNS stub (`src/kernel/core/net/`, smoke `boot_net_smoke`), not a `net-stack` server; open: #2823 (ring-3 NIC driver), #2837 (TLS, DNS library), #2869 (IPv6, congestion control, offloads, packet filter), #2870 (NTS), #2861 (QUIC)
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the PaideiaOS network stack: a single network-stack server internally layered by algebraic-effect handlers (L2/L3/L4); zero-copy packet transport via memory capabilities; Q10's poll-mode-reserved-core + IRQ-driven hybrid; TCP / UDP / QUIC as first-class peers; IPv6 + IPv4 dual stack; separate TLS, DNS, NTS services consuming typed transport channels; capability-typed packet filtering; integration with the NIC driver model.
 

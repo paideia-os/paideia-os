@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Handoff Schema Versioning
 
-**Status:** Draft v0.1
+**Status:** Open — #2867
 **Date:** 2026-06-17
 **Scope:** Schema versioning and migration framework for driver live-handoff. Addresses DR-O3. Builds on `ipc/typed-handoff.md`.
 

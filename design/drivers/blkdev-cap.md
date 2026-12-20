@@ -1,6 +1,6 @@
 # PaideiaOS — Block Device Capability (KIND_BLKDEV)
 
-**Status:** Draft v0.1 (R24.M5 scaffolding)
+**Status:** Superseded by `design/hardware/nvme-and-disk-substrate.md` §4. `KIND_BLKDEV` shipped with that section's rights and row-indirected tail, minted per NVMe namespace or AHCI port and invoked in the kernel through `src/kernel/core/cap/cap_handler_blkdev.pdx`.
 **Date:** 2026-08-11
 **Issue:** #905 (r24-m5-003)
 **Sibling:** `design/ipc/blkdev-rpc-schema.md` (wire format)

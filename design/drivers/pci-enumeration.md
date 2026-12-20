@@ -1,6 +1,6 @@
 # PaideiaOS — PCI Enumeration Design (R7 / D7-002)
 
-**Status:** Draft v0.1 (R7 groundwork)
+**Status:** Landed — `src/kernel/core/pci/enum.pdx` and `config.pdx` (2c944bde), smoke `boot_r22_pci_tree`
 **Date:** 2026-06-21
 **Issue:** D7-002 (#260)
 **Depends on:** D7-001 (driver-framework architecture)
@@ -14,9 +14,9 @@ config accessors) and what is deferred until ACPI parsing exists.
 - **Pillar 9 (hierarchical, hot-pluggable).** PCI is the canonical hardware
   hierarchy: host bridge → bus 0 → devices/bridges → secondary buses. The
   enumeration walk *is* the construction of the driver-framework device tree.
-- **Pillar 3 (microkernel).** Enumeration runs in a userspace bus-driver task
-  holding a port-range capability (0xCF8/0xCFC) or an MMCONFIG region capability;
-  the kernel only mints those capabilities.
+- **Pillar 3 (microkernel).** Enumeration belongs in a userspace bus-driver task;
+  today it runs in the kernel at boot, and the ring-3 `src/user/pci_enumerator.pdx`
+  answers each request with zeros.
 
 ## 1. Config-space access mechanisms
 
@@ -48,10 +48,10 @@ PCIe maps all 4096 bytes of each function's config space into physical memory at
 `MMCONFIG_BASE + (bus << 20) + (device << 15) + (function << 12) + offset`.
 `MMCONFIG_BASE` is reported by the ACPI **MCFG** table.
 
-**Dependency:** MMCONFIG requires ACPI parsing to locate the MCFG table. ACPI is
-not yet available at R7. **R7 punts: the MMCONFIG path waits until ACPI parsing
-lands; D7-003 ships legacy port-IO only.** Extended config space (offsets
-0x100..0xFFF, e.g. MSI-X capability tables) is therefore unreachable until then.
+**Dependency:** MMCONFIG requires ACPI parsing to locate the MCFG table. When an
+MCFG is present the kernel maps it (`src/kernel/boot/mcfg_map.pdx`) and uses
+MMCONFIG; without one it falls back to port I/O, and extended config space
+(offsets 0x100..0xFFF) stays unreachable.
 
 ## 2. BDF addressing
 

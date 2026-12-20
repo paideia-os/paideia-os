@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Phase-1 Memory Management API
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/mm/`. The operations shipped without the `p1_` prefix (`phys_alloc`, `aspace_create`, `aspace_map`, `aspace_teardown`), together with the KPTI and CoW this doc defers.
 **Date:** 2026-06-17
 **Scope:** Phase-1 minimal memory-management interface before page-table-as-capability and CoW emergence come online in phase 2. Addresses MEM-O13.
 

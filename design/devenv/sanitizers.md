@@ -1,6 +1,6 @@
 # PaideiaOS — Dev Env: Sanitizer Story for Assembly-Source Fuzzing
 
-**Status:** Draft v0.1
+**Status:** Open — paideia-as#1648
 **Date:** 2026-06-17
 **Scope:** Sanitizers for paideia-as-compiled code under fuzz. Addresses dev-env S7.
 

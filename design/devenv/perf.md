@@ -1,6 +1,6 @@
 # PaideiaOS — Dev Env: Performance Substrate
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: in-kernel TSC microbenchmarks (`src/kernel/core/perf/microbench.pdx`) and the budgets in `design/perf/perf-baselines.md`, but nothing calls `_rg_check_all` and no KVM or bare-metal run records a baseline; open: #2872
 **Date:** 2026-06-17
 **Scope:** Performance measurement substrate (bare-metal vs QEMU). Addresses dev-env H8.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Copy-on-Write Filesystem Design
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: the PDXB volume (`design/filesystem/volume-fs-substrate.md`) with encrypted blocks and a superblock signature check, which overwrites data blocks in place, and CoW, refcount and snapshot modules over in-memory tables (`src/kernel/core/fs/pdxfs/cow_write.pdx`, `snap_create.pdx`) whose entry points only L1 tests call; open: #2871
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the PaideiaOS clean-slate CoW filesystem mandated by Q4 of `01-foundational-decisions.md`. Covers the B-epsilon tree spine, HAMT directory structures, persistent functional discipline, CoW emergence from substructural sharing, Merkle DAG integrity, per-transaction PQ signature, typed name-resolution graph, capability model, encryption at rest, compression, transaction commit, recovery, and the phase-1 fallback path.
 

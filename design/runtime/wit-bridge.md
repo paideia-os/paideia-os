@@ -1,6 +1,6 @@
 # PaideiaOS — Runtime: WIT-Typed Component-Model Bridge
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/shell/wit-typed-record-bridge.md`. That bridge maps WIT fields one way, to the types of a stdout record; resources are not mapped to capabilities and no loader calls it.
 **Date:** 2026-06-17
 **Scope:** Conversion between PaideiaOS records and WASI Preview 2 WIT types. Addresses JAIL-O3.
 

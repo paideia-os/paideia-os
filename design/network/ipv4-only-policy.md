@@ -1,6 +1,6 @@
 # PaideiaOS — Network: IPv4-Only Network Policy
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: IPv4 is the only path (`src/kernel/core/net/dhcp.pdx`, smoke `boot_net_smoke`), with no router-advertisement check and no audit event; open: #2869
 **Date:** 2026-06-17
 **Scope:** Behavior when the local network only provides IPv4. Addresses NET-O12.
 

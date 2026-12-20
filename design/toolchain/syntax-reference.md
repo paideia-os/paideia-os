@@ -1,6 +1,6 @@
 # PaideiaOS — paideia-as Syntax Reference
 
-**Status:** Draft v0.1
+**Status:** Superseded by `tools/paideia-as/design/toolchain/syntax-reference.md`. The shipped surface is what the parser accepts, and that file indexes it production by production.
 **Date:** 2026-06-17
 **Scope:** Normative reference for the paideia-as surface syntax: lexical structure, identifiers, literals, reserved words, glyph table with ASCII fallbacks, EBNF grammar, operator precedence, whitespace rules, and style conventions. Addresses AS2 from `custom-assembler.md`.
 

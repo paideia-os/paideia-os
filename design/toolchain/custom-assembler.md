@@ -1,6 +1,6 @@
 # PaideiaOS — `paideia-as`: Custom Assembler Design
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: the surface syntax, linearity and effect checks, ML modules, macros, ELF, PE and PAX emission, SARIF and LSP (`tools/paideia-as/crates/`), with a System V calling convention instead of §8; open: paideia-as#1634 (signatures and rows across modules), paideia-as#1529 (macro corpus)
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the custom in-house assembler (`paideia-as`) mandated by Q3 of `01-foundational-decisions.md`. Covers surface syntax, type system, effect system, macro/elaborator, IR pipeline, calling convention, module system, optimization policy, inline-asm escape policy, error reporting, object-file emission, and tooling.
 

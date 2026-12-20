@@ -1,6 +1,6 @@
 # PaideiaOS — Filesystem: Persistent-Memory Buffer Pool
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** Using persistent memory (PMem) for the FS buffer pool. Addresses FS-O11.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Runtime: Rust Target Registration
 
-**Status:** Draft v0.1
+**Status:** Open — #2864
 **Date:** 2026-06-17
 **Scope:** Rust target spec for compiling Rust code to PaideiaOS-native. Addresses JAIL-O2.
 

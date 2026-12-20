@@ -1,6 +1,6 @@
 # PaideiaOS — Development Environment
 
-**Status:** Draft v0.1 (merged)
+**Status:** Superseded by `design/infrastructure/build-system.md` and `design/infrastructure/tools-layout.md`. What shipped is the Rust `paideia-as` submodule, `tools/build.sh`, QEMU smokes listed in `tools/smoke/modes.tsv` and a local push gate; there is no NASM phase, OCaml stage, TLA+ model or CI, and no script uses `nix/flake.nix`.
 **Date:** 2026-06-17
 **Authors:** `osarch` (Parts I–V) and `softarch` (Parts VI–XII), jointly responsible for §XIII (joint invariants), §XIV (open issues), §XV (references).
 **Purpose:** Authoritative specification of the PaideiaOS development environment. Covers target hardware, QEMU configuration, debug surfaces, bare-metal validation, boot-image conventions, repository layout, reproducible builds, the Q3 toolchain bootstrap chain, test taxonomy, the CI/CD pipeline, release-artifact signing, and contributor workflow.

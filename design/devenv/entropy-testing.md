@@ -1,6 +1,6 @@
 # PaideiaOS — Dev Env: RDSEED Failure Injection
 
-**Status:** Draft v0.1
+**Status:** Open — #2872
 **Date:** 2026-06-17
 **Scope:** Mechanism for injecting RDSEED failures in CI. Addresses dev-env J3.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Capability System: Linearity and Tags
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/capabilities/per-task-cspace.md` and `design/capabilities/ownership-and-lineage.md`. Handles shipped as per-task indices checked against a row generation, not as LAM-tagged pointers; the base kinds are the ones in `src/kernel/core/cap/kind.pdx`.
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the PaideiaOS capability system mandated by Q7 of `01-foundational-decisions.md`. Covers the handle / descriptor split, kind hierarchy, rights model, LAM tag-bit layout, software-LAM fallback, derivation rules, revocation, sealing, in-memory storage of capability handles, and interactions with the assembler, IPC primitive, scheduler, and audit log.
 

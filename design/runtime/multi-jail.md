@@ -1,6 +1,6 @@
 # PaideiaOS — Runtime: Multi-Jail Interactions
 
-**Status:** Draft v0.1
+**Status:** Open — #2864
 **Date:** 2026-06-17
 **Scope:** Pipeline-record passing between jails. Addresses JAIL-O10.
 

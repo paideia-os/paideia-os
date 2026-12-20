@@ -1,6 +1,6 @@
 # PaideiaOS — ACPI: ACPICA Upstream Tracking
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/acpi/aml-evaluator.md`. The AML interpreter is native, so there is no ACPICA source to pin.
 **Date:** 2026-06-17
 **Scope:** Commit pin and update cadence for the ACPICA upstream. Addresses AC-O1.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Audit: Jail Audit Records
 
-**Status:** Draft v0.1
+**Status:** Open — #2864
 **Date:** 2026-06-17
 **Scope:** Audit record format for jail events. Addresses JAIL-O11.
 

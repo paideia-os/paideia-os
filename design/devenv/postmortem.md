@@ -1,6 +1,6 @@
 # PaideiaOS — Dev Env: CI Postmortem Substrate
 
-**Status:** Draft v0.1
+**Status:** Open — #2872
 **Date:** 2026-06-17
 **Scope:** Canonical record/replay substrate for failure investigation. Addresses dev-env J2.
 

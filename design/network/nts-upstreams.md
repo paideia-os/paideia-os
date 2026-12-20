@@ -1,6 +1,6 @@
 # PaideiaOS — Network: NTS Upstream Server Selection
 
-**Status:** Draft v0.1
+**Status:** Open — #2870
 **Date:** 2026-06-17
 **Scope:** NTS upstream server pool and trust criteria. Addresses NET-O6.
 

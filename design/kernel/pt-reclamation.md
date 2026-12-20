@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Page-Table Page Reclamation
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/mm/aspace_teardown.pdx`. Page-table pages are freed only with their address space, so there is no pending queue or grace period.
 **Date:** 2026-06-17
 **Scope:** Timing of page-table page reclamation; race with concurrent maps. Addresses MEM-O6.
 

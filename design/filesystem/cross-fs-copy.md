@@ -1,6 +1,6 @@
 # PaideiaOS — Filesystem: Cross-FS Copy via Merkle Subtree Transfer
 
-**Status:** Draft v0.1
+**Status:** Open — #2871
 **Date:** 2026-06-17
 **Scope:** Efficient copy between two PaideiaOS FS instances via Merkle subtree sharing. Addresses FS-O9.
 

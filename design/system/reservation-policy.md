@@ -1,6 +1,6 @@
 # PaideiaOS — System: Reserved-Core Reservation Policy
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: one LP-E reservation by pid (`sys_reserve_lpe_class`), which no image requests; no policy file or per-core capability exists; open: #2860
 **Date:** 2026-06-17
 **Scope:** Boot-time policy for `reserved_core_cap` grants. Addresses SCH-O3.
 

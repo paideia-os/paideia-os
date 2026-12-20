@@ -1,6 +1,6 @@
 # PaideiaOS — Audit: Log Structure
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: a hash-chained in-memory ring (`src/kernel/core/driver/audit_channel.pdx`), and a klog bridge that only a boot witness flushes, to tmpfs; nothing persists records or signs epochs; open: #2866
 **Date:** 2026-06-17
 **Scope:** Audit log on-disk structure. Addresses FS-O10.
 

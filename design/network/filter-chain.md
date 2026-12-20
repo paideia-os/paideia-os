@@ -1,6 +1,6 @@
 # PaideiaOS — Network: Packet Filter Chain Ordering
 
-**Status:** Draft v0.1
+**Status:** Open — #2869
 **Date:** 2026-06-17
 **Scope:** Ordering and policy for the packet-filter chain. Addresses NET-O3.
 

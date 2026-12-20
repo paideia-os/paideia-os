@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Refill Timer Wheel
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/sched/sched_wait_ns.pdx`. Each task holds its own deadline and a sweep on every timer tick ends expired waits; `src/kernel/core/timer/wheel.pdx` is an unused stub.
 **Date:** 2026-06-17
 **Scope:** Hierarchical timer wheel for SC refill scheduling and other deadline timers. Addresses SCH-O11.
 

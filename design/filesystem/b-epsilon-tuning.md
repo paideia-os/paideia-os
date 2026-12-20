@@ -1,6 +1,6 @@
 # PaideiaOS — Filesystem: B-epsilon Tree Parameter Tuning
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/filesystem/volume-fs-substrate.md` §2. PDXB shipped with a block bitmap, a fixed inode table and per-inode extents, so there is no B-epsilon tree to tune.
 **Date:** 2026-06-17
 **Scope:** Concrete value selection for the B-epsilon parameter ε and node size. Addresses FS-O5.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: TME-MK Key-ID Management
 
-**Status:** Draft v0.1
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** TME-MK key-id issuance, recycling, and verification. Addresses MEM-O9.
 

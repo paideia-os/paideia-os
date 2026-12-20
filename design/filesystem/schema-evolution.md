@@ -1,6 +1,6 @@
 # PaideiaOS — Filesystem: Schema Versioning and Migration
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/terminal/schema-registry.md` §5. What shipped is an in-memory kernel table (`src/kernel/core/ipc/schema_registry.pdx`) in which each `Name@maj.min` is a separate schema, with no `/system/schemas/` directory and no record migration.
 **Date:** 2026-06-17
 **Scope:** How file/record schemas evolve while preserving historical data validity. Addresses FS-O4.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Network: Far-Memory Implementation Hooks
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** D12 disaggregated/far memory implementation via network stack. Addresses MEM-O12 / NET-equivalent.
 

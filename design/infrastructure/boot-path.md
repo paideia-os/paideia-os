@@ -1,6 +1,6 @@
 # PaideiaOS — Boot Path
 
-**Status:** Draft v0.1 — Phase-0 decision.
+**Status:** Landed — `src/kernel/boot/boot_stub.S` for `-kernel` (a PVH entry written in GNU `as`, not in `paideia-as` as BP-D4 says) and §4 Route A, `src/boot/uefi_stub.pdx` (070e120d), smoke `boot_uefi_ovmf`
 **Date:** 2026-06-20
 **Scope:** Boot mechanism for Phase-0 (kernel skeleton) and Phase-1 (long-mode + banner + capability system). UEFI deferral catalogued.
 

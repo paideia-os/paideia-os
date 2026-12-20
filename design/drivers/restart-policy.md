@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Restart Policy
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/drivers/cascade-restart.md` §5. What shipped is one compiled-in budget (`DRV_RESTART_MAX_INTENSITY` per `DRV_RESTART_WINDOW_COARSE`) and a permanent-failure latch, with no backoff, per-driver override or `unmatched_device` event.
 **Date:** 2026-06-17
 **Scope:** Concrete numbers for cascade-restart limits and policy behavior. Addresses DR-O10.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Driver Registry Storage
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/drivers/registry-v2.md`. What shipped is a checksummed binary image on tmpfs (`src/kernel/core/driver/registry_v2.pdx`) that only the `r29_registry` boot witness writes and reads; nothing loads a driver from it.
 **Date:** 2026-06-17
 **Scope:** Concrete storage and update mechanism for the driver registry. Addresses DR-O4.
 

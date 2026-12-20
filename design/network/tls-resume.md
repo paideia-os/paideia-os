@@ -1,6 +1,6 @@
 # PaideiaOS — Network: TLS Session Resumption
 
-**Status:** Draft v0.1
+**Status:** Open — #2837
 **Date:** 2026-06-17
 **Scope:** TLS 1.3 session resumption ticket storage. Addresses NET-O4.
 

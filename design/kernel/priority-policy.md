@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Priority Band Policy
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: three priority classes and MLFQ queues (`src/kernel/core/sched/priority_class.pdx`, `src/kernel/core/sched/mlfq.pdx`) with no caller; `sched_pick_select` is round-robin; open: #2860
 **Date:** 2026-06-17
 **Scope:** Formalization of the priority-band convention from `scheduler.md` §3.6 as project policy. Addresses SCH-O2.
 

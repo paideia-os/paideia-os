@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Hybrid Core Placement Under Contention
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: the per-CPU core class (`topology_init`) and one LP-E reservation in `sched_pick_select`, which no image requests; nothing places or promotes by class; open: #2860
 **Date:** 2026-06-17
 **Scope:** Placement policy when all P-cores are full and Any-class SCs await. Addresses SCH-O6.
 

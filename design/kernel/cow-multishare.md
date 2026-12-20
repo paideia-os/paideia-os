@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: CoW Multi-Share Correctness
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: a private copy per writer and promotion of the last owner (`pf_handle_cow`, 1ef7b7c0); there is no per-page lock and the refcounts are not atomic, which is safe only while the BSP alone runs tasks; open: #2859
 **Date:** 2026-06-17
 **Scope:** Correctness of CoW when N processes share, multiple write simultaneously. Addresses MEM-O7.
 

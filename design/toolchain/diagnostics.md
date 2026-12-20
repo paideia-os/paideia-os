@@ -1,6 +1,6 @@
 # PaideiaOS — paideia-as Diagnostic Catalog
 
-**Status:** Draft v0.1
+**Status:** Landed — `tools/paideia-as/crates/paideia-as-diagnostics` (`catalog.toml`, `src/sarif.rs`; paideia-as e70c884)
 **Date:** 2026-06-17
 **Scope:** Code-allocation rules, machine-readable schema, addition/deprecation discipline, and the initial catalog of diagnostic codes emitted by paideia-as. Addresses AS4 (functor sharing-constraint diagnostics — specific entries) and AS10 (versioning policy) from `custom-assembler.md`.
 

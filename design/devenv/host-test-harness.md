@@ -1,6 +1,6 @@
 # PaideiaOS — Dev Env: Assembly-as-Host-Test-Target Harness
 
-**Status:** Draft v0.1
+**Status:** Landed — `tools/host-test.sh` (1a5c948a), run by the push gate as `--gated`
 **Date:** 2026-06-17
 **Scope:** Test harness that links assembled kernel data-structure code into a host process. Addresses dev-env S8.
 

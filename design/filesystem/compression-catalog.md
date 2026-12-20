@@ -1,6 +1,6 @@
 # PaideiaOS — Filesystem: Compression Algorithm Catalog
 
-**Status:** Draft v0.1
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** Compression algorithms supported per-file. Addresses FS-O7.
 

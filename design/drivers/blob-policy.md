@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Blob-Driver Capability Policy
 
-**Status:** Draft v0.2 (R29.M0-002, #1018).
+**Status:** Partial — landed: the dual-signature gate and keyring (`src/kernel/core/driver/blob_load.pdx`, `keyring.pdx`), which only boot witnesses call and which cannot verify a real signature, and the driver audit ring (`audit_channel.pdx`); open: #2822, #2843
 **Date:** 2026-08-12.
 **Scope:** Load-time trust model, IOMMU-domain granularity, and audit
 access for every driver whose device requires a vendor-supplied

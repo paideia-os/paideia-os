@@ -1,6 +1,6 @@
 # PaideiaOS — paideia-as Debug Information (DWARF + Vendor Extensions)
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: section and vendor-extension builders in `tools/paideia-as/crates/paideia-as-dwarf`, which no other crate depends on, so compiled objects carry no DWARF; open: paideia-as#1649
 **Date:** 2026-06-17
 **Scope:** DWARF 5 emission conventions and PaideiaOS-specific vendor extensions for capability and effect annotations. Addresses AS7 from `custom-assembler.md`.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: SC Donation Under Failure
 
-**Status:** Draft v0.1
+**Status:** Open — #2860
 **Date:** 2026-06-17
 **Scope:** Robust SC donation recovery when donor or consumer crashes mid-RPC. Addresses SCH-O5.
 

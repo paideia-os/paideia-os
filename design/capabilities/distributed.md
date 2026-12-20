@@ -1,11 +1,11 @@
 # PaideiaOS — Capabilities: Distributed Extension (D14)
 
-**Status:** Draft v0.1 — phase 3+ feature
+**Status:** Open — #2861
 **Date:** 2026-06-17
-**Scope:** Architectural sketch of the distributed-capability extension reserved for kind id 14 in `linearity-and-tags.md` §3.1. Pairs with `ipc/cross-host-bridge.md`. Phase 3+ implementation; the slot is reserved now to avoid future enum churn.
+**Scope:** Architectural sketch of the distributed-capability extension. Pairs with `ipc/cross-host-bridge.md`. Phase 3+ implementation; no base-kind slot is reserved, because slot 14 went to `KIND_HW` (`linearity-and-tags.md` §3.1a).
 
 **Hard inputs:**
-- `linearity-and-tags.md` §3.1 reserved slot #14.
+- `linearity-and-tags.md` CAP-O9: where the extension could take a kind from, now that slot 14 is used.
 - `ipc/cross-host-bridge.md` — cross-host bridge for IPC transport.
 - D14 from feature inventory.
 
@@ -52,7 +52,7 @@ Operations on the proxy translate to RPC over the cross-host bridge.
 When Q invokes an operation on the proxy:
 
 ```
-1. The kernel on B sees the proxy's kind (reserved kind 14).
+1. The kernel on B sees the proxy's kind.
 2. Dispatch to the cross-host bridge.
 3. Bridge serializes the operation + arguments.
 4. Bridge B sends to Bridge A.

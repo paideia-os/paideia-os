@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Boot Enumeration Order
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/boot/kernel_main.pdx`. The shipped order is ACPI tables, PCIe, NVMe, xHCI and USB HID, GPU, NIC and DHCP, then the PDXB volume probe, run one after another in the kernel.
 **Date:** 2026-06-17
 **Scope:** Order of bus enumeration at boot. Addresses DR-O8.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Driver Framework
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: the driver table, lifecycle FSM, restart budget and process-death cascade (`src/kernel/core/driver/`), which only boot witnesses exercise, since every device driver runs in ring 0; open: #2822, #2823
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the PaideiaOS driver framework: the distributed hierarchical model where each bus driver acts as a mini-framework for its children; the three-tier organization (bus / class / device); driver lifecycle including the hard-restart-default and opt-in live-handoff (Q14); the capability set granted to drivers; the hot-plug protocol; power-management integration; failure containment; and the future-hook for blob drivers (Q6).
 

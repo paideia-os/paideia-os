@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Phase-1 Scheduler API
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/kernel/sched-runqueue.md` and `design/kernel/sched-wait.md`. Tasks run round-robin from per-CPU queues and block through the wait protocol; scheduling contexts never shipped.
 **Date:** 2026-06-17
 **Scope:** Phase-1 simplified scheduler interface. Addresses SCH-O9.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Network: NIC TLS Offload
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** Hardware NIC TLS offload integration. Addresses NET-O11.
 

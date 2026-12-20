@@ -1,6 +1,6 @@
 # PaideiaOS — Toolchain Milestones (Custom Assembler)
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/roadmap/ecosystem-plan-2026-12.md` §3 P2. `paideia-as` (Rust) has been the only kernel-language assembler from the first commit, with no NASM phase, and self-hosting is on hold (`tools/paideia-as/STATUS.md`).
 **Date:** 2026-06-17
 **Scope:** A realistic milestone plan for the custom assembler (`paideia-as`) under a solo-developer team-size assumption. Addresses open issue AS1 from `toolchain/custom-assembler.md`. Establishes phase boundaries, success criteria, risk register, scope-cut priorities, and decision gates that downstream toolchain docs can size against.
 

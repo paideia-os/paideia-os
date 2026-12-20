@@ -1,6 +1,6 @@
 # PaideiaOS — KIND_INTERRUPT: per-vector interrupt capability substrate
 
-**Status:** Draft v0.1 (frozen for Wave 59 D1 landing)
+**Status:** Partial — landed: `src/kernel/core/cap/kind_interrupt.pdx`, a skeleton whose handler, mint, revoke, mask, rebind and dispatch entries all return `INVOKE_UNSUPPORTED`; open: #2822
 **Date:** 2026-10-10
 **Wave / issue:** Wave 59 D1 (paideia-os#2518); first consumer Wave 59 D15 (Intel HDA controller)
 **Repository:** paideia-os (kernel-side primitives); paideia-as (encoder gate)

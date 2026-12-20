@@ -1,6 +1,6 @@
 # PaideiaOS — Audit: Sampling Policy for High-Frequency Events
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/ipc/driver-audit-schema.md`. The ring records every event it is given and no caller can suppress one, so nothing is sampled.
 **Date:** 2026-06-17
 **Scope:** Sampling policy for high-frequency audit events. Addresses AC-O11 and related.
 

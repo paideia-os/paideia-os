@@ -1,6 +1,6 @@
 # PaideiaOS — Network: NIC Offload Negotiation Schema
 
-**Status:** Draft v0.1
+**Status:** Open — #2869
 **Date:** 2026-06-17
 **Scope:** Concrete schema for what each NIC driver advertises during offload negotiation. Addresses NET-O1.
 

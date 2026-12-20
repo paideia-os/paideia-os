@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 # T14 G4 Hardware-in-Loop Boot Capture
 
-**Status:** Draft v0.1 (R111.M7-027, paideia-os #2379 — 2026-09-08).
+**Status:** Partial — landed: `tools/hw/capture-t14-boot.sh` and its golden (158195c3); no T14 has been captured, and the stub does not load `kernel.elf`; open: #2831 (capture), #2858 (`kernel.elf`)
 **Scope:** Operator recipe for booting the `tools/image/mkimage.sh` USB image
 on a physical Lenovo ThinkPad T14 Gen 4 (Intel Raptor Lake-U), capturing
 serial output over a USB-TTL adapter, and asserting the boot chain
@@ -404,11 +404,10 @@ instant the Lenovo splash appears until the menu comes up.  If the
 Lenovo splash is suppressed (some operators disable it), the F12
 window is even shorter — set boot order in SETUP per §7 instead.
 
-**`UEFI EBS OK` appears but `UEFI BRIDGE OK` does not.**  The
-R111.M1-002 kernel_main_uefi bridge landed but has regressed.  This
-is a paideia bug, not a wiring or BIOS issue; dump the log tail
-(harness does this automatically on FAIL) and file it against the
-current wave.
+**`UEFI EBS OK` appears but `UEFI BRIDGE OK` does not.**  This
+is a paideia bug, not a wiring or BIOS issue, and every boot hits it
+today: the stub does not load `kernel.elf`
+([`esp-layout.md`](esp-layout.md) §1).
 
 **`SHELL START` never appears; everything else does.**  Init
 successfully mounted the rootfs but shell fork/exec dropped a

@@ -1,6 +1,6 @@
 # PaideiaOS — ACPI: setjmp / longjmp Linear-Capability Model
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/acpi/aml-evaluator.md`. The native interpreter returns error codes instead of unwinding, so there are no jump buffers.
 **Date:** 2026-06-17
 **Scope:** Linear-capability model for ACPICA's limited setjmp/longjmp use. Addresses AC-O2.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — paideia-link and the PAX Binary Format
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/infrastructure/build-system.md` (BS-D4, BS-D5). What shipped is ELF64 linked by GNU `ld` and loaded by `src/kernel/core/loader/elf_lite.pdx`; `paideia-as-linker` is a library crate with no binary, and no PAX file is built.
 **Date:** 2026-06-17
 **Scope:** Specification of the `paideia-link` linker and the PAX (PaideiaOS Application eXecutable) binary format consumed by it. Addresses AS8 from `custom-assembler.md`. Covers the file format, capability-binding sites, functor closure info, effect-signature annotations on exports, linker phases, and the relationship to ELF and PE/COFF.
 

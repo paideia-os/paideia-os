@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Driver Versioning and Rollback
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: `registry_rollback` (`src/kernel/core/driver/registry_snapshot.pdx`), which only the `r29_registry` boot witness calls, and `driver_registry_begin_rollback`, which returns `INVOKE_UNSUPPORTED`; open: #2867
 **Date:** 2026-06-17
 **Scope:** Driver update failure recovery via automatic rollback. Addresses DR-O6.
 

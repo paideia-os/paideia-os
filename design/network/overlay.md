@@ -1,6 +1,6 @@
 # PaideiaOS — Network: WireGuard-Style Overlay (Phase 3+)
 
-**Status:** Draft v0.1 — phase 3+
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** PaideiaOS-native WireGuard-style overlay using the universal hybrid KEM. Addresses NET-O9.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — SMP-Aware Scheduler
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: per-CPU runqueues with affinity and inbox stealing (`design/kernel/sched-runqueue.md`), dispatched round-robin and only on the BSP; priorities, scheduling contexts, donation and tiered idle are not; open: #2860
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the PaideiaOS scheduler. Covers the SC (scheduling-context) dispatch policy, SC descriptor layout, per-CPU runqueue topology with bounded work-stealing, reserved-core capability, heterogeneous-core (P/E) placement, SC donation across sync IPC, the WAITPKG-tiered idle discipline, kernel pre-emption discipline, the UMWAIT-or-IPI cross-core wake-up strategy, and the mitigation-cost optimization for same-AS context switches.
 

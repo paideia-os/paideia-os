@@ -1,6 +1,6 @@
 # PaideiaOS R10 Kickoff: Scheduler Integration & Capability Dispatch
 
-**Status:** PLANNED  
+**Status:** Superseded by `design/milestones/r10-closure.md`. R10 shipped cooperative switching; timer preemption moved to R11 and per-kind dispatch to R12.
 **Expected Milestones:** B13–B15 (R10.M1–R10.M3)  
 **Target Date:** Post-R9 closure  
 

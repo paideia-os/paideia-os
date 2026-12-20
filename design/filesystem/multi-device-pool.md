@@ -1,6 +1,6 @@
 # PaideiaOS — Filesystem: Multi-Device Pool
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** Multi-device pool semantics: mirror, RAID-Z-equivalent, erasure-coded storage. Addresses FS-O6. Phase 3+ feature.
 

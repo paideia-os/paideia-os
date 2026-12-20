@@ -1,6 +1,6 @@
 # PaideiaOS — Capabilities: Per-Kind Rights Bit Catalogs
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/cap/kind.pdx`. Each kind declares its own `R_*` bits in its `src/kernel/core/cap/kind_*.pdx` module, and the kind numbers differ from this catalog's.
 **Date:** 2026-06-17
 **Scope:** Per-kind bit layouts for the 64-bit rights bitmask carried by each capability descriptor's common header (per `linearity-and-tags.md` §4.3). Addresses CAP-O2.
 

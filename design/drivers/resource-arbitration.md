@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Resource Conflict Resolution
 
-**Status:** Draft v0.1
+**Status:** Open — #2867
 **Date:** 2026-06-17
 **Scope:** Tiebreaker rules when multiple drivers match a device. Addresses DR-O5.
 

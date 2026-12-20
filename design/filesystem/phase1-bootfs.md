@@ -1,6 +1,6 @@
 # PaideiaOS — Filesystem: Phase-1 Boot FS
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/fs/tmpfs/`. Bring-up ran from a tmpfs root seeded by the kernel and logged over serial; no P1FS image was ever written, and persistence came with PDXB (`design/filesystem/volume-fs-substrate.md`).
 **Date:** 2026-06-17
 **Scope:** Phase-1 write-once log filesystem used during kernel bring-up. Addresses FS-O13.
 

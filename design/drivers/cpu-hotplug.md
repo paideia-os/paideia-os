@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: CPU Hot-Plug
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** CPU online/offline as part of the driver framework. Addresses DR-O9.
 

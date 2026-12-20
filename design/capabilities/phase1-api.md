@@ -1,6 +1,6 @@
 # PaideiaOS — Capabilities: Phase-1 Fallback API
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/capabilities/per-task-cspace.md`. The 24-byte row stayed, with generation and owner in side columns (`src/kernel/core/cap/table.pdx`), and ring 3 holds capabilities.
 **Date:** 2026-06-17
 **Scope:** Minimal phase-1 capability operations. Addresses CAP-O12. Strict subset of the phase-2 capability system; code written against phase-1 carries forward.
 

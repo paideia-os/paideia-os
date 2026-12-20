@@ -1,7 +1,6 @@
 # PaideiaOS — Drivers: Firmware-Blob Lifecycle Policy
 
-**Status:** Draft v0.1 (Wave 59 — paideia-os#2558 and successor issues
-I8/G7/D17-D20).
+**Status:** Partial — landed: `src/kernel/core/cap/kind_firmware_blob.pdx` (one placeholder row, `firmware_lookup` has no caller) and the ESP manifest loader `src/kernel/core/fw/loader.pdx`, which accepts only an all-zero signature; open: #2843 (signatures), #2868 (the `firmware/` intake, build-time BLAKE3 manifest and rollback floor)
 **Date:** 2026-10-10.
 **Scope:** The *operational* firmware-blob policy for paideia-os: how a
 vendor firmware image enters the source tree, how it is measured and

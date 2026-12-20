@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Memory Pressure Escalation
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/sched/oom.pdx`. There are no pressure levels: a task whose own allocation exhausts the pool dies (`memory-model.md` §10.4), and memory grants reserve their frames up front.
 **Date:** 2026-06-17
 **Scope:** Detailed protocol for `MemoryPressure` effect escalation. Addresses MEM-O5.
 

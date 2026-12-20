@@ -1,6 +1,6 @@
 # PaideiaOS — First milestone (kernel-banner smoke + capability-system kickoff)
 
-**Status:** Draft v0.1 — Phase-0 + Phase-1 spec.
+**Status:** Landed — `src/kernel/boot/uart.pdx`, `banner.pdx` and `src/kernel/core/cap/`, smoke `boot_banner`
 **Date:** 2026-06-20
 **Scope:** Per-phase deliverables for PaideiaOS bring-up. Phase-0 = kernel skeleton + build chain. Phase-1 = long-mode + UART banner. Phase-2 = capability system (FM-D5). Stops short of IPC + scheduler; those have their own milestones.
 

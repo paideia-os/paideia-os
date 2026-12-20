@@ -1,6 +1,6 @@
 # PaideiaOS — Capabilities: Derived-Kind Safety Discipline
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/cap/kind.pdx`. Derived kinds shipped in the kernel, each with a runtime tag in the descriptor's kind word that `cap_invoke_dispatch` branches on.
 **Date:** 2026-06-17
 **Scope:** Design specification for derived capability kinds (per CAP-Q3 two-tier) and the safety review process for the derived-kind safety holes (per CAP-O6).
 

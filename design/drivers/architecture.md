@@ -1,6 +1,6 @@
 # PaideiaOS — Driver Framework Architecture (R7 / D7-001)
 
-**Status:** Draft v0.1 (R7 groundwork)
+**Status:** Partial — landed: the driver table, lifecycle FSM and PCI enumeration (`src/kernel/core/driver/driver_table.pdx`, `lifecycle.pdx`, `src/kernel/core/pci/enum.pdx`), but every device driver runs in ring 0 and no IRQ reaches a driver endpoint; open: #2822, #2823
 **Date:** 2026-06-21
 **Issue:** D7-001 (#259)
 **Scope:** The architecture of the PaideiaOS driver framework as it is realised

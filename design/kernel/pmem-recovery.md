@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Persistent Memory Recovery
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** PMem region recovery on power-fail. Addresses MEM-O10.
 

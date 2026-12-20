@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel Memory Model
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: KPTI split tables (`src/kernel/core/mm/kpti.pdx`), CoW fork (`src/kernel/core/mm/aspace_clone.pdx`) and demand-zero grants (`design/kernel/frame-alloc-demand-zero.md`); page-table capabilities, PCID, external pagers and NUMA pools are not; open: #2862
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the PaideiaOS kernel memory model. Covers the address-space layout (per-CPU NUMA-local kernel direct map + critical-structures region + capability-mediated user), page-table management as capabilities, NUMA strategy, page-size policy (4K/2M/1G), the page-fault-as-effect protocol, copy-on-write via substructural sharing, memory typing (MMIO, persistent, CXL.mem, encrypted), PCID + KPTI-equivalent address-space switching, tiered memory reclamation, and CXL.mem / persistent-memory architectural hooks. Resolves CAP-O3 (descriptor-table placement) and CAP-O4 (5-level paging interaction).
 

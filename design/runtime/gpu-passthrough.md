@@ -1,6 +1,6 @@
 # PaideiaOS — Runtime: GPU Passthrough Authorization
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2864
 **Date:** 2026-06-17
 **Scope:** User-consent flow for GPU passthrough to VM jails. Addresses JAIL-O5.
 

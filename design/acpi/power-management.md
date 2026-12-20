@@ -1,6 +1,6 @@
 # PaideiaOS — ACPI: Power, Thermal, Battery Server Architecture
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: S5 entry (`src/kernel/core/power/power.pdx`), and kernel-side threshold tables (`src/kernel/core/policy/`) that only tests call; none of the three servers exists; open: #2865
 **Date:** 2026-06-17
 **Scope:** Sketch of the power-management, thermal, and battery servers referenced by the ACPICA bubble. Addresses AC-O6.
 

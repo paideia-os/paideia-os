@@ -1,6 +1,6 @@
 # PaideiaOS — System: Power-Management Subsystem
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: S5 entry (`src/kernel/core/power/power.pdx`), and kernel-side threshold tables (`src/kernel/core/policy/`) that only tests call; no policy server or configuration file exists; open: #2865
 **Date:** 2026-06-17
 **Scope:** Top-level power-management subsystem organization. Addresses AC-O6 + related.
 

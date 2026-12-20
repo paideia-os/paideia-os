@@ -1,6 +1,6 @@
 # PaideiaOS — Driver-Registration Capability + Manifest (R7 / D7-004)
 
-**Status:** Draft v0.1 (R7 groundwork)
+**Status:** Partial — landed: `cap_mint_driver` (`src/kernel/core/cap/driver_cap.pdx`), which checks rights only, writes no descriptor and has no caller; open: #2867
 **Date:** 2026-06-21
 **Issue:** D7-004 (#262)
 **Depends on:** R2.5 (cap subsystem reactivated), D7-001 (framework architecture)

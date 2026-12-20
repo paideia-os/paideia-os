@@ -1,6 +1,6 @@
 # PaideiaOS — Audit: Record Format
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/audit/audit_schema.pdx`. Records are fixed eight-qword rows in one sealed kernel ring (`design/ipc/driver-audit-schema.md`), with no Cap'n Proto header or categories.
 **Date:** 2026-06-17
 **Scope:** Common audit record format used across the system. Addresses CAP-O10.
 

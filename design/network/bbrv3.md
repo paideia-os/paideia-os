@@ -1,6 +1,6 @@
 # PaideiaOS — Network: BBRv3 Congestion Control
 
-**Status:** Draft v0.1
+**Status:** Open — #2869
 **Date:** 2026-06-17
 **Scope:** BBRv3 implementation reference and integration. Addresses NET-O2.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Critical-Structures Region
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/smp/percpu.pdx`. Per-CPU blocks, the capability table (`src/kernel/core/cap/table.pdx`) and kernel stacks shipped as static `.bss` arrays sized for `Percpu.MAX_CPUS`; no separate region is reserved.
 **Date:** 2026-06-17
 **Scope:** Concrete size budget and layout of the kernel's critical-structures region (per `memory-model.md` §2.1). Addresses MEM-O2 — verify the 64 GiB budget suffices for 128-CPU NUMA systems.
 

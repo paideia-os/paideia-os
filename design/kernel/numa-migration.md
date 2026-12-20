@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: NUMA Memory Migration Semantics
 
-**Status:** Draft v0.1
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** Detailed semantics of `migrate_cap` per memory-model.md §4.3. Addresses MEM-O3 — linearity interaction with migration.
 

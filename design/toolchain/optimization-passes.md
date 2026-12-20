@@ -1,6 +1,6 @@
 # PaideiaOS — paideia-as Optimization Pass Catalog
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: the pass catalog in `tools/paideia-as/crates/paideia-as-ir/src/opt/`, of which the compiler runs only peephole and tailcall, at `--optimize 1`, which `tools/build.sh` does not pass; per-function annotations are not read; open: paideia-as#1650
 **Date:** 2026-06-17
 **Scope:** Detailed catalog of optimization passes available in paideia-as. Each pass is opt-in via annotation; the default is no optimization beyond elaborator evaluation (per `custom-assembler.md` Q-A9). Addresses AS5 from `custom-assembler.md`.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Schema-Extensible Matching (Phase 3+)
 
-**Status:** Draft v0.1 — phase 3+
+**Status:** Open — #2867
 **Date:** 2026-06-17
 **Scope:** Schema-extensible device-driver matching. Addresses DR-O1.
 

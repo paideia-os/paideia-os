@@ -1,7 +1,8 @@
 # Ecosystem development plan — December 2026
 
-**Status:** Proposed (2026-12-20; challenger pass folded in). Supersedes `MASTER_PLAN.md`
-(draft, never executed) and the operational parts of `ECOSYSTEM_STATUS.md` (snapshot 2026-09-23).
+**Status:** Open — issue map in §8
+**Supersedes:** `MASTER_PLAN.md` (draft, never executed) and the operational parts of `ECOSYSTEM_STATUS.md`
+(snapshot 2026-09-23).
 **Vantage:** paideia-os `0bdb9640`, paideia-as `v0.43.7`, 47 repositories in the `paideia-os` org.
 **Scope:** kernel monorepo, assembler, every satellite. Eight diagnoses, six programs, four
 horizons, one loop. §5 changes the loop and needs the user's approval before it applies.

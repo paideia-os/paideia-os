@@ -1,6 +1,6 @@
 # PaideiaOS — paideia-as Editor Support
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: `tools/paideia-as/crates/paideia-lsp`, and the tree-sitter grammar and four editor recipes in `tools/paideia-as/tools/editor/`; rename, `workspace/symbol` and `workspace/configuration` are not served; open: paideia-as#1651
 **Date:** 2026-06-17
 **Scope:** Editor integration plan for paideia-as: LSP server, syntax highlighting grammars, and per-editor configuration recipes for VS Code, Helix, Emacs, and Vim. Addresses AS6 from `custom-assembler.md`.
 

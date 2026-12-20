@@ -1,6 +1,6 @@
 # PaideiaOS — Runtime: Interactive Jail Terminal Multiplexing
 
-**Status:** Draft v0.1
+**Status:** Open — #2864
 **Date:** 2026-06-17
 **Scope:** Terminal I/O for interactive WASM/VM jails (vim, etc.). Addresses JAIL-O12.
 

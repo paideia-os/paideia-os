@@ -1,6 +1,6 @@
 # PaideiaOS — Dev Env: CI Vendor Choice
 
-**Status:** Draft v0.1
+**Status:** Superseded by `.githooks/pre-push`. Verification is local only: the hook, enabled by `tools/setup-dev.sh`, runs the build, the gates and the QEMU smokes, and the repository has no GitHub Actions workflow.
 **Date:** 2026-06-17
 **Scope:** Concrete CI vendor decision. Addresses dev-env open issue S2.
 

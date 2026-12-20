@@ -1,6 +1,6 @@
 # PaideiaOS — Network: HTTP Library Choice
 
-**Status:** Draft v0.1
+**Status:** Open — #2838 (HTTP/1.1 client), #2861 (HTTP/2, HTTP/3 and the server side)
 **Date:** 2026-06-17
 **Scope:** HTTP/1.1, HTTP/2, HTTP/3 client and server library implementation. Addresses NET-O8.
 

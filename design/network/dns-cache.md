@@ -1,6 +1,6 @@
 # PaideiaOS — Network: DNS Resolver Cache
 
-**Status:** Draft v0.1
+**Status:** Open — #2869
 **Date:** 2026-06-17
 **Scope:** DNS resolver cache sizing and policy. Addresses NET-O5.
 

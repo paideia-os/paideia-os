@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Software-Fallback Idle Performance
 
-**Status:** Draft v0.1
+**Status:** Superseded by `src/kernel/core/sched/idle.pdx`. Every idle wait is `sti; hlt`, so there is no WAITPKG tier to fall back from.
 **Date:** 2026-06-17
 **Scope:** Cost analysis of the software-fallback idle path on pre-WAITPKG hardware. Addresses SCH-O7.
 

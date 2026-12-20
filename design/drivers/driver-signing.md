@@ -1,6 +1,6 @@
 # PaideiaOS — Drivers: Driver Binary Signing and Verification
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: `driver_sig_verify_algo` (`src/kernel/core/driver/sig_verify.pdx`), which checks structure only, cannot verify a signature, and has no caller outside boot witnesses and L1 tests; open: #2843
 **Date:** 2026-06-17
 **Scope:** Driver-binary signature verification on load. Addresses DR-O7.
 

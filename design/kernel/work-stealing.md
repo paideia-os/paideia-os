@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Work-Stealing Tuning
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: `sched_try_steal` (`design/kernel/sched-runqueue.md` §5), called only during AP bring-up, when every queue is empty; open: #2859
 **Date:** 2026-06-17
 **Scope:** Work-stealing parameters and rules. Addresses SCH-O4.
 

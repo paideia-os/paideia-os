@@ -1,6 +1,6 @@
 # PaideiaOS — paideia-as Phase-1 Restricted Macro Form
 
-**Status:** Draft v0.1
+**Status:** Superseded by `tools/paideia-as/design/toolchain/macros-phase1.md`. Pattern macros shipped as a special case of the reflective elaborator and expand only through a `@macro_expand` directive, which no PaideiaOS source uses.
 **Date:** 2026-06-17
 **Scope:** Specification of the *restricted* macro form available in phase-1 of the paideia-as project, before the full typed elaborator reflection (Q-A4) comes online in phase 2. Addresses AS9 from `custom-assembler.md`.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — KIND_HW_TIMELINE: hardware clock-domain-crossing timeline capability
 
-**Status:** Draft v0.1 (frozen for Wave 59 D3 skeleton landing)
+**Status:** Partial — landed: the skeleton `src/kernel/core/cap/kind_hw_timeline.pdx` (38d84690), whose entry points all return `INVOKE_UNSUPPORTED`; open: #2863
 **Date:** 2026-10-10
 **Wave / issue:** Wave 59 D3 (paideia-os#2520); first consumers R33 (audio), R37 (GPU), R34 (USB isoch)
 **Repository:** paideia-os (kernel-side primitive); paideia-as (encoder gate)

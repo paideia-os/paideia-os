@@ -1,6 +1,6 @@
 # PaideiaOS — ACPICA Userspace Capability Bubble
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/acpi/aml-evaluator.md`. A native `.pdx` AML interpreter (`src/user/aml/`) was written instead of porting ACPICA; only its test harnesses link it so far.
 **Date:** 2026-06-17
 **Scope:** Architectural specification of how PaideiaOS hosts Intel's ACPICA reference implementation inside a capability-bounded userspace process — the "bubble" — to handle ACPI table interpretation, AML execution, power/thermal/PCIe-hotplug events, and vendor-firmware quirks. Resolves the engineering details of Q5 ("Port ACPICA into a sandboxed userspace capability bubble") and dev-env open issue PQ-O4-equivalent for ACPI handling.
 

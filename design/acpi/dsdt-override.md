@@ -1,6 +1,6 @@
 # PaideiaOS — ACPI: User DSDT Override Mechanism
 
-**Status:** Draft v0.1
+**Status:** Open — #2865
 **Date:** 2026-06-17
 **Scope:** User-provided DSDT override for development and debugging. Addresses AC-O10.
 

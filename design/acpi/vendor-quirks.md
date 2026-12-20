@@ -1,6 +1,6 @@
 # PaideiaOS — ACPI: Vendor Quirk Corpus
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: a synthetic AML corpus (`tests/fuzz/aml/corpus/`) run by `tools/gates/verify-aml.sh`; it holds no table dump from a real machine; open: #2865
 **Date:** 2026-06-17
 **Scope:** Vendor-quirk test corpus for the ACPICA bubble. Addresses AC-O3.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: CXL.mem Bias-Mode Performance
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2861
 **Date:** 2026-06-17
 **Scope:** CXL.mem bias-mode transition performance characterization. Addresses MEM-O11.
 

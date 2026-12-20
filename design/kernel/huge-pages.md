@@ -1,6 +1,6 @@
 # PaideiaOS — Kernel: Huge-Page Strategy
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: the 1 GiB-page direct map of low memory (`src/kernel/boot/boot_stub.S`, `src/kernel/mm/bootstrap_pml4.pdx`); `src/kernel/core/mm/aspace_map_2m.pdx` is a constant-only stub and no pool hands out huge pages; open: #2862
 **Date:** 2026-06-17
 **Scope:** Strategy and tuning for 2 MiB and 1 GiB page kinds. Addresses MEM-O8.
 

@@ -1,6 +1,6 @@
 # R14B Master Plan — Substrate to Interactive Shell
 
-**Status:** DRAFT — awaiting user + softarch review
+**Status:** Landed — the §1 shell demo, smokes `boot_r17_shell_echo_hello` (3a191e2c) and `boot_r17_shell_shutdown` (19cd814e)
 **Author:** osarch
 **Date:** 2026-07-04
 **Depends on:** `design/milestones/take-stock-2026-07-03.md`, `design/milestones/r14-preflight.md`, `design/milestones/r14-kickoff.md`, `design/round-retrospectives/r13-shell-foundation.md`

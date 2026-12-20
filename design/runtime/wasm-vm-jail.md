@@ -1,6 +1,6 @@
 # PaideiaOS — WASM/VM Jail (Foreign Software Hosting)
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: the jail supervisor and the WASI adapters (`src/kernel/core/svc/jail_supervisor.pdx`, `src/kernel/core/wasi/`), initialised at boot, but nothing creates a jail and no WASM engine or VMM exists; open: #2864
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the PaideiaOS jail for hosting foreign software (per Q9). Covers the two-tier execution model — WASM/WASI as the primary substrate, with a capability-gated VT-x VM mode as escape hatch — the capability mediation at the WASI host-function boundary, the thin VMM design for the VM path, integration with the semantic shell's foreign-command bridge, resource accounting, multi-jail isolation, and failure containment.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — ACPI: Phase-1 NASM Parser
 
-**Status:** Draft v0.1
+**Status:** Landed — `src/kernel/acpi/` (594beda0, 60df1d7d), run at boot by `phase1_acpi_gather` and `topology_seed_from_madt`
 **Date:** 2026-06-17
 **Scope:** Scope and structure of the phase-1 hardcoded ACPI table parser. Addresses AC-O4.
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | P1AC-D1 | Phase-1 parses only MADT, MCFG, FADT, RSDP/XSDT | Bare minimum for boot |
 | P1AC-D2 | No AML interpretation | Phase 2 ACPICA bubble |
-| P1AC-D3 | Implemented in NASM, ~2000 LOC | Per acpica-bubble.md §0.2 |
+| P1AC-D3 | Implemented in `.pdx`, under `src/kernel/acpi/` | Per acpica-bubble.md §0.2 |
 | P1AC-D4 | Targets only QEMU virtual hardware | Phase-1 dev env |
 
 ---
@@ -32,7 +32,7 @@
 ## 2. What phase-1 *does not* parse
 
 - DSDT / SSDT (require AML interpretation; phase 2).
-- HPET / TPM2 (phase 2).
+- TPM2 (phase 2).
 - SRAT (NUMA topology — phase 2; phase 1 assumes single NUMA).
 - All vendor-specific tables.
 

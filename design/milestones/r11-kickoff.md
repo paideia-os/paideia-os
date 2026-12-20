@@ -1,6 +1,6 @@
 # PaideiaOS R11 Kickoff: Real Timer IRQ & Preemptive Scheduling
 
-**Status:** PLANNED  
+**Status:** Superseded by `design/milestones/r11-closure.md`. R11 shipped timer preemption; per-kind dispatch moved to R12 and AP bring-up to R18.
 **Expected Milestones:** R11.M1–R11.M4  
 **Target Date:** Post-R10 closure  
 

@@ -1,6 +1,6 @@
 # PaideiaOS R12 Kickoff: Multicore Bootstrap or Alternative Cap Path
 
-**Status:** PLANNED  
+**Status:** Superseded by `design/milestones/r12-closure.md`. R12 took path R12B, per-kind capability dispatch.
 **Expected Milestones:** R12.M1–R12.M5  
 **Target Date:** Post-R11 closure  
 

@@ -1,6 +1,6 @@
 # PaideiaOS — paideia-as Calling Convention Specification
 
-**Status:** Draft v0.1
+**Status:** Superseded by `tools/paideia-as/crates/paideia-as-ir/src/abi.rs`. The compiler ships the System V AMD64 convention, with stack alignment and callee-saved registers checked by B1709 and B1711 and `@abi("ms")` for UEFI; the 64-byte frames, R15 effect environment and R12/R13 capability arguments were not built.
 **Date:** 2026-06-17
 **Scope:** Concrete specification of the PaideiaOS-native calling convention (the "paideia-cc"), the System V AMD64 ABI bridge thunks, exception/interrupt entry conventions, cross-AS IPC entry sequences, varargs, position-independent code rules, and the stack frame layout. Addresses AS3 from `custom-assembler.md`.
 
