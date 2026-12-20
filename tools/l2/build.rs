@@ -13,6 +13,9 @@ const KERNEL_SRCS: &[&str] = &[
     "src/kernel/core/cap/mint.pdx",
     "src/kernel/core/cap/table.pdx",
     "src/kernel/core/cap/cspace_handles.pdx",
+    "src/kernel/core/cap/cap_grant.pdx",
+    "src/kernel/core/ipc/endpoint_table.pdx",
+    "src/kernel/core/ipc/payload_arena.pdx",
 ];
 
 fn main() {

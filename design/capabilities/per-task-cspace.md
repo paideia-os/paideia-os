@@ -1,6 +1,6 @@
 # Per-task capability spaces
 
-Status: steps 0–3 landed; step 4 is next (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
+Status: steps 0–4 landed; step 5 is next (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
 `loader-seeded-slot-allocation.md` §2–§4.
 
 ## Problem
@@ -72,12 +72,15 @@ the syscall boundary translates.
   fresh-then-swap). Handles without `H_EXEC_KEEP` close first, as `fd_cloexec_walker` closes fds. Then the sidecar
   entries the image's tier allows are installed at their indices; one that clashes with a kept handle fails the exec
   before commit. `.caps.decl` requests narrow the kept handles.
-- **grant.** Syscall 149's offer/address/take, generalised to every kind. The holder offers a handle with a subset of
-  its rights (as a derived row) and addresses it to a (pid, generation); the addressee takes it into its own cspace.
-  A take re-stamps the owner (a move). DUP gives a co-hold (a copy), and linear kinds refuse it.
+- **grant.** Syscall 149's offer/address/take, generalised to every kind (`cap_grant`, 155). The owner offers a row,
+  narrowed in place to a subset of its rights, and addresses it to a (pid, generation); the addressee takes it into
+  its own cspace. A take re-stamps the owner and moves the row's generation, so the offerer's handles stop resolving
+  (a move); to keep a copy the owner NARROWs first and offers the derived row. DUP gives a co-hold (a copy), and
+  linear kinds refuse it.
 - **IPC.** A send or reply may carry two handles. The kernel checks them in the sender's cspace at send, carries them
   as (row, generation), installs them in the receiver's cspace at recv and writes the receiver's indices into the
-  header. A moved handle is owned by `CAP_OWNER_KERNEL` in transit. The first handle replaces the header's reply-endpoint
+  header. A moved handle is owned by `CAP_OWNER_KERNEL` in transit; at recv the row's generation moves, as a grant's
+  take does, so a DUP the sender kept stops resolving. The first handle replaces the header's reply-endpoint
   id. An endpoint row carries a badge in `target_ptr` above the bits `endpoint_tail_encode` uses ([17:0]), delivered at recv.
 - **keyd v2 (step 4).** mount.pdxfs sends UNLOCK on a send handle badged UNLOCK and attaches its reply handle and the
   volume handle. keyd binds the key slot to that volume and keys its per-op rule on the badge, not on reply ids 26
@@ -181,10 +184,24 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
    refuses `-ENOSPC` before it makes anything. An exec into a `CS_VIEW` image drops every handle: rows the
    task owns stay its own, named by row under the view, and its death sweeps them.
    Open: T2's sealed-inode audit; slots inside `cap_invoke`'s `op_arg` and rows queued raw by 131 and 143
-   (step 4).
+   (step 4, which closed the latter).
 4. **Transfer.** Add `cap_grant`, IPC attachment and badges. Move keyd and its clients to v2, then mv and the elevate
    broker. Proof: the keyd smokes pass on v2; `cspace_probe` replays a reply index and forges a badge, and both are
    refused; L1 tests check that a move empties the sender and that DUP of a linear kind is refused.
+   *Status:* landed. `cap_grant` is sysno 155 (`cap/cap_grant.pdx`); 149 stays as its pipe-edge case, and a 155 take
+   of a pipe edge pays as 149's does. IPC transfers and badges are `ipc/ipc_xfer.pdx`, with the header in
+   `userspace-server-substrate.md` §4.6; they serve `CS_VIEW` and `CS_PRIVATE` tasks alike, through the same resolve
+   and install. Receiving a move or a reply handle moves the row's generation, as a 155 take does, and a ver 2 reply
+   spends its handle on every outcome but busy (1). A sender claims the endpoint's slot by CAS, so two senders no
+   longer race on one payload page.
+   `EP_FRESH` landed here: each client's reply endpoint is its own, so the boot-claimed reply ids 26–32 are gone and
+   #2791 is closed. Rows queued by 131 and 143 carry their generation, and 132 refuses a stale one.
+   keyd, the elevate broker daemon and umount.pdxfs are `CS_PRIVATE`; keyd and the broker authorise by badge and
+   answer on the request's reply handle. mount.pdxfs, mkfs.pdxfs, mv and rm talk the same protocol from `CS_VIEW`,
+   because they name rows no cspace can hold yet: the command line's `cap:volume:N` and `cap:blkdev:N`, and the
+   root volume (row 176). They move with step 5's `ksvc` root-volume handle and a shell that passes handles at exec.
+   `cspace_probe` gained rows 30 and 31; its deny line is now acpi_supervisor's row 8, since keyd's endpoint row is
+   claimed, not 17. Open: T2's sealed-inode audit; slots inside `cap_invoke`'s `op_arg`.
 5. **`ksvc` and tiers.** Sidecars use `KSVC_REF` and `EP_FRESH`; add the sealed `/bin` bit and the tier column. Proof:
    `verify-user-images.py` checks each shipped sidecar against its tier (`SIDECAR-TIER`, `SVC-UNKNOWN`). Smokes show
    that a copy of `/bin/keyd` in `/tmp` fails exec with `-EPERM`, a second `/bin/keyd` fails with `-EBUSY`, and
@@ -209,7 +226,9 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
   seeding), and each write is one 8-byte CAS. Resolve reads the handle, then the row and its generation, then re-reads
   the generation, because a row write is three stores. It does not keep the target object alive; that remains each
   kind's job (vnode holds, refcounts).
-- **Transit.** Handles moved into queued messages hold rows. Endpoint teardown must revoke them, or they leak until reboot.
+- **Transit.** Handles moved into queued messages hold rows. Endpoint teardown must revoke them, or they leak until
+  reboot; `endpoint_cap_revoke_slot` does, for a fresh endpoint's root. A boot-claimed endpoint is never torn down, so
+  a move queued on one waits for its receiver.
 - **Exhaustion.** All tasks still share `CAP_SLOT_MAX` rows, and derived rows (NARROW, badges, fresh endpoints) use
   them up. After step 6 come a per-account row quota (as `pe_account_fork` does for pipe-edge rows) and a larger
   `CAP_SLOT_MAX`, which is one constant under the cap-stride rows.

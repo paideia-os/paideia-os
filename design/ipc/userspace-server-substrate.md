@@ -304,9 +304,7 @@ userspace tasks.
   `R_IPC_WRITE` cap on `reply_endpoint_id` into the server's cap_table
   at `sys_ipc_recv` time, so `sys_ipc_reply` gates against a real cap.
   R21+.
-- **Cap-transfer in header** — client transfers a `R_IPC_WRITE` cap on
-  its reply endpoint via the header (session-type-shaped). R21+ session
-  types round.
+- **Cap-transfer in header** — landed as §4.6's `IPC_XFER_REPLY`.
 
 ---
 
@@ -507,6 +505,43 @@ not give it the rest. Still outstanding:
 - auto-restart at a fresh incarnation through the R29 driver-lifecycle FSM.
 
 ---
+
+## 4.6 Transfers and badges (per-task-cspace.md step 4)
+
+A header whose `ver` is `IPC_HDR_V2` (2) is `IPC_HDR_V2_BYTES` (32) long. It carries up to two capabilities
+and, on receipt, the badge of the row it was sent on (`src/kernel/core/ipc/ipc_xfer.pdx`).
+
+```
++0   u8   op
++1   u8   ver = 2
++2   u16  0           ver 1's reply_endpoint_id; not read
++4   u32  payload_len
++8   u64  xfer[0]     send: slot [15:0] | mode [17:16], 0 = none.  recv: the receiver's slot, or -errno
++16  u64  xfer[1]     as xfer[0]
++24  u64  badge       recv: the badge of the row the sender sent on; not read at send
+```
+
+- **Modes.** `IPC_XFER_COPY` (1): the receiver co-holds the row; `-EPERM` for a linear kind. `IPC_XFER_MOVE` (2):
+  the sender must own the row; its slot empties at send, `CAP_OWNER_KERNEL` holds the row in transit, and the
+  receiver owns it at recv, where its generation moves, so any other handle to it (a DUP the sender kept) is void. `IPC_XFER_REPLY` (3): the slot names an endpoint the sender owns with `R_IPC_READ`;
+  the kernel mints a row on it with `R_IPC_WRITE | R_IPC_INVOKE` (direction send, no badge) and moves that. A
+  send refuses with `-EINVAL` (bits past [17:0], mode 0), `-EBADF`, `-EPERM` or `-ENOMEM`, and a refused or
+  unpublished message leaves both slots as they were.
+- **Receipt.** `ipc_recv` sets `IPC_RECV_V2` (bit 32 of its fourth argument) to receive 32 bytes. Each xfer word is
+  then a slot (a cspace index under `CS_PRIVATE`, a row under `CS_VIEW`), or `-ENOENT` (none), `-EBADF` (the row
+  is not live: it ended in transit, or a copy named an empty row) or `-ENOSPC` (no free index; a moved row is revoked). A receiver without the flag gets 8
+  bytes, and moved rows are revoked. A ver 1 message reaches an opted-in receiver with `-ENOENT` words.
+- **Badges.** An endpoint row's `target_ptr` [62:32] (`ENDPOINT_BADGE_SH`, `kind_endpoint.pdx`), set when the row
+  is minted; NARROW keeps it. Every message delivers the sending row's badge, whatever its header says.
+- **Reply.** `ipc_reply` with a ver 2 header publishes on the endpoint its slot names, the reply handle, and closes
+  that slot whatever the outcome, so a replayed reply is `-EBADF`; only 1 (the client's endpoint is busy) leaves it
+  for a retry. A slot the call refuses outright (a dead client's stale handle) is closed too. A ver 1 header routes by `reply_endpoint_id` as in §4.4,
+  except from a `CS_PRIVATE` caller (`-EINVAL`) and to a fresh endpoint (2, no such endpoint).
+- **Fresh endpoints.** An `_init_caps` endpoint entry whose id is `EP_FRESH_ID` gets an endpoint from `EP_FRESH_LO`
+  up, rooted at the minted row (endpoint row +4). Revoking the root ends it: moves queued on it are revoked,
+  every other row naming it is cleared, and the id is freed (`endpoint_cap_revoke_slot`).
+- **Transit.** Per endpoint, `_ipc_transit` holds the queued message's words and badge; a take moves them to a
+  taken half, which the recv path spends at once. A sender claims the slot with one CAS before it writes.
 
 ## 5. M3 — Server-process model
 

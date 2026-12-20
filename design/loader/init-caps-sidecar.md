@@ -29,7 +29,8 @@ InitCap (16 bytes, natural 8-byte alignment)
   +0    u16 slot            (target slot in the task's cap_table; 0..255)
   +2    u16 kind            (KIND_* value — matches src/kernel/core/cap/kind.pdx)
   +4    u32 rights          (RIGHTS_* mask — matches src/kernel/core/cap/rights.pdx)
-  +8    u64 target_ptr      (kind-specific; e.g. for KIND_IPC_ENDPOINT: endpoint tail per kind_endpoint.pdx)
+  +8    u64 target_ptr      (kind-specific; e.g. for KIND_IPC_ENDPOINT: endpoint tail per kind_endpoint.pdx,
+                             a badge in [62:32], and EP_FRESH_ID as the id for a fresh endpoint of the task's own)
 ```
 
 The 16-byte record is intentionally sized to a power of two so a

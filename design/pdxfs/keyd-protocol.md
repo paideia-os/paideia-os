@@ -19,50 +19,41 @@ the `LPV_KEYD_*` constants in libpdx-volume `keyd_wire.pdx`. This note uses thei
 
 ## Who may call
 
-- The intended authority is a seeded endpoint cap, not a pid. keyd's `_init_caps` holds its own
-  endpoint (`KEYD_ENDPOINT_ID`). Each client image's `_init_caps` holds a send cap on that endpoint
-  and its own reply endpoint. `keyd_endpoints_bringup` claims all three at boot. Slots are listed in
-  `design/capabilities/loader-seeded-slot-allocation.md`.
-- keyd grants each reply endpoint one op. mount.pdxfs's (`KEYD_MOUNT_REPLY_EP_ID`) may only
-  UNLOCK, and mkfs.pdxfs's (`KEYD_MKFS_REPLY_EP_ID`) may only WRAP. Another op gets `DENIED`. A
-  request naming any other reply endpoint gets no answer.
-- UNLOCK needs a `KIND_VOLUME` slot with `R_VOL_READ`, which `sys_dek_seal` checks. Knowing the
-  passphrase is proved by the AEAD open of the wrapped DEK.
+- The authority is the badge on a seeded send cap, not a pid (`userspace-server-substrate.md` §4.6). keyd is
+  `CS_PRIVATE` and holds its endpoint (`KEYD_ENDPOINT_ID`, which `keyd_endpoints_bringup` claims at boot) at index
+  0. mount.pdxfs's send cap carries `KEYD_BADGE_UNLOCK` and may only UNLOCK; mkfs.pdxfs's carries
+  `KEYD_BADGE_WRAP` and may only WRAP. Another op gets `DENIED`.
+- Each request carries a reply handle on the client's own fresh reply endpoint (`IPC_XFER_REPLY`); keyd answers
+  on it, which spends it. A request without one gets no answer.
+- UNLOCK carries the volume as a copied handle (`IPC_XFER_COPY`), and keyd binds the key slot to it: it reads the
+  volume's head (`vol_header`); an encrypted v2 head's own key slot replaces the request's, and a plain head admits
+  a detached key slot only for its own uuid. Otherwise UNLOCK answers `UNBOUND`, after the unwrap, so a wrong
+  passphrase still reads as one. `sys_dek_seal` seals against that handle. Knowing the passphrase is proved by
+  the AEAD open of the wrapped DEK.
 
 ## What is not enforced today
 
-Endpoint caps live in the one global cap table, so none of the checks above stops a hostile ring-3 task:
-
-- **Sending.** Any task can send on slot 17 with a header that names reply endpoint 26 or 27, so
-  it is treated as mount.pdxfs or mkfs.pdxfs.
-- **Receiving.** Any task can receive on slot 17, 19 or 21. On 17 it reads requests, and with them
-  cleartext passphrases. On 19 or 21 it takes replies meant for a client.
-- **Unbound UNLOCK.** An UNLOCK is not bound to the volume it names. A task can wrap a key slot
-  under a passphrase of its own, then have keyd seal the resulting attacker-chosen K_blk against
-  any `KIND_VOLUME` slot, the root volume's included.
+- **Forged sidecars.** Any image's `_init_caps` can name keyd's endpoint with either badge, so the badge proves
+  which seeded image sent only once sidecars are authenticated (`per-task-cspace.md` step 5, tiers).
 - **Leaked rows.** `KIND_DEK` rows are capped at 16. A mounted volume's rows go at its umount, and
   mount.pdxfs drops the rows of a mount that failed (`dek_scrub`, `sys-dek-seal-abi.md` §12). A client
   that unlocks and never mounts or scrubs still holds a row until reboot.
 
-The fixes that remain:
-
-- **Per-task capability spaces** (`design/capabilities/per-task-cspace.md`). Slot numbers become
-  private, so only the seeded images hold the send and reply caps.
-- **Binding the request to the volume.** keyd checks the key slot against the superblock that the
-  named volume cap refers to, and the volume cap travels with the request instead of being named
-  by number.
+Fixed by `per-task-cspace.md` step 4: impersonation by reply id (keyd keys on the badge, and reply ids no longer
+route to a fresh endpoint), receiving on keyd's or a client's endpoint (keyd's row is in its own cspace, each
+reply endpoint is fresh and owned by its client, and `CS_VIEW` hides both), and the unbound UNLOCK (above).
 
 ## Requests and replies
 
-Both ops use one layout of `LPV_KEYD_REQ_BYTES`. The frame header carries the op,
-`LPV_KEYD_VERSION` and the reply endpoint. The reply's op has `LPV_KEYD_OP_REPLY_BIT` set, and every
-reply is `LPV_KEYD_REPLY_BYTES`.
+Both ops use one layout of `LPV_KEYD_REQ_BYTES`. The frame header is ver 2 (`LPV_KEYD_VERSION`, the 32-byte
+header of `userspace-server-substrate.md` §4.6) and carries the op and the transfers. The reply's op has
+`LPV_KEYD_OP_REPLY_BIT` set, and every reply is `LPV_KEYD_REPLY_BYTES`.
 
 | Field | UNLOCK | WRAP |
 |---|---|---|
 | `REQ_ID` | client's TSC, echoed in `REP_ID` | same |
 | `REQ_PASS_LEN`, `REQ_PASS` | 1 to `LPV_KEYD_PASS_MAX` bytes | same |
-| `REQ_VOL_SLOT` | `KIND_VOLUME` slot to seal against | 0 |
+| `REQ_VOL_SLOT` | the client's slot for the volume, attached as xfer[1] | 0 |
 | `REQ_UUID` | superblock [8, 24) | 0 |
 | `REQ_KEYSLOT` | superblock [192, 276): wrapped DEK, kdf salt, wrap nonce, epoch | 0 |
 | reply `REP_BODY` | the `KIND_DEK` row id | superblock [192, 268): wrapped DEK, salt, nonce |
@@ -96,7 +87,8 @@ names a detached header file instead, the shape of `cryptsetup --header`. Both f
 ## Statuses
 
 `OK`, `MALFORMED` (length, version or passphrase length), `DENIED`, `NO_MEMORY` (grant refused),
-`KDF`, `PASSPHRASE` (the wrapped DEK did not open), `AEAD`, `SEAL`, `NO_ENTROPY`; and, on the
+`KDF`, `PASSPHRASE` (the wrapped DEK did not open), `AEAD`, `SEAL`, `NO_ENTROPY`, `UNBOUND` (the key slot is not
+the attached volume's); and, on the
 client side, `IPC` (not sent, or no matching reply). mount.pdxfs reports `PASSPHRASE` as
 `WRONG_PASSPHRASE` and anything else as `KEYD_FAILED`. mkfs.pdxfs puts the status in its FAIL
 record and exits `MKFS_EXIT_ENCRYPT_FAILED`.
@@ -134,8 +126,7 @@ neither, WRAP fails with `NO_ENTROPY` rather than wrap a guessable DEK.
   `mount.pdxfs --pivot` then makes it `/` through `root_pivot` (`encrypted-root-designation.md`);
   keyd keeps running from the tmpfs. Only the root the boot chose can be pivoted to; the seeded
   `KIND_ROOT_PIVOT` is no authority until sidecars are authenticated.
-- Still open: per-task cspaces and binding UNLOCK to its volume (above), and
-  #2774. Under #2774 hot-plug volume caps are unowned, so `vol_header` and `sys_mount` refuse them
+- Still open: authenticated sidecars (above) and #2774. Under #2774 hot-plug volume caps are unowned, so `vol_header` and `sys_mount` refuse them
   from ring 3, and a file in a block mount holds a single block.
 - keyd serves one request at a time. A busy keyd answers `EAGAIN`, and the client yields and
   retries.

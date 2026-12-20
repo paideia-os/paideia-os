@@ -103,19 +103,20 @@ Absolute slots in the single global `cap_table`, partitioned by image.
 | 5 | **kernel boot witness** | `loader_seed_witness` (`kernel_main.pdx`) mints here |
 | 6–7 | *reserved* | |
 | 8–9 | `acpi_supervisor` | 8 = RPC endpoint (ep 3, `R_IPC_ALL`); 9 = `KIND_ACPI` (`R_ACPI_READ`) |
-| 10–11 | `rm` (tools/user/rm) | 10 = elevate broker (ep 16, `WRITE\|INVOKE`); 11 = own reply endpoint (ep 32, `READ\|INVOKE`) |
+| 10–11 | `rm` (tools/user/rm) | 10 = elevate broker (ep 16, `WRITE\|INVOKE`, badge 32); 11 = own fresh reply endpoint (`READ\|INVOKE`) |
 | 12–13 | `pci_enumerator` | 12 = RPC endpoint (ep 4, `R_IPC_ALL`); 13 = `KIND_PCI_DEV` (`R_DEV_CONFIG_READ`) |
 | 14–15 | `audio_supervisor` | two `KIND_IPC_ENDPOINT` |
-| 16 | `elevate_broker_daemon` | one `KIND_IPC_ENDPOINT` |
-| 17 | `keyd` | own endpoint (ep 25, `R_IPC_ALL`) |
-| 18–19 | `mount.pdxfs` | 18 = keyd (ep 25, `WRITE\|INVOKE`); 19 = own reply endpoint (ep 26, `READ\|INVOKE`) |
-| 20–21 | `mkfs.pdxfs` | 20 = keyd (ep 25, `WRITE\|INVOKE`); 21 = own reply endpoint (ep 27, `READ\|INVOKE`) |
-| 22–23 | `mv` (tools/user/mv) | 22 = elevate broker (ep 16, `WRITE\|INVOKE`); 23 = own reply endpoint (ep 28, `READ\|INVOKE`) |
+| 16 | *free* | `elevate_broker_daemon` seeds a `CS_PRIVATE` index (`per-task-cspace.md` step 4) |
+| 17 | *free* | `keyd` seeds a `CS_PRIVATE` index |
+| 18–19 | `mount.pdxfs` | 18 = keyd (ep 25, `WRITE\|INVOKE`, badge UNLOCK); 19 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 20–21 | `mkfs.pdxfs` | 20 = keyd (ep 25, `WRITE\|INVOKE`, badge WRAP); 21 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 22–23 | `mv` (tools/user/mv) | 22 = elevate broker (ep 16, `WRITE\|INVOKE`, badge 28); 23 = own fresh reply endpoint (`READ\|INVOKE`) |
 | 24 | `mount.pdxfs` | `KIND_ROOT_PIVOT` (`R_ROOT_PIVOT`), found by owner by `root_pivot` (`design/pdxfs/encrypted-root-designation.md`) |
-| 25–26 | `mount.pdxfs` | 25 = elevate broker (ep 16, `WRITE\|INVOKE`); 26 = own reply endpoint (ep 29, `READ\|INVOKE`) |
-| 27–28 | `mkfs.pdxfs` | 27 = elevate broker (ep 16, `WRITE\|INVOKE`); 28 = own reply endpoint (ep 30, `READ\|INVOKE`) |
-| 29–30 | `umount.pdxfs` | 29 = elevate broker (ep 16, `WRITE\|INVOKE`); 30 = own reply endpoint (ep 31, `READ\|INVOKE`) |
-| 31–98 | free | |
+| 25–26 | `mount.pdxfs` | 25 = elevate broker (ep 16, `WRITE\|INVOKE`, badge 29); 26 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 27–28 | `mkfs.pdxfs` | 27 = elevate broker (ep 16, `WRITE\|INVOKE`, badge 30); 28 = own fresh reply endpoint (`READ\|INVOKE`) |
+| 29 | *free* | `umount.pdxfs` seeds `CS_PRIVATE` indices |
+| 30–31 | `cspace_probe` | two fresh endpoints (`R_IPC_ALL`); 30 sends with badge 90 |
+| 32–98 | free | |
 | 99 | **kernel boot witness** | `kind_pdxfs_mount_table_witness` stages its parent here and scrubs it before init runs |
 | 100–127 | **kernel**: `KIND_POWER` | first free slot in [`POWER_SLOT_BASE`, `POWER_SLOT_LIMIT`) at mint (`core/power/power.pdx`); sidecars stay below 100 |
 | 128–129 | **kernel boot witness** (R106.SHELL, paideia-os#2425) | 128 = synthetic `KIND_IPC_ENDPOINT` parent, 129 = live `KIND_TTY(write)` cap over the seeded row -- both stay live for the rest of the boot. Body: `src/kernel/boot/witness/r106_shell_tty_seed.pdx`. |

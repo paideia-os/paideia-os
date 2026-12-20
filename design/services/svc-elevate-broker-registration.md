@@ -124,14 +124,15 @@ draining the endpoint, `elevate_client_request` returns `ELVC_OK`
 `ELVC_ERR_LOOKUP_FAIL`.
 
 A ring-3 client does not look the name up. Its `_init_caps` holds a send cap on
-`ELEVATE_BROKER_ENDPOINT_ID` and a receive cap on its own reply endpoint, which
-`elevate_reply_endpoints_bringup` claims at boot (keyd's clients have the same shape,
-`design/pdxfs/keyd-protocol.md`).
+`ELEVATE_BROKER_ENDPOINT_ID`, badged with its asker id (`ELEVATE_*_BADGE`), and a fresh reply endpoint of its own;
+each request carries a reply handle on it, which the daemon's reply spends (`design/ipc/userspace-server-substrate.md`
+§4.6; keyd's clients have the same shape, `design/pdxfs/keyd-protocol.md`).
 
 ### 2.5 The wire
 
 The numbers are the `ELVBD_*` and `ELVJ_*` constants of `src/user/elevate_broker/policy.pdx`. A request
-is an `ELV_OP_REQ` frame; the reply keeps its op, version and reply endpoint and sets `FRAME_OP_REPLY_BIT`.
+is an `ELV_OP_REQ` frame with a ver 2 header; the daemon passes the sender's badge as the asker, and the reply keeps
+the op and version and sets `FRAME_OP_REPLY_BIT`.
 
 | Frame | Offset | Field |
 |---|---|---|
