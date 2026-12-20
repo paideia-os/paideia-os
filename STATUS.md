@@ -52,12 +52,12 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/ipi` | 4 | 452 |
 | `src/kernel/core/drv` | 1 | 422 |
 | `src/kernel/core/timer` | 4 | 285 |
-| `src/kernel/core/config` | 2 | 119 |
+| `src/kernel/core/config` | 1 | 113 |
 | `src/kernel/core/process` | 2 | 44 |
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1420 | 810,110 |
+| **src total** | 1419 | 810,104 |
 | tests | 589 | 166,537 |
 
 ## Verification

@@ -17,12 +17,21 @@ RULES = ROOT / "tools/gates/rules"
 PLAN = "design/roadmap/ecosystem-plan-2026-12.md"
 
 
+# Build products the repo ignores (core/config/build_mode.pdx) are absent from a fresh checkout.
+IGNORED = {ROOT / f for f in subprocess.run(["git", "ls-files", "-oi", "--exclude-standard", "--", "src", "tests"],
+                                            cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()}
+
+
+def sources(path, pattern="*.pdx"):
+    return [p for p in path.rglob(pattern) if p.is_file() and p not in IGNORED]
+
+
 def lines_in(path, pattern="*.pdx"):
-    return sum(sum(1 for _ in p.open(errors="replace")) for p in path.rglob(pattern) if p.is_file())
+    return sum(sum(1 for _ in p.open(errors="replace")) for p in sources(path, pattern))
 
 
 def files_in(path, pattern="*.pdx"):
-    return sum(1 for p in path.rglob(pattern) if p.is_file())
+    return len(sources(path, pattern))
 
 
 def data_rows(tsv):
