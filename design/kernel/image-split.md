@@ -51,7 +51,8 @@ pub let _boot_steps : [u64; N] = [&vfs_boot_mount, &witness_r16_vfs_mounted, …
 ```
 
 `kernel_main_64` becomes the UART and banner prologue plus `boot_run_steps`, which calls each entry until the 0.
-The generated modules go to `build/gen/`, so `src/` never holds two definitions of `_boot_steps`.
+The generated modules go to `build/gen/<image>/`, so `src/` never holds two definitions of `_boot_steps`.
+`tools/lib/gen-boot-steps.sh` runs on every build, because an edit in `src/` can break a row that did not change.
 
 **Registering and leaving out.** A witness registers by having a `test` row. Both images take the `boot` rows;
 only the test image takes the `test` rows and links `src/kernel/boot/witness/` and `tests/kernel/`. Nothing is
@@ -71,12 +72,18 @@ unnoticed. P3.3 adds a `t14` row and a third step class.
 **Walker rules.**
 
 - The cursor lives in `.bss`, not a register: the ring-3 check abandons its stack, and the #GP handler resumes
-  boot through `_ring3_resume_target`, which then points at the walker. A panic can also name the current step.
+  boot through `_ring3_resume_target`, which then points at the walker. The cursor moves before the call, so the
+  walk resumes at the next step. `klog_panic` prints the running step's address as `BOOT STEP`.
 - Steps take no arguments. Inline blocks that pass registers to each other become one named step each.
 - The generator refuses a step whose signature is not `() -> ()` or `() -> u64`, or whose effect and capability
-  rows exceed the walker's. An indirect call is invisible to `verify-effect-rows.py`.
-- The walker calls with rsp 16-byte aligned. `kernel_main`'s own calls carry baselined B1709 rows, so a moved
-  step can change its entry alignment. Fix a moved step's own B1709 row in the same commit.
+  rows exceed the walker's. An indirect call is invisible to `verify-effect-rows.py`. It also refuses a
+  `witness_*` function in `boot/witness/` with neither a row nor a caller. `tests/tools/test-gen-boot-steps.py`
+  plants each violation.
+- The walker masks its rsp to 16 on entry, because the boot stub keeps whatever rsp the loader left.
+  `kernel_main`'s own calls carry baselined B1709 rows, so a moved step can change its entry alignment. Fix the
+  B1709 rows of a moved step's module in the same commit.
+- The generated module is one data array, so the gates that scan sources skip it; object rules and the link read
+  its object. `src/kernel/boot/run_steps.pdx` is an ordinary source with a file id.
 
 **What paideia-as v0.43.8 offers** (probed, no change needed):
 
@@ -120,9 +127,9 @@ stubs for the witness symbols, so the production parts of MIXED witnesses are no
 Each is one commit. Until slice 8 only the test image exists.
 Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, plus the modes named.
 
-1. **`core/semterm` leaves the kernel.** Its 25 witnesses ran from `witness_r30_platform`, so
+1. **`core/semterm` leaves the kernel** (done). Its 25 witnesses ran from `witness_r30_platform`, so
    `r17/shell-shutdown.golden` loses their 25 lines. No other golden names them.
-2. **Table, generator and walker**, moving one run of calls without inline code between them: from
+2. **Table, generator and walker** (done), moving one run of calls without inline code between them: from
    `witness_r90_xrepo_010_pdxfs_read_bytes` to `witness_r94_bounded_l3_rx`. The `uart_rx_poll` calls among them
    become `boot` rows. Modes: `boot_r121_pipe_boundary`, `boot_net_smoke`.
 3. **Filesystem steps** out of `r16_vfs`, `r16_tmpfs`, `r20b_substrate` and `fd_hygiene`. `r16_vfs` asserts an empty

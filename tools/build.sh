@@ -120,6 +120,14 @@ EOF
 cmp -s "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}" && rm -f "${BUILD_MODE_FILE}.tmp" || mv "${BUILD_MODE_FILE}.tmp" "${BUILD_MODE_FILE}"
 echo "[build-mode] ${BUILD_MODE}"
 
+# The image's boot table (design/kernel/image-split.md). Generated on every build, since src/ can break a row
+# that did not change; rewritten only on change, so its object stays current.
+BOOT_GEN="${BUILD_DIR}/gen/kernel"
+mkdir -p "${BOOT_GEN}"
+bash "${REPO_ROOT}/tools/lib/gen-boot-steps.sh" boot test >"${BOOT_GEN}/boot_steps.pdx.tmp"
+cmp -s "${BOOT_GEN}/boot_steps.pdx.tmp" "${BOOT_GEN}/boot_steps.pdx" && rm -f "${BOOT_GEN}/boot_steps.pdx.tmp" \
+    || mv "${BOOT_GEN}/boot_steps.pdx.tmp" "${BOOT_GEN}/boot_steps.pdx"
+
 # ---------------------------------------------------------------------------
 # Pre-compile gates read only the tree: they overlap the compile and are awaited before the link.
 declare -A __PRE_GATE_LABEL
@@ -130,6 +138,7 @@ __PRE_GATE_LABEL[call-clobber]="caller-saved register read after a clobbering ca
 __PRE_GATE_LABEL[build-user]="tools/build/build-user.sh failed"
 __PRE_GATE_LABEL[effect-rows]="asm call outside the caller's effect/capability rows"
 __PRE_GATE_LABEL[smoke-lint]="tools/smoke/modes.tsv does not lint (build/smoke-lint.log)"
+__PRE_GATE_LABEL[boot-steps]="tools/lib/gen-boot-steps.sh accepts a step it must refuse"
 __PRE_GATE_LABEL[aml]="AML interpreter behaviour (build/aml.log)"
 
 declare -A __PRE_GATE_PID
@@ -138,6 +147,7 @@ python3 -I "${REPO_ROOT}/tools/gates/verify-fingerprint-coverage.py" & __PRE_GAT
 "${REPO_ROOT}/tools/gates/verify-user-satellites.sh" & __PRE_GATE_PID[user-satellites]=$!
 python3 -I "${REPO_ROOT}/tools/gates/verify-call-clobber.py" --cache "${BUILD_DIR}/.call-clobber.pickle" "${REPO_ROOT}/src" "${REPO_ROOT}/tests/kernel" & __PRE_GATE_PID[call-clobber]=$!
 python3 -I "${REPO_ROOT}/tools/gates/verify-effect-rows.py" "${REPO_ROOT}" --cache "${BUILD_DIR}/.effect-rows.pickle" & __PRE_GATE_PID[effect-rows]=$!
+python3 -I "${REPO_ROOT}/tests/tools/test-gen-boot-steps.py" & __PRE_GATE_PID[boot-steps]=$!
 # The lint self-test re-lints the table once per planted row; it runs when the lint or the table changed.
 smoke_lint=(--lint)
 [[ ! -f "${STAMP}" || -n "$(find "${REPO_ROOT}/tools/run-smoke.sh" "${REPO_ROOT}/tools/smoke" -newer "${STAMP}" -print -quit)" ]] \
@@ -287,6 +297,7 @@ kernel_tree() {
     done
 }
 kernel_tree "${KERNEL_SRC}" "${KERNEL_SRC}"
+kernel_tree "${BUILD_DIR}" "${BOOT_GEN}"
 # Kernel witnesses link in too, except elaborator fixtures (paideia-as must reject them;
 # tools/gates/rules/diagnostics.tsv) and tests that call user-space symbols (--compositor-tests).
 kernel_tree "${REPO_ROOT}" "${REPO_ROOT}/tests/kernel" \

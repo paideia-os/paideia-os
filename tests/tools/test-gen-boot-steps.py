@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# Runs tools/lib/gen-boot-steps.sh in a scratch repository: a clean table generates what it should, and each planted
+# violation is refused by name. Run by tools/build.sh.
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLS = ("tools/lib/gen-boot-steps.sh", "tools/gates/verify-effect-rows.py")
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # a git hook's GIT_DIR names the real tree
+TABLE = "src/kernel/boot/steps.tsv"
+WITNESS = "src/kernel/boot/witness/w.pdx"
+
+
+def fn(name, sig="() -> ()", rows="!{mem} @{boot}"):
+    return f"  pub let {name} : {sig} {rows} =\n    fn () -> unsafe {{\n"
+
+
+TREE = {
+    "src/kernel/boot/run_steps.pdx": fn("boot_run_steps", rows="!{sysreg, mem} @{boot, cap}"),
+    "src/kernel/core/poll.pdx": fn("poll", "() -> u64", "!{Mem} @{}"),
+    WITNESS: fn("witness_a", rows="!{sysreg, mem} @{boot, cap}") + fn("witness_b") + "  // call witness_c;\n",
+    "src/kernel/boot/main.pdx": "      call witness_b;\n",
+    "tests/kernel/t.pdx": fn("probe_t"),
+    TABLE: "# a comment\n\nwitness_a\ttest\npoll\tboot\nprobe_t\ttest\npoll\tboot\n",
+}
+CASES = [  # (name, {path: text appended}, what the refusal must say)
+    ("no such symbol", {TABLE: "witness_gone\ttest\n"}, f"{TABLE}:7: witness_gone is not a `pub let` function"),
+    ("declared twice", {TABLE: "poll2\tboot\n", WITNESS: fn("poll2"), "src/kernel/core/poll.pdx": fn("poll2")},
+     "poll2 is declared in src/kernel/boot/witness/w.pdx, src/kernel/core/poll.pdx"),
+    ("takes an argument", {TABLE: "arg\tboot\n", WITNESS: fn("arg", "(u64) -> ()")}, "arg has signature `(u64) -> ()`"),
+    ("returns a pair", {TABLE: "two\tboot\n", WITNESS: fn("two", "() -> (u64, u64)")}, "two has signature"),
+    ("no rows", {TABLE: "bare\tboot\n", WITNESS: fn("bare", rows="")}, "bare declares no effect and capability rows"),
+    ("effect past the walker's", {TABLE: "port\tboot\n", WITNESS: fn("port", rows="!{mem, PortIo} @{}")},
+     "port needs effects portio, which boot_run_steps lacks"),
+    ("capability past the walker's", {TABLE: "sch\ttest\n", WITNESS: fn("sch", rows="!{} @{boot, sched}")},
+     "sch needs capabilities sched, which boot_run_steps lacks"),
+    ("unknown class", {TABLE: "poll\tt14\n"}, f"{TABLE}:7: want symbol<TAB>class"),
+    ("spaces for the tab", {TABLE: "poll boot\n"}, f"{TABLE}:7: want symbol<TAB>class"),
+    ("a witness without a row", {WITNESS: fn("witness_c")}, f"{WITNESS}: witness_c has no row in {TABLE} and no caller"),
+]
+
+
+def generate(extra, classes):
+    with tempfile.TemporaryDirectory() as tmp:
+        for rel, text in TREE.items():
+            path = Path(tmp, rel)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text + extra.get(rel, ""))
+        for rel in TOOLS:
+            Path(tmp, rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / rel, Path(tmp, rel))
+        subprocess.run(["git", "init", "-q", tmp], check=True, env=ENV)
+        return subprocess.run(["bash", str(Path(tmp, TOOLS[0])), *classes], env=ENV, capture_output=True, text=True)
+
+
+failures = []
+
+
+def expect(ok, name, proc):
+    if not ok:
+        failures.append(name)
+    if not ok or "-v" in sys.argv:
+        print(f"{'ok  ' if ok else 'FAIL'} {name}: rc={proc.returncode} {(proc.stderr or proc.stdout).strip()}")
+
+
+for classes, body in ((["boot", "test"], "[u64; 5] = [\n    &witness_a,\n    &poll,\n    &probe_t,\n    &poll,\n    0\n  ]"),
+                      (["boot"], "[u64; 3] = [\n    &poll,\n    &poll,\n    0\n  ]")):
+    p = generate({}, classes)
+    expect(p.returncode == 0 and f"pub let _boot_steps : {body}" in p.stdout, f"clean table, {' '.join(classes)}", p)
+for name, extra, want in CASES:
+    p = generate(extra, ["boot", "test"])
+    expect(p.returncode != 0 and want in p.stderr and not p.stdout, name, p)
+for name, classes in (("no class named", []), ("class nobody defines", ["boot", "t14"])):
+    p = generate({}, classes)
+    expect(p.returncode != 0 and "usage:" in p.stderr and not p.stdout, name, p)
+
+if failures:
+    sys.exit(f"[gen-boot-steps] {len(failures)} case(s) failed: {', '.join(failures)}")
+print(f"[gen-boot-steps] PASS: 2 clean tables, {len(CASES) + 2} refusals")
