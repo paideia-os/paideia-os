@@ -19,12 +19,12 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/graphics` | 29 | 18,654 |
 | `src/kernel/core/driver` | 16 | 11,573 |
 | `src/kernel/core/net` | 16 | 10,019 |
-| `src/kernel/core/klog` | 17 | 9,913 |
+| `src/kernel/core/klog` | 17 | 9,916 |
 | `src/kernel/core/shell` | 9 | 7,199 |
 | `src/kernel/core/sched` | 34 | 6,697 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
 | `src/kernel/core/pds` | 8 | 6,157 |
-| `src/kernel/core/mm` | 36 | 5,401 |
+| `src/kernel/core/mm` | 37 | 5,628 |
 | `src/kernel/core/pci` | 10 | 4,936 |
 | `src/kernel/core/term` | 5 | 4,862 |
 | `src/kernel/core/iommu` | 9 | 4,167 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1417 | 793,362 |
-| tests | 606 | 179,058 |
+| **src total** | 1418 | 793,116 |
+| tests | 607 | 179,672 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 535 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 536 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 99 (29 in the push gate) |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 872 files, 276,652 lines.
+Design docs: 872 files, 276,661 lines.

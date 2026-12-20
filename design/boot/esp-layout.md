@@ -284,15 +284,22 @@ boot_env_t layout (256 B, 32-byte aligned) — updated for R111.M6-022:
   +112    8     initrd_size                efi_load_file (rootfs)
   +120    8     fw_manifest_pa             efi_load_file (manifest)
   +128    8     fw_manifest_size           efi_load_file (manifest)
-  +136  120     _reserved                  future R111+ additions            <- was 136 B
-                                                                                @ +120
+  +136    8     kernel_pa                  finalizer (_kernel_plan)
+  +144    8     kernel_size                finalizer (_kernel_plan)
+  +152    8     handoff_pa                 finalizer (_handoff_pa)
+  +160    8     handoff_size               finalizer (HANDOFF_BYTES)
+  +168   88     _reserved                  future additions
 ```
 
+**Keeping what is handed over:** every range the kernel goes on using is a field of `boot_env_t`, and
+`BOOT_RSV_ROWS` (`src/kernel/core/mm/reserve.pdx`) lists those fields. Both physical seeders draw free memory
+through `boot_free_next`, which leaves the listed ranges out whatever type the memory map gives them; a new
+field the kernel keeps needs a row there. `tests/kernel/mm/boot_reserved_seed.pdx` checks it.
+
 **Alignment:** every field is naturally aligned within the 32-byte
-alignment guarantee.  The two new `u64` slots at `+120` and `+128`
-extend the R111.M3-013 pattern of carving from the reserved tail
-front — total struct size stays 256 B, and the reserved tail shrinks
-from 136 B @ +120 (post-M3-013) to 120 B @ +136 (post-M6-022).
+alignment guarantee.  New fields are carved from the front of the
+reserved tail, so the struct stays 256 B and the version stays 1: the
+finalizer zeroes the whole struct, and a zero field means "not handed over".
 
 **Producer discipline:** `efi_main` loads the kernel first, then the rootfs and the manifest. A file that
 is missing or cannot be read leaves both of its slots 0, and the kernel-side witness then emits

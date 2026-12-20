@@ -4,6 +4,7 @@ subsystem: mm
 touching:
   - src/kernel/core/mm/frame_alloc.pdx                  (the frame pool)
   - src/kernel/core/mm/frame_seed.pdx                   (boot seed from the firmware memory map)
+  - src/kernel/core/mm/frame_seed_efi.pdx               (its UEFI half)
   - src/kernel/core/mm/mem_grant.pdx                    (grant rows, fault path, release, teardown hook)
   - src/kernel/core/syscall/handlers/sys_mem_grant.pdx  (sysno 150)
   - src/kernel/core/syscall/handlers/sys_exit.pdx       (step 2.85: mem_grant_exit)
@@ -20,7 +21,8 @@ bounding what an image maps at load.
 
 - **Source.** The firmware memory map, read once by `frame_alloc_seed_boot`: the PVH `hvm_start_info`
   memmap (RAM entries) under QEMU `-kernel`, whose pointer the boot stub keeps in `_pvh_start_info_pa`,
-  or `EfiConventionalMemory` under UEFI. Only RAM above the kernel image (`_bss_end`) and below
+  or `EfiConventionalMemory` under UEFI less what `boot_env_t` hands over (`frame_seed_efi`, through
+  `boot_free_next` in `reserve.pdx`). Only RAM above the kernel image (`_bss_end`) and below
   `FRAME_ALLOC_PA_LIMIT` is taken.
 - **PA/VA contract.** `frame_alloc` returns a genuine PA. A PTE takes it as is. The kernel touches the
   frame at `pa + KERNEL_VMA_BASE`, the PML4[256] alias of low memory, which is why the limit exists.
