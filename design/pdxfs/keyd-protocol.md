@@ -44,9 +44,12 @@ the `LPV_KEYD_*` constants in libpdx-volume `keyd_wire.pdx`. This note uses thei
 
 Fixed by `per-task-cspace.md` step 4: impersonation by reply id (keyd keys on the badge, and reply ids no longer
 route to a fresh endpoint), receiving on keyd's or a client's endpoint (keyd's row is in its own cspace, each
-reply endpoint is fresh and owned by its client, and `CS_VIEW` hides both), and the unbound UNLOCK (above).
+reply endpoint is fresh and owned by its client, and no cspace names another task's), and the unbound UNLOCK
+(above).
 Fixed by step 5: forged sidecars. A sidecar names keyd's endpoint only through `KSVC_REF`, the badge comes from the
 kernel's row, and an image that is not a sealed `/bin` file is refused (`-EPERM`), as is a second keyd (`-EBUSY`).
+Fixed by step 6: clients naming the volume by a global row. mount.pdxfs and mkfs.pdxfs are `CS_PRIVATE`, and the
+volume an UNLOCK attaches is the handle the shell passed (`sys-mount-abi.md` §2.6).
 
 ## Requests and replies
 

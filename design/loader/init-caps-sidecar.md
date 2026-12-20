@@ -26,7 +26,7 @@ M4-001 delivers the format + validator only. Live minting is M4-002.
 
 ```
 InitCap (16 bytes, natural 8-byte alignment)
-  +0    u16 slot            (target slot in the task's cap_table; 0..255)
+  +0    u16 slot            (the index of the task's cspace it seeds, below CSPACE_SLOTS)
   +2    u16 kind            (KIND_* value — matches src/kernel/core/cap/kind.pdx)
   +4    u32 rights          (RIGHTS_* mask — matches src/kernel/core/cap/rights.pdx)
   +8    u64 target_ptr      (kind-specific; e.g. for KIND_IPC_ENDPOINT: endpoint tail per kind_endpoint.pdx,
@@ -94,7 +94,7 @@ kernel-side scratch buffer, avoiding two separate ELF walks per record):
 ```
 sidecar (16 + N*16 bytes)
   +0    u16 count             (== _init_caps_count)
-  +2    u8 cspace mode        (0 CS_VIEW, 1 CS_PRIVATE: design/capabilities/per-task-cspace.md)
+  +2    u8 cspace byte        (1 CS_PRIVATE; the loader reads 0 the same, verify-user-images.py refuses it)
   +3    u8[13] reserved       (padding; MUST be zero at phase-1)
   +16   InitCap[count]        (the array, 16 bytes per entry)
 ```

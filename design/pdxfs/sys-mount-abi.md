@@ -178,18 +178,23 @@ The tmpfs arm (backend_id=0) has no authority gate. The block arm
 - the slot reaches its row only through `volume_row_of_slot` (a live
   `KIND_VOLUME`), and the cap must carry `R_VOL_INVOKE`, the right both
   volume-mint syscalls grant; otherwise `SYS_MOUNT_ENODEV`;
-- the caller must hold it: a `CS_PRIVATE` caller's handle is that proof, a
-  `CS_VIEW` caller must own the row (`cap_owner_get(slot) ==
-  cap_owner_caller_key()`), and kernel context acts on any; a kernel-held cap
-  is refused. Otherwise `PDXB_MOUNT_CAP_DENIED` (0xFFFFE621), forwarded as is.
+- the slot is an index of the caller's cspace, so its handle is the proof that the caller holds the cap.
 
-The boot's root volume cap (slot 176) is kernel-held (`CAP_OWNER_KERNEL`). A
-task reaches it through its own copy, `KSVC_ROOT_VOLUME`, which only a sealed
-`/bin` image may ask for (`design/capabilities/per-task-cspace.md`
-§Kernel-held caps).
+The boot's root volume cap (`_root_volume_row`, a row the boot claims) is kernel-held (`CAP_OWNER_KERNEL`). A
+task reaches it through a copy, `KSVC_ROOT_VOLUME`, which only a sealed `/bin` image may ask for
+(`design/capabilities/per-task-cspace.md` §Kernel-held caps). The shell holds one at
+`SHELL_ROOT_VOLUME_INDEX` (64).
+
+**Passing a volume to a tool.** `cap:volume:N` and `cap:blkdev:N` on a shell command line name index N of the
+shell's cspace (N hex, an optional `0x`; four digits at most). In the forked child the shell sets `H_EXEC_KEEP`
+on exactly those indices (`cspace_op` KEEP, `src/user/dispatch.pdx` `sys_execve_passing`), so the exec keeps
+each handle at the same index and the tool's argv still names it: nothing is rewritten. The shell marks its
+cap-environment handles `H_INHERIT` at startup so its children have them. An index the shell does not hold
+passes nothing, and the tool finds it empty. A tool seeds its own sidecar below 64; an index the shell passes
+that the sidecar also seeds fails the exec before commit. The root volume is `cap:volume:0x0040`.
 
 A root the boot leaves locked (`PDXB ROOT LOCKED`) keeps that standing:
-`mount_bootstrap` mints its cap at slot 176 all the same, and
+`mount_bootstrap` mints its cap at `_root_volume_row` all the same, and
 `pdxb_boot_volume_row` names it until its row is reused. A holder of its
 `KSVC_ROOT_VOLUME` copy may then mount it below the tmpfs `/`, but only once keyd has sealed its K_blk;
 before that the mount is `PDXB_VOLUME_LOCKED`. `vol_header` (sysno 151)
@@ -270,7 +275,7 @@ the slot it narrowed to. The kernel (`sys_mount.pdx`, block arm):
    (`SYS_MOUNT_MOUNT_FAIL`). A bind that fails after a fresh mount leaves
    the volume mounted, and the next `sys_mount` of the same cap binds it.
 4. `umount_pdxfs_block` clears that pool slot and releases the row
-   (`mount_block_cap_end`); the kernel-held root's slot 176 is never cleared.
+   (`mount_block_cap_end`); the kernel-held root's row is never cleared.
 
 The earlier `/dev/pdxvol<H>` form carried one hex digit, read as a
 volume row while `mount.pdxfs` wrote a device slot's low nibble into it

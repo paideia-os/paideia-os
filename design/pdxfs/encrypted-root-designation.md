@@ -5,7 +5,7 @@ Status: landed (paideia-os#2579). Option (b): an initramfs-style pivot.
 ## Problem
 
 An encrypted root boots locked: `mount_bootstrap` prints `PDXB ROOT LOCKED`, mounts tmpfs at `/`, and keeps the
-volume's cap at `MBOT_ROOT_VOLUME_CAP_SLOT`. Once keyd unlocks it, `sys_mount` mounts it below `/` like any other
+volume's cap at the claimed row `_root_volume_row`, published as `KSVC_ROOT_VOLUME`. Once keyd unlocks it, `sys_mount` mounts it below `/` like any other
 volume. Without a designation, `_pdxb_root_slot` stays `MOUNT_MAX`, so every path keyed on `pdxb_root_row` ignores
 it: `KIND_PDXFS_TXN` commits, the shutdown flush, and `sys_umount`'s refusal to unmount the root.
 

@@ -371,7 +371,7 @@ def forbid_hits(root, rules, work):
 
 
 def k_forbid(ctx):
-    rules, meta, per_file = [], [], {}
+    rules, meta, per_file, probes = [], [], {}, set()
     for where, group, cols in ctx.rows("forbid", (2, 3)):
         scope, pat, flags = cols[0], cols[1], (cols[2] if len(cols) == 3 else "")
         try:
@@ -391,7 +391,19 @@ def k_forbid(ctx):
         for rel in files:
             per_file.setdefault(rel, []).append(len(rules))
         rules.append((pat, flags))
-        meta.append((where, group))
+        meta.append((where, group, False))
+        if "s" in flags:  # shrink-only: every excluded file still matches, so a clean one leaves the list
+            for tok in scope.split():
+                rel = tok[1:]
+                if not tok.startswith("!") or re.search(r"[*?\[{]", rel):
+                    continue
+                if not os.path.isfile(os.path.join(ctx.root, rel)):
+                    ctx.fail(group, f"{rel}: excluded but missing; drop it from the scope", where)
+                    continue
+                per_file.setdefault(rel, []).append(len(rules))
+                probes.add((len(rules), rel))
+            rules.append((pat, flags))
+            meta.append((where, group, True))
     # Python's re has no literal prefilter for most of these patterns, so the scan is spread over
     # processes in buckets of about equal size.
     nb = 3 * (os.cpu_count() or 1)
@@ -407,7 +419,12 @@ def k_forbid(ctx):
         hits = sorted((h for f in futures for h in f.result()), key=lambda h: h[:3])
         pool.shutdown()
         for k, rel, n, line in hits:
+            if meta[k][2]:
+                probes.discard((k, rel))
+                continue
             ctx.fail(meta[k][1], f"{rel}:{n}: {line.strip()[:160]}", meta[k][0])
+        for k, rel in sorted(probes):
+            ctx.fail(meta[k][1], f"{rel}: excluded but clean; drop it from the scope (the list only shrinks)", meta[k][0])
     ctx.later.append(collect)
 
 

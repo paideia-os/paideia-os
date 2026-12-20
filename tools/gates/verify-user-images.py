@@ -6,10 +6,9 @@
   budget   an image maps at most BOOT_SPAWN_MIN_FREE_FRAMES pages, the margin boot_spawn_user_task checks.
   ld-lint  no src/user/*.ld puts a location-counter jump between two sections of one PT_LOAD. With .data
            empty ld drops it and no header shows the hole, so the script is the only place the latent form shows.
-  sidecar  every _init_caps kind is in KIND_SEEDABLE_TABLE, and the header's mode byte (+2) is CS_VIEW or
-           CS_PRIVATE. A CS_VIEW slot is a row: no two images name one (the loader refuses the second seed at
-           boot), and each is below CAP_SIDECAR_SLOT_LIMIT, the bound whole-table claims keep clear of.
-           A CS_PRIVATE slot is an index of the image's own cspace: below CSPACE_SLOTS, each named once.
+  sidecar  every _init_caps kind is in KIND_SEEDABLE_TABLE, and the header's cspace byte (+2) is CS_PRIVATE: a
+           0 would be a CS_VIEW sidecar, whose slots were rows. A slot is an index of the image's own cspace:
+           below CSPACE_SLOTS, each named once. An image with no sidecar starts with an empty cspace.
   tier     each entry is within the tier the loader gives the image (per-task-cspace.md §Authenticating sidecars):
            T0 embedded and boot-spawned, T1 seeded into /bin by the kernel, T2 written to /bin by init. An image
            that ships nowhere has no tier and is not checked.
@@ -35,7 +34,6 @@ PT_LOAD, SHT_SYMTAB, SHT_NOBITS, SHT_DYNSYM, SHF_ALLOC, SHF_TLS = 1, 2, 8, 11, 2
 STUB = bytes(512)
 KIND_SRC = "src/kernel/core/cap/kind.pdx"
 SPAWN_SRC = "src/kernel/core/loader/boot_spawn.pdx"
-CLAIM_SRC = "src/kernel/core/cap/slot_claim.pdx"
 CSPACE_SRC = "src/kernel/core/cap/cspace_handles.pdx"
 KSVC_SRC = "src/kernel/core/cap/ksvc.pdx"
 BIN_SEEDS_SRC = "src/kernel/boot/witness/bin_seeds.pdx"
@@ -178,9 +176,9 @@ def check_tier(name, tier, slot, kind, target, tiering):
     return []
 
 
-def check_images(images, budget, seedable, slot_limit, cspace_slots, tiering, tiers):
+def check_images(images, budget, seedable, cspace_slots, tiering, tiers):
     """[(tag, message)] for [(name, bytes)]; also returns a summary dict."""
-    out, slot_owner = [], {}
+    out = []
     info = {"images": 0, "sidecars": 0, "max_pages": 0}
     for name, data in images:
         info["images"] += 1
@@ -213,8 +211,8 @@ def check_images(images, budget, seedable, slot_limit, cspace_slots, tiering, ti
                 raise Bad("_init_caps_count is not in a loadable section")
             count = struct.unpack("<Q", raw)[0] & 0xFFFF
             mode = raw[2]
-            if mode > 1:
-                out.append(("SIDECAR-MODE", f"{name}: header byte +2 is {mode}; 0 is CS_VIEW, 1 CS_PRIVATE"))
+            if mode != 1:
+                out.append(("SIDECAR-MODE", f"{name}: header byte +2 is {mode}; a sidecar is CS_PRIVATE (1)"))
                 continue
             va, size = syms["_init_caps"]
             if count * 16 > size:
@@ -234,20 +232,11 @@ def check_images(images, budget, seedable, slot_limit, cspace_slots, tiering, ti
                 out.append(("KIND-NOT-SEEDABLE", f"{name}: slot {slot} names kind {kind:#x}, not in "
                                                  f"KIND_SEEDABLE_TABLE; the loader would refuse to spawn it"))
             out += check_tier(name, tier_of(name, tiers), slot, kind, target, tiering)
-            if mode == 1:
-                if slot >= cspace_slots:
-                    out.append(("SIDECAR-INDEX", f"{name}: index {slot} is not below CSPACE_SLOTS ({cspace_slots})"))
-                elif slot in seen:
-                    out.append(("SIDECAR-INDEX", f"{name}: index {slot} is named twice; the loader refuses the image"))
-                seen.add(slot)
-                continue
-            if slot >= slot_limit:
-                out.append(("SIDECAR-SLOT-UNRESERVED", f"{name}: slot {slot} is not below CAP_SIDECAR_SLOT_LIMIT "
-                                                       f"({slot_limit}), so a whole-table claim can take it first"))
-            prev = slot_owner.setdefault(slot, name)
-            if prev != name:
-                out.append(("SLOT-COLLISION", f"{prev} and {name} both name cap slot {slot}; give them "
-                                              f"disjoint slots (design/capabilities/loader-seeded-slot-allocation.md)"))
+            if slot >= cspace_slots:
+                out.append(("SIDECAR-INDEX", f"{name}: index {slot} is not below CSPACE_SLOTS ({cspace_slots})"))
+            elif slot in seen:
+                out.append(("SIDECAR-INDEX", f"{name}: index {slot} is named twice; the loader refuses the image"))
+            seen.add(slot)
     if not images:
         out.append(("NO-IMAGES", "no *.elf to check"))
     elif not info["sidecars"]:
@@ -255,7 +244,7 @@ def check_images(images, budget, seedable, slot_limit, cspace_slots, tiering, ti
     return out, info
 
 
-def seeds(images, budget, seedable, slot_limit, cspace_slots, tiering):
+def seeds(images, budget, seedable, cspace_slots, tiering):
     """[(tag, needle, expected, images)]: copies of real images, each on one side of a policy's edge.
     A violation must yield `tag` with `needle` in its message; the edge's accepted side must not yield the tag."""
     def patched(data, *edits):
@@ -276,7 +265,7 @@ def seeds(images, budget, seedable, slot_limit, cspace_slots, tiering):
     loaded = next((e for e in elfs if e.loads()), None)
     carried = next((e for e in elfs if {"_init_caps", "_init_caps_count"} <= e.sym_at.keys()
                     and e.offset(e.symbols()["_init_caps_count"][0], 8) is not None
-                    and e.data[e.offset(e.symbols()["_init_caps_count"][0], 8) + 2] == 0
+                    and e.data[e.offset(e.symbols()["_init_caps_count"][0], 8) + 2] == 1
                     and e.offset(e.symbols()["_init_caps"][0], 32) is not None
                     and e.symbols()["_init_caps"][1] >= 32), None)
     bare = next((e for e in elfs if "_init_caps" not in e.sym_at), None)
@@ -305,29 +294,22 @@ def seeds(images, budget, seedable, slot_limit, cspace_slots, tiering):
         syms = carried.symbols()
         count_off = carried.offset(syms["_init_caps_count"][0], 8)
         ents_off, ents_size = carried.offset(syms["_init_caps"][0], 16), syms["_init_caps"][1]
-        count = struct.unpack_from("<Q", carried.data, count_off)[0] & 0xFFFF
+        hdr = lambda n: n | 1 << 16  # n entries, CS_PRIVATE
         kind = struct.unpack_from("<H", carried.data, ents_off + 2)[0]
         alien = next(k for k in range(0xFFFF, 0, -1) if k not in seedable)
-        other = next(k for k in sorted(seedable) if k != kind)
         mine = lambda *edits: [(carried.name, patched(carried.data, *edits))]
         out += [
             ("KIND-NOT-SEEDABLE", "", True, mine((ents_off + 2, "<H", alien))),
-            ("SIDECAR-OVERRUN", "", True, mine((count_off, "<Q", ents_size // 16 + 1))),
-            ("SIDECAR-OVERRUN", "", False, mine((count_off, "<Q", ents_size // 16))),
-            ("SIDECAR-SLOT-UNRESERVED", "", True, mine((ents_off, "<H", slot_limit))),
-            ("SIDECAR-SLOT-UNRESERVED", "", False, mine((ents_off, "<H", slot_limit - 1))),
-            # The same slot under another kind is still one slot.
-            ("SLOT-COLLISION", "", True, [(carried.name, carried.data), ("~" + carried.name, patched(
-                carried.data, *[(ents_off + 16 * k + 2, "<H", other) for k in range(count)]))]),
+            ("SIDECAR-OVERRUN", "", True, mine((count_off, "<Q", hdr(ents_size // 16 + 1)))),
+            ("SIDECAR-OVERRUN", "", False, mine((count_off, "<Q", hdr(ents_size // 16)))),
             ("SIDECAR-MODE", "", True, mine((count_off + 2, "<B", 2))),
+            ("SIDECAR-MODE", "", True, mine((count_off + 2, "<B", 0))),
             ("SIDECAR-MODE", "", False, mine((count_off + 2, "<B", 1))),
-            ("SIDECAR-INDEX", "not below", True, mine((count_off + 2, "<B", 1), (ents_off, "<H", cspace_slots))),
-            ("SIDECAR-INDEX", "not below", False, mine((count_off + 2, "<B", 1), (ents_off, "<H", cspace_slots - 1))),
-            ("SIDECAR-INDEX", "twice", True, mine((count_off, "<Q", 0x10002), (ents_off + 16, "<H", 0), (ents_off, "<H", 0))),
-            # A CS_PRIVATE slot is the image's own: neither reserved nor shared.
-            ("SIDECAR-SLOT-UNRESERVED", "", False, mine((count_off + 2, "<B", 1), (ents_off, "<H", slot_limit))),
-            ("SLOT-COLLISION", "", False, [(carried.name, carried.data),
-                                           ("~" + carried.name, patched(carried.data, (count_off + 2, "<B", 1)))]),
+            ("SIDECAR-INDEX", "not below", True, mine((ents_off, "<H", cspace_slots))),
+            ("SIDECAR-INDEX", "not below", False, mine((ents_off, "<H", cspace_slots - 1))),
+            ("SIDECAR-INDEX", "twice", True, mine((count_off, "<Q", hdr(2)), (ents_off + 16, "<H", 0), (ents_off, "<H", 0))),
+            # Two images may name one index: each is its own cspace's.
+            ("SIDECAR-INDEX", "twice", False, [(carried.name, carried.data), ("~" + carried.name, carried.data)]),
             ("UNREADABLE", "_init_caps_count is not", True, mine((carried.sym_at["_init_caps_count"] + 8, "<Q", 1 << 40))),
             ("UNREADABLE", "_init_caps is not", True, mine((carried.sym_at["_init_caps"] + 8, "<Q", 1 << 40))),
             ("UNREADABLE", "malformed symbol table", True, mine((carried.sym_at["_init_caps"], "<I", 1 << 28))),
@@ -335,7 +317,7 @@ def seeds(images, budget, seedable, slot_limit, cspace_slots, tiering):
         policy = tiering[1]
         svc = next((i for i, p in enumerate(policy) if p and p & 0xFFFF == kind), None)
         # One entry, so the case is the edit alone and no other entry of the image speaks.
-        as_tier = lambda t, *edits: [(f"~t{t}~{carried.name}", patched(carried.data, (count_off, "<Q", 1), *edits))]
+        as_tier = lambda t, *edits: [(f"~t{t}~{carried.name}", patched(carried.data, (count_off, "<Q", hdr(1)), *edits))]
         raw_ep = ((ents_off + 2, "<H", 5), (ents_off + 8, "<Q", 0x20003))
         out += [
             ("SVC-UNKNOWN", "", True, as_tier(0, (ents_off + 8, "<Q", KSVC_REF | len(policy)))),
@@ -345,13 +327,12 @@ def seeds(images, budget, seedable, slot_limit, cspace_slots, tiering):
             ("SIDECAR-TIER", "", False, as_tier(0, *raw_ep)),
             ("SIDECAR-TIER", "", False, as_tier(2, (ents_off + 2, "<H", 5), (ents_off + 8, "<Q", 0x1FFFF))),
         ]
-        # A service of a kind no sidecar may seed directly (the root volume) passes as KSVC_REF in either mode.
+        # A service of a kind no sidecar may seed directly (the root volume) passes as KSVC_REF.
         far = next((i for i, p in enumerate(policy) if p and p & 0xFFFF not in seedable), None)
         if far is not None:
             ksvc_far = ((ents_off + 2, "<H", policy[far] & 0xFFFF), (ents_off + 8, "<Q", KSVC_REF | far))
             out += [
                 ("KIND-NOT-SEEDABLE", "", False, as_tier(0, *ksvc_far)),
-                ("KIND-NOT-SEEDABLE", "", False, as_tier(0, (count_off + 2, "<B", 1), *ksvc_far)),
                 ("SVC-UNKNOWN", "", False, as_tier(0, *ksvc_far)),
                 ("KIND-NOT-SEEDABLE", "", True, as_tier(0, ksvc_far[0], (ents_off + 8, "<Q", far))),
             ]
@@ -475,7 +456,6 @@ def main(argv):
     try:
         budget = tree.const([SPAWN_SRC], "BOOT_SPAWN_MIN_FREE_FRAMES")
         seedable = set(tree.array_values([KIND_SRC], "KIND_SEEDABLE_TABLE"))
-        slot_limit = tree.const([CLAIM_SRC], "CAP_SIDECAR_SLOT_LIMIT")
         cspace_slots = tree.const([CSPACE_SRC], "CSPACE_SLOTS")
         kinds = tree.array_values([KIND_SRC], "KIND_SEEDABLE_TABLE")
         tiering = (dict(zip(kinds, tree.array_values([KIND_SRC], "KIND_SEEDABLE_TIER"))),
@@ -490,15 +470,15 @@ def main(argv):
 
     paths = sorted(image_dir.glob("*.elf")) if image_dir.is_dir() else []
     images = [(p.name, p.read_bytes()) for p in paths]
-    problems, info = check_images(images, budget, seedable, slot_limit, cspace_slots, tiering, tiers)
+    problems, info = check_images(images, budget, seedable, cspace_slots, tiering, tiers)
     scripts = sorted((ROOT / "src/user").glob("*.ld"))
     fixtures = sorted(LD_FIXTURES.glob("*.ld")) if LD_FIXTURES.is_dir() else []
     problems += lint_scripts(scripts, fixtures) + lint_self_test(scripts, fixtures)
 
-    seeded = seeds(images, budget, seedable, slot_limit, cspace_slots, tiering)
+    seeded = seeds(images, budget, seedable, cspace_slots, tiering)
     for tag, needle, violating, mutant in seeded:
         if violating != any(t == tag and needle in m for t, m in
-                            check_images(mutant, budget, seedable, slot_limit, cspace_slots, tiering, tiers)[0]):
+                            check_images(mutant, budget, seedable, cspace_slots, tiering, tiers)[0]):
             problems.append(("SEED", f"a seeded {tag} {needle!r} was {'missed' if violating else 'flagged'}: "
                                      f"the policy {'cannot fail' if violating else 'rejects what it must accept'}"))
 

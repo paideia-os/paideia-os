@@ -29,7 +29,7 @@ userland `mount.pdxfs` can bring up a mount against a probed
 `cap:volume:0x<HHHH>` (`sys-mount-abi.md` §2.8) and mounts the row that
 cap names.  That path works ONLY when the caller holds such a cap -- which, at this
 landing, happens exclusively via the boot-time `_init_caps` seed for
-the founder-home volume (slot 176 / MBOT_ROOT_VOLUME_CAP_SLOT) and
+the founder-home volume (the row `root_volume_row()` claims, held as `KSVC_ROOT_VOLUME`) and
 the handful of boot-witness mints landed under
 `r30_platform.pdx` + friends.
 
@@ -321,7 +321,7 @@ to put into them.
 | {136}          | pdxfs_pkg_install_smoke witness          | r30_platform.pdx trail |
 | {137}          | r104_iris_xe_flip witness                | r30_platform.pdx trail |
 | [172, 177)     | mount_table_root reservation             | mount_table_bootstrap.pdx |
-| {176}          | MBOT_ROOT_VOLUME_CAP_SLOT                | mount_table_bootstrap.pdx |
+| claimed        | `_root_volume_row` (KSVC_ROOT_VOLUME)      | mount_bootstrap.pdx       |
 | [216, 232)     | r30 thermal / tb_route boot witnesses    | r30_platform.pdx |
 | [224, 232)     | sys_mount block-arm pool                 | sys_mount.pdx L298-299 |
 | [240, 256)     | **sys_vol_mint pool (THIS LANDING)**     | sys_vol_mint_body.pdx |

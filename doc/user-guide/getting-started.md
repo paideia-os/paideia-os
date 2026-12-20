@@ -457,8 +457,8 @@ come with a new golden line; a marker no mode can reach gets a row.
 symbol. Rename with a unique per-module prefix; the historical example
 is the `mbs_*` prefix collision between `mount_bootstrap.pdx` and the
 MBIM WWAN driver, resolved by renaming the mount-bootstrap symbols to
-`mbot_*` (commit `6a9e653`). `MBOT_ROOT_VOLUME_CAP_SLOT = 176` is the
-current, uncollided name for the boot mount's cap slot.
+`mbot_*` (commit `6a9e653`). The root volume's row is claimed at boot (`root_volume_row()`) and reaches
+tools only as a `KSVC_ROOT_VOLUME` handle; `MBOT_ROOT_VOLUME_CAP_SLOT = 176` was its earlier fixed row.
 
 **`run-smoke.sh` hangs.** The runner asserts fingerprints
 contain-in-order, so a hang usually means an earlier fingerprint did not

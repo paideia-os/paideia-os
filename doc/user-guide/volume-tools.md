@@ -69,7 +69,9 @@ volume.
 $ mount.pdxfs cap:volume:0x0002 /mnt/home
 ```
 
-`mount.pdxfs` resolves the `KIND_VOLUME` cap (produced by a prior
+`cap:volume:N` names index N of the shell's capability space; the shell hands that handle to the tool
+at the same index, and no other (the root volume is `cap:volume:0x0040`). `mount.pdxfs` resolves the
+`KIND_VOLUME` cap (produced by a prior
 device-probe or, for a file-backed image opened this session, by the
 tool's own open-and-mint step), narrows it to `mount+query`, and calls
 `sys_mount`. Two audit records are journaled — an INTENT record before

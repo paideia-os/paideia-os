@@ -1,7 +1,6 @@
 # Per-task capability spaces
 
-Status: steps 0–5 landed; step 6 is next (§Migration). Residual of paideia-os#2579. When step 6 lands, it supersedes
-`loader-seeded-slot-allocation.md` §2–§4.
+Status: landed (steps 0–6, §Migration). Residual of paideia-os#2579. Supersedes `loader-seeded-slot-allocation.md`.
 
 ## Problem
 
@@ -24,7 +23,7 @@ There is one `cap_table` of `CAP_SLOT_MAX` rows for every task, and a syscall's 
 |---|---|---|
 | (a) Per-task descriptor arrays: each task owns its own 24-byte rows. | seL4 CNodes: a copy is a second descriptor, and revoke walks the derivation tree. | Rejected. It changes the meaning of every `cap_table` access (399 address sites; 245 files name the table), and revoke would need a cross-task derivation tree that this tree does not have. |
 | (b) A per-task handle table over the global rows. An index resolves to (row, generation) at the syscall boundary. | Fuchsia per-process handle tables; EROS allocation counts. | **Chosen.** Only the boundary changes. Rows, kind gates, the owner sweep and the lineage cascade stay as they are. |
-| (c) An owner filter over the global numbering, kept permanently. | `cap_owner` as it is today. | Transitional only (`CS_VIEW` below). It has no transfer semantics, and the numbering still collides. |
+| (c) An owner filter over the global numbering, kept permanently. | `cap_owner` as it was. | Transitional only (`CS_VIEW`, steps 2–5; deleted at step 6). It has no transfer semantics, and the numbering still collides. |
 
 Precedents:
 - seL4: each thread has a CSpace of CNodes addressed by CPtr, with badged endpoint caps and reply caps (seL4 Reference Manual; Klein et al., SOSP 2009). Adopted: badges and reply-by-cap.
@@ -38,7 +37,6 @@ Precedents:
 |---|---|---|
 | handle | cspace entry | 8 B: row [15:0], row generation [47:16], flags [55:48] (`H_INHERIT`, `H_EXEC_KEEP`). 0 means empty, because a live row's generation is never 0. |
 | cspace | last KiB of each `TASK_SLOT_BYTES` slot; the live footprint ends at 2224 B | `CSPACE_SLOTS` = 128 handles = 1 KiB; 64 KiB for all of `MAX_PIDS`, inside `_task_pool` |
-| cspace mode | one task qword below the cspace | `CS_VIEW` (identity view, for today's images) or `CS_PRIVATE` |
 | `cap_row_gen` | column beside `cap_owner`, split from the row for the same reason (`cap/table.pdx`) | [u64; 256] = 2 KiB. Every write that ends or replaces a row bumps it; handles compare the low 32 bits. |
 | `cap_offer_to` | column | [u64; 256] = 2 KiB: the addressee owner key of a pending grant, spent by one CAS |
 | `ksvc` service table | kernel | 16 entries × 16 B: row and generation, holder key of a singleton; kind, minimum tier and singleton are the rodata `KSVC_POLICY` |
@@ -51,27 +49,26 @@ the syscall boundary translates.
 
 ## What a slot number means
 
-- **`CS_PRIVATE`.** The number is an index into the caller's cspace, `0..CSPACE_SLOTS-1`. `cspace_resolve` returns the
-  row when the handle's generation equals `cap_row_gen[row]`, and `-EBADF` otherwise. The index names nothing in any
-  other task. Images keep their literals (`mov rdi, 8`), because the sidecar's `slot` field becomes the index it seeds.
-- **`CS_VIEW`.** The number is the row (identity). A row reads as absent (`-EBADF`), as pipe-edge slots already do, in
-  two cases: its live owner is a task other than the caller or one of its ancestors, or it is kernel-held and the
-  sysno's inventory row (step 0) does not admit it.
-- **Syscalls that return a slot** claim a row (`cap_slot_claim`) and mint it. Under `CS_PRIVATE` they also install a
-  handle at the lowest free index and return that index, or `-ENOSPC` when the cspace is full.
+- The number is an index into the caller's cspace, `0..CSPACE_SLOTS-1`. `cspace_resolve` returns the row when the
+  handle's generation equals `cap_row_gen[row]`, and `-EBADF` otherwise. The index names nothing in any other task.
+  Images keep their literals (`mov rdi, 8`), because the sidecar's `slot` field is the index it seeds. Every task in
+  `_task_pool` has a cspace; kernel context (no task, or a witness TCB outside the pool) has none and names nothing
+  at the seam, so kernel code passes rows to the bodies.
+- **Syscalls that return a slot** claim a row (`cap_slot_claim`), mint it, install a handle at the lowest free index
+  and return that index, or `-ENOSPC` when the cspace is full.
 - **Ownership is accountability; the cspace is naming.** A task's death still sweeps the rows it owns
   (`cap_owner_sweep_revoke`), and CLOSE on a handle to a row the caller owns revokes that row. A handle to a row someone
   else owns is a co-hold, valid until that owner revokes.
 
 ## How caps move
 
-- **fork.** A `CS_PRIVATE` child gets co-hold copies of the parent's `H_INHERIT` handles and nothing else. Linear kinds
-  (pipe-edge ends, `KIND_PDXFS_TXN`; `linearity-and-tags.md`) refuse `H_INHERIT` and can only move. A `CS_VIEW` child
-  keeps the view.
+- **fork.** The child gets co-hold copies of the parent's `H_INHERIT` handles and nothing else. Linear kinds
+  (pipe-edge ends, `KIND_PDXFS_TXN`; `linearity-and-tags.md`) refuse `H_INHERIT` and can only move.
 - **exec.** The new cspace is built in the shadow and committed with the address space (`sys_execve_body`'s
   fresh-then-swap). Handles without `H_EXEC_KEEP` close first, as `fd_cloexec_walker` closes fds. Then the sidecar
   entries the image's tier allows are installed at their indices; one that clashes with a kept handle fails the exec
-  before commit. `.caps.decl` requests narrow the kept handles.
+  before commit. `.caps.decl` requests narrow the kept handles. `cspace_op` KEEP sets `H_EXEC_KEEP` on exactly a
+  listed set of indices, which is how a shell passes handles (`sys-mount-abi.md` §2.6).
 - **grant.** Syscall 149's offer/address/take, generalised to every kind (`cap_grant`, 155). The owner offers a row,
   narrowed in place to a subset of its rights, and addresses it to a (pid, generation); the addressee takes it into
   its own cspace. A take re-stamps the owner and moves the row's generation, so the offerer's handles stop resolving
@@ -95,12 +92,11 @@ endpoint of its own (`EP_FRESH`); it never names a raw endpoint id. The loader g
 tier is at least the entry's minimum, and grants a singleton (the receive sides) only while no live task holds it.
 No `ksvc` row is ever registered with the service broker (`svc_lookup`).
 
-Planned, not implemented (step 6): a tool that takes a capability on its command line (`cap:volume:N`, `cap:blkdev:N`) gets it from the shell at
-exec, by index: in the forked child the shell sets `H_EXEC_KEEP` on its handle `N` (`cspace_op` FLAGS) and clears
-it on every other handle, and the exec keeps that handle at index `N`, where the tool's argv still names it. This
-is fd inheritance across exec, so it needs no new syscall and no grant round trip. Tools put their sidecar entries
-at indices a shell does not pass, and a clash fails the exec before commit. It needs a `CS_PRIVATE` shell and a
-volume or block-device row a task can own (#2774); until both exist, mount.pdxfs and mkfs.pdxfs stay `CS_VIEW`.
+A tool that takes a capability on its command line (`cap:volume:N`, `cap:blkdev:N`) gets it from the shell at
+exec, by index: in the forked child the shell keeps exactly the named handles (`cspace_op` KEEP), and the exec keeps
+each at index `N`, where the tool's argv still names it. This is fd inheritance across exec, so it needs no grant
+round trip. The shell seeds the root volume at index 64; tools seed below it, and a clash fails the exec before
+commit (`sys-mount-abi.md` §2.6).
 
 ## Authenticating sidecars
 
@@ -119,9 +115,9 @@ Either plugs in as a T1 source without changing the rest of the design.
 
 | Gate | After |
 |---|---|
-| The `LOADER_SEED_SLOT_TAKEN` pre-pass, `SLOT-COLLISION` (`verify-user-images.py`) and the §3 table | They cannot fire for `CS_PRIVATE` images. Deleted at step 6. |
-| The owner checks in `pdxb_mount_cap_row`, `pdxfs_txn_held_row` and `pipe_edge_row_with_right` | Redundant once slots go through resolve. Kept as asserts until step 6, then removed. Their rights and row checks stay. |
-| `pdxb_mount_cap_row`'s admission of row 176 | Replaced by the `ksvc` root-volume handle. |
+| The `LOADER_SEED_SLOT_TAKEN` pre-pass, `SLOT-COLLISION` (`verify-user-images.py`) and the §3 table | Done: deleted at step 6. `LOADER_SEED_SLOT_TAKEN` now means a sidecar index a kept handle holds. |
+| The owner checks in `pdxb_mount_cap_row`, `pdxfs_txn_held_row` and `pipe_edge_row_with_right` | Done: removed at step 6. Their rights and row checks stay. |
+| `pdxb_mount_cap_row`'s admission of row 176 | Done: replaced by the `ksvc` root-volume handle (step 5). |
 | The seeded `KIND_ROOT_PIVOT` right, a hint today | Becomes the real gate at step 5. `pdxb_boot_volume_row` stays, because it decides which volume, not who. |
 | Kind and rights checks (`cap_verify_read`, `ipc_slot_to_endpoint`) | Unchanged. They run on the resolved row. |
 | `KIND_SEEDABLE_TABLE` | Stays, with the new tier column. |
@@ -130,10 +126,9 @@ Either plugs in as a T1 source without changing the rest of the design.
 
 ## Syscall-visible changes
 
-- Slot arguments and results are cspace indices for `CS_PRIVATE` images. For `CS_VIEW` images they stay row numbers,
-  with other tasks' rows hidden.
+- Slot arguments and results are cspace indices.
 - New `cspace_op(op, a, b)` with CLOSE, DUP, NARROW (a new index on a derived row; `_cap_minter_derive` for the caller's
-  own handles), FLAGS and INFO (kind and rights).
+  own handles), FLAGS, INFO (kind and rights) and KEEP (`H_EXEC_KEEP` on exactly two masks' indices).
 - New `cap_grant(op, a, b)`. `pipe_edge_handoff` (149) becomes its pipe-edge case and stays as an alias until its callers move.
 - `ipc_send`, `ipc_reply` and `ipc_recv` carry two transfer handles and a badge. The header layout goes into
   `userspace-server-substrate.md` when it lands.
@@ -233,12 +228,22 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
    everything the gate table marks as deleted and the §3 table. Fixed row literals (`MBOT_ROOT_VOLUME_CAP_SLOT`, the
    staging slots) become claimed rows held in variables. Proof: a `forbid.tsv` row bans the literals, the full smoke
    suite passes, and `loader-seeded-slot-allocation.md` is marked superseded.
+   *Status:* landed. Every pool task has a cspace and no mode: a sidecar's byte +2 is `CS_PRIVATE`, 0 reads the
+   same, and an image without one starts empty; `verify-user-images.py` refuses a 0 (`SIDECAR-MODE`). Kernel context
+   resolves nothing; witnesses that drove arms by row now install handles or call bodies. A ver 1 reply id is
+   refused for every task in `ipc_reply_x`. A 149 take moves the row's generation, as a 155 take does: the removed
+   pipe-edge owner check had stood in for that. A load for no task (a boot witness's check) validates and admits a
+   sidecar and mints nothing. The shell passes `cap:volume:N` handles by `cspace_op` KEEP (6), so
+   mount.pdxfs and mkfs.pdxfs 2.0.0 are `CS_PRIVATE`; the root volume is the shell's index 64. The staging rows are
+   claimed per call, the root volume's row once at boot (`root_volume_row`); `CAP_WITNESS_ROW_LIMIT` keeps claims off
+   the rows boot witnesses write by number, and `forbid.tsv` [cap-row-literal] lists those files (shrink-only, `s`).
+   Open: the driver attach rows (NVMe, xHCI, HID, e1000e, chaos) are still fixed and on that list;
+   acpi_supervisor, audio_supervisor and pci_enumerator still reply by ver 1 id, which no task may now.
 
 ## Hazards
 
 - **pid reuse.** Grants address a (pid, generation) through `cap_owner_key_of_pid`, so a take by a reused pid fails.
-  The cspace lives in the slab that `task_free` zeroes. `CS_VIEW`'s ancestor test follows parent links, which death
-  re-parents.
+  The cspace lives in the slab that `task_free` zeroes.
 - **Generation.** A handle keeps 32 bits of generation, so a stale handle only becomes valid again after 2^32 re-mints
   of its row. Every row write must bump the generation; the three-store clears `cap/mint.pdx` mentions are the risk,
   and step 1's rule closes it.
@@ -255,8 +260,6 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
 - **Exhaustion.** All tasks still share `CAP_SLOT_MAX` rows, and derived rows (NARROW, badges, fresh endpoints) use
   them up. After step 6 come a per-account row quota (as `pe_account_fork` does for pipe-edge rows) and a larger
   `CAP_SLOT_MAX`, which is one constant under the cap-stride rows.
-- **Mixed modes.** A `CS_VIEW` task still sees unowned rows. The guarantees `keyd-protocol.md` states hold only once
-  keyd's clients are `CS_PRIVATE` and tiered.
 
 ## What to do first
 

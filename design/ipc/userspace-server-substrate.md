@@ -528,7 +528,7 @@ and, on receipt, the badge of the row it was sent on (`src/kernel/core/ipc/ipc_x
   send refuses with `-EINVAL` (bits past [17:0], mode 0), `-EBADF`, `-EPERM` or `-ENOMEM`, and a refused or
   unpublished message leaves both slots as they were.
 - **Receipt.** `ipc_recv` sets `IPC_RECV_V2` (bit 32 of its fourth argument) to receive 32 bytes. Each xfer word is
-  then a slot (a cspace index under `CS_PRIVATE`, a row under `CS_VIEW`), or `-ENOENT` (none), `-EBADF` (the row
+  then a cspace index, or `-ENOENT` (none), `-EBADF` (the row
   is not live: it ended in transit, or a copy named an empty row) or `-ENOSPC` (no free index; a moved row is revoked). A receiver without the flag gets 8
   bytes, and moved rows are revoked. A ver 1 message reaches an opted-in receiver with `-ENOENT` words.
 - **Badges.** An endpoint row's `target_ptr` [62:32] (`ENDPOINT_BADGE_SH`, `kind_endpoint.pdx`), set when the row

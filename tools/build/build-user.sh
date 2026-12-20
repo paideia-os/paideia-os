@@ -165,8 +165,8 @@ link_image() {
             # shellcheck disable=SC2086
             canary=*) x="${x#canary=}"; python3 -I "${REPO_ROOT}/tools/gates/canary.py" ${x//,/ } ;;
             # After the canaries read the symbols: execve copies the whole file into a buffer capped
-            # at EXECVE_IMAGE_MAX, and userbin_embed.S embeds it whole.
-            strip) objcopy --strip-all "${elf}" ;;
+            # at EXECVE_IMAGE_MAX, and userbin_embed.S embeds it whole. The loader finds the sidecar by symbol.
+            strip) objcopy --strip-all --keep-symbol=_init_caps --keep-symbol=_init_caps_count "${elf}" ;;
             *) echo "[build-user] ${img}: unknown step ${x}" >&2; exit 1 ;;
         esac
     done
