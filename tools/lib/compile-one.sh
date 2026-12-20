@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # compile-one.sh SRC PREFIX: compile SRC to ${BUILD_DIR}/<SRC below PREFIX>.o; safe under xargs -P.
 # Env: PAIDEIA_AS, BUILD_DIR, PAIDEIA_AS_ID, NO_INCREMENTAL (recompile), PAIDEIA_CAS (store; "off").
-# Files compile standalone, so source, compiler and this script (it holds the flags) are the whole key.
+# A file compiles standalone but for what it embeds, so source, embedded files, compiler and this script
+# (it holds the flags) are the whole key. The .cc stamp lists the embedded files (stale-pdx.py reads it).
 
 set -euo pipefail
 
@@ -15,13 +16,26 @@ mkdir -p "$(dirname "${obj}")"
 cc_id="${PAIDEIA_AS_ID:-$(stat -Lc '%n:%s:%Y' "${PAIDEIA_AS}")}"
 built_by=""
 [[ -f "${obj}.cc" ]] && read -r built_by <"${obj}.cc" || true
+# @include_bytes/@include_str paths are relative to the source; one that names no file is the compiler's to report.
+embeds=()
+dir="$(cd "$(dirname "${pdx}")" && pwd)"
+while IFS= read -r e; do
+    [[ -f "${dir}/${e}" ]] && embeds+=("${dir}/${e}")
+done < <(grep -oP '@include_(bytes|str)\("\K[^"]*' "${pdx}" || true)
+embed_newer=0
+for e in ${embeds[@]+"${embeds[@]}"}; do [[ "${e}" -nt "${obj}.cc" ]] && embed_newer=1; done
+# A file the last build embedded and that is gone (or moved with its tree) must reach the compiler, which reports it.
+if [[ -f "${obj}.cc" ]]; then
+    { read -r _ || true; while IFS= read -r e; do [[ -z "${e}" || -f "${e}" ]] || embed_newer=1; done; } <"${obj}.cc"
+fi
 # Early cutoff: the .cc stamp marks when the object was last verified current; the
 # object's own mtime changes only when its bytes do, so links and L1 selection skip it.
 if [[ -z "${NO_INCREMENTAL:-}" \
       && -f "${obj}" \
       && "${built_by}" == "${cc_id}" \
       && ! "${pdx}" -nt "${obj}.cc" \
-      && ! "${BASH_SOURCE[0]}" -nt "${obj}.cc" ]]; then
+      && ! "${BASH_SOURCE[0]}" -nt "${obj}.cc" \
+      && ${embed_newer} -eq 0 ]]; then
     exit 0
 fi
 
@@ -35,14 +49,14 @@ if [[ "${cas}" != off ]]; then
         mkdir -p "${cas}/cc"
         sha256sum <"${PAIDEIA_AS}" | cut -c1-64 >"${memo}.$$" && mv "${memo}.$$" "${memo}"
     fi
-    key="$({ cat "${memo}" "${pdx}" "${BASH_SOURCE[0]}"; } | sha256sum | cut -c1-64)"
+    key="$({ cat "${memo}" "${pdx}" "${BASH_SOURCE[0]}" ${embeds[@]+"${embeds[@]}"}; } | sha256sum | cut -c1-64)"
     ent="${cas}/${key:0:2}/${key}"
     if [[ -z "${NO_INCREMENTAL:-}" && -f "${ent}.o" && -f "${ent}.diag" ]]; then
         rm -f "${obj}.cc"
         cmp -s "${ent}.o" "${obj}" || { cp "${ent}.o" "${obj}.tmp.$$" && mv "${obj}.tmp.$$" "${obj}"; }
         sed "s|@SRC@|${pdx//|/\\|}|g" "${ent}.diag" >"${obj}.diag"
         touch "${ent}.o"
-        printf '%s\n' "${cc_id}" >"${obj}.cc"
+        printf '%s\n' "${cc_id}" ${embeds[@]+"${embeds[@]}"} >"${obj}.cc"
         exit 0
     fi
 fi
@@ -56,7 +70,7 @@ rm -f "${obj}.cc"
 # A failed compile must not leave an older object behind for the link to pick up.
 if [[ ${rc} -eq 0 ]]; then
     if cmp -s "${obj}.new.$$" "${obj}"; then rm -f "${obj}.new.$$"; else mv "${obj}.new.$$" "${obj}"; fi
-    printf '%s\n' "${cc_id}" >"${obj}.cc"
+    printf '%s\n' "${cc_id}" ${embeds[@]+"${embeds[@]}"} >"${obj}.cc"
     if [[ -n "${key}" ]]; then
         mkdir -p "${cas}/${key:0:2}"
         cp "${obj}" "${ent}.o.$$" && mv "${ent}.o.$$" "${ent}.o"

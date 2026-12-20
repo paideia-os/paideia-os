@@ -1,0 +1,41 @@
+# Console font
+
+`vga8x16.bin` is the kernel console font (`src/kernel/core/drivers/fb_font.pdx`). It is generated; do not edit it:
+
+    bash tools/lib/gen-console-font.sh > assets/fonts/vga8x16.bin
+
+`tools/gates/rules/generated.tsv` fails the build while the file differs from that output.
+
+## Source
+
+`Lat15-VGA16.psf.gz` is console-setup's font of that name, byte for byte (Ubuntu `console-setup-linux`
+1.226ubuntu1.1, `/usr/share/consolefonts/`, sha256 `3818f6f8a805515ed24283b8fa050278af877813782b980509d22cad969634c8`).
+console-setup builds it from the BDF faces `u_vga16_fix`, `u_vga16`, `legacy16c`, `legacy16k` and `legacy16a`
+(its `Fonts/Makefile`). Its 256 glyphs are also paideia-os/libpdx-font's 8x16 table, which was cut from this file.
+
+Byte b shows CP437 character b, drawn with the glyph the face's Unicode table gives that character. That table draws
+double-line box characters with the single-line glyphs; characters the face lacks show its replacement glyph.
+
+## Licence
+
+console-setup's copyright file: "All console fonts are public domain by nature." Of the BDF sources, `legacy16*` are
+public domain (generated from console fonts). `u_vga16` carries this notice:
+
+> Copyright © 2000, 2001 by Dmitry Bolkhovityanov. All Rights Reserved.
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+> documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+> rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+> persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+> Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+> WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE XFREE86
+> PROJECT BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+> ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+>
+> Except as contained in this notice, the name of Dmitry Bolkhovityanov shall not be used in advertising or otherwise
+> to promote the sale, use or other dealings in this Software without prior written authorization from the Dmitry
+> Bolkhovityanov.

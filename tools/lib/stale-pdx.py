@@ -7,6 +7,7 @@ Usage: stale-pdx.py <strip-prefix>   (env: BUILD_DIR, PAIDEIA_AS, PAIDEIA_AS_ID,
 """
 import hashlib
 import os
+import re
 import shutil
 import sys
 
@@ -35,6 +36,16 @@ if cas != "off" and cc_id and os.environ.get("PAIDEIA_AS") and not os.environ.ge
         script_bytes = f.read()
 
 
+EMBED = re.compile(rb'@include_(?:bytes|str)\("([^"]*)')
+
+
+def embeds(pdx, src):
+    """The files src embeds, in source order, as compile-one.sh lists them: absolute, existing ones only."""
+    d = os.path.dirname(os.path.abspath(pdx))
+    paths = (os.path.join(d, m.decode(errors="surrogateescape")) for m in EMBED.findall(src))
+    return [p for p in paths if os.path.isfile(p)]
+
+
 def obj_of(pdx):
     rel = pdx[len(prefix):] if pdx.startswith(prefix) else pdx
     return os.path.join(build, rel[:-4] + ".o")
@@ -54,7 +65,12 @@ def restore(pdx, obj):
     """Copy a stored object for pdx into place; False on a miss."""
     with open(pdx, "rb") as f:
         src = f.read()
-    key = hashlib.sha256(memo + src + script_bytes).hexdigest()
+    emb = embeds(pdx, src)
+    h = hashlib.sha256(memo + src + script_bytes)
+    for e in emb:
+        with open(e, "rb") as f:
+            h.update(f.read())
+    key = h.hexdigest()
     ent = os.path.join(cas, key[:2], key)
     if not (os.path.isfile(ent + ".o") and os.path.isfile(ent + ".diag")):
         return False
@@ -70,7 +86,7 @@ def restore(pdx, obj):
         f.write(diag)
     os.utime(ent + ".o")
     with open(obj + ".cc", "w") as f:
-        f.write(cc_id + "\n")
+        f.write("".join(line + "\n" for line in [cc_id] + emb))
     return True
 
 
@@ -81,9 +97,12 @@ def stale(pdx, obj):
         os.stat(obj)
         o = os.stat(obj + ".cc").st_mtime_ns  # verified-at stamp (compile-one.sh early cutoff)
         with open(obj + ".cc") as f:
-            if f.readline().rstrip("\n") != cc_id:
-                return True
-        return os.stat(pdx).st_mtime_ns > o or script_mtime > o
+            stamp = f.read().split("\n")
+        if stamp[0] != cc_id:
+            return True
+        # A listed embedded file that is gone raises, which counts as stale.
+        return (os.stat(pdx).st_mtime_ns > o or script_mtime > o
+                or any(os.stat(e).st_mtime_ns > o for e in stamp[1:] if e))
     except OSError:
         return True
 

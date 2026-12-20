@@ -901,13 +901,20 @@ def k_diagnostics(ctx):
 
 
 def k_generated(ctx):
+    # Bytes, not text: a binary target (the console font) must match exactly, not after decoding.
     for where, group, (target, gen) in ctx.rows("generated", (2,)):
-        r = subprocess.run(["bash", os.path.join(ctx.root, gen)], cwd=ctx.root, capture_output=True, text=True)
+        r = subprocess.run(["bash", os.path.join(ctx.root, gen)], cwd=ctx.root, capture_output=True)
+        try:
+            with open(os.path.join(ctx.root, target), "rb") as f:
+                have = f.read()
+        except OSError:
+            have = None
         if r.returncode:
-            ctx.fail(group, f"{gen} exited {r.returncode}: {r.stderr.strip()[-200:]}", where)
+            err = r.stderr.decode(errors="replace").strip()[-200:]
+            ctx.fail(group, f"{gen} exited {r.returncode}: {err}", where)
         elif not r.stdout:
             ctx.fail(group, f"{gen} printed nothing; an empty target would match it", where)
-        elif ctx.tree.text(target) != r.stdout:
+        elif have != r.stdout:
             ctx.fail(group, f"{target} is stale; regenerate it: bash {gen} > {target}", where)
 
 
