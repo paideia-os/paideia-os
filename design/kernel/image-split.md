@@ -13,8 +13,8 @@ Profiles (P3.3, #2825) build on the mechanism below.
 
 | class | sites | meaning |
 |---|---:|---|
-| PURE | 94 | no later production code needs it |
-| MIXED | 4 | part of it is boot initialisation that nothing else performs |
+| PURE | 96 | no later production code needs it |
+| MIXED | 2 | part of it is boot initialisation that nothing else performs |
 | PRODUCTION | 4 | the rootfs seeds: all of it is needed |
 
 The class follows from state: what the call's closure writes, and whether code reachable from the other boot
@@ -30,8 +30,8 @@ Eight calls were MIXED at first and held most of the kernel's initialisation:
 | `witness_r20b_substrate` | creates `/system` and the audit log; turns audit forwarding on | `audit_boot_open` |
 | `witness_r30_platform` | mounts the PDXB root, finds the boot disk, probes LPSS I2C and GPIO | slice 6 |
 | `fd_hygiene_witness_bringup` (gone) | fills the pipe operations | `pipe_vops_init` |
-| `witness_r16_uart_rx` | enables the UART receive interrupt and routes IRQ 4 | slice 4 |
-| `witness_r16_tty` | initialises the TTY and its operations | slice 4 |
+| `witness_r16_uart_rx` | enables the UART receive interrupt and routes IRQ 4 | `uart_rx_boot_init` |
+| `witness_r16_tty` | initialises the TTY and its operations | `tty_boot_init` |
 | `witness_r17_init_sched` | loads `/init`; sets the syscall MSRs, the APIC, the run queue and the idle task | slice 5 |
 
 Three PURE calls do harm that a product image must not inherit:
@@ -144,7 +144,8 @@ Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, p
    empty mount table first, so its checks split around the mount. The table now starts at `gs_base_init_bsp` and
    holds everything down to slice 2's rows; the firmware loader's inline block between them became
    `firmware_boot_load`. Modes: `boot_r119_shell_fd_hygiene`, `boot_r86_relative_path`.
-4. **Console steps** out of `r16_uart_rx` and `r16_tty`. Modes: `boot_r16_uart_rx`, `boot_r228_shell_tab`.
+4. **Console steps** (done) out of `r16_uart_rx` and `r16_tty`. The line buffer needs no step: `tty_input_release`
+   loads it whole. Modes: `boot_r16_uart_rx`, `boot_r228_shell_tab`.
 5. **CPU, scheduler and init steps** out of `r17_init_sched`. Modes: `boot_r17_init`, `boot_smp`,
    `boot_r69_smp_dispatch`, `cspace_probe`.
 6. **Storage steps** out of `r30_platform`, which becomes segments around them: the root mount must follow the last
