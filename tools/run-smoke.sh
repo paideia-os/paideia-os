@@ -556,9 +556,13 @@ RESPONDER="" READER="" WRITER="" TYPER=""
 if has responder; then
     # The guest dials 10.0.2.2:5555, SLIRP's alias for host loopback; a hostfwd of 5555 would collide with this listener.
     # It waits as long as the guest may run: a loaded host boots slower than any fixed limit.
-    PORT=5555 PAYLOAD=PONG HANG="${TIMEOUT}" "${REPO_ROOT}/tools/smoke/net-smoke-httpd.sh" &
+    RESPONDER_READY="${LOG}.responder-ready"; rm -f "${RESPONDER_READY}"
+    PORT=5555 PAYLOAD=PONG READY="${RESPONDER_READY}" HANG="${TIMEOUT}" "${REPO_ROOT}/tools/smoke/net-smoke-httpd.sh" &
     RESPONDER=$!
-    sleep 0.3   # let the listener bind before the guest connects
+    # A loaded host can start python late; the guest must never dial before the listener exists.
+    for _ in $(seq 200); do [[ -f "${RESPONDER_READY}" ]] || ! kill -0 "${RESPONDER}" 2>/dev/null && break; sleep 0.05; done
+    [[ -f "${RESPONDER_READY}" ]] || { echo "smoke: responder never listened on 5555" >&2; kill "${RESPONDER}" 2>/dev/null; exit 1; }
+    echo "smoke: qemu start at $(date +%s.%N | cut -c1-14)" >&2
 fi
 # QEMU opens each FIFO end only once a peer holds the other, so reader and writer start first.
 if has uart || has shell; then
