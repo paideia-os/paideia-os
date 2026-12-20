@@ -9,6 +9,10 @@ volume's cap at the claimed row `_root_volume_row`, published as `KSVC_ROOT_VOLU
 volume. Without a designation, `_pdxb_root_slot` stays `MOUNT_MAX`, so every path keyed on `pdxb_root_row` ignores
 it: `KIND_PDXFS_TXN` commits, the shutdown flush, and `sys_umount`'s refusal to unmount the root.
 
+The locked mount still binds the volume row to the `KIND_BLKDEV` row it read (`volume_row_device_rebind`: a kernel
+hold always wins, an unheld row never displaces a live device), so the unlock's `sys_mount` reaches the disk. A root
+that fails to mount for any other reason logs `PDXB ROOT MOUNT FAILED` and falls back to tmpfs the same way.
+
 ## Options
 
 | Option | Research basis | Verdict |
