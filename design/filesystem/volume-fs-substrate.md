@@ -246,7 +246,7 @@ The root is chosen among the probed volumes (live `KIND_VOLUME` rows) by one rul
 
 1. **Flagged.** If exactly one volume carries the root flag (`PDXB_SB_FLAG_ROOT_VOLUME`, re-stamped into its row by every probe), it is the root.
 2. **Only.** If none carries it and exactly one volume was probed, that volume is the root.
-3. **None.** With no volume probed there is no PDXB root: `mount_bootstrap` mounts tmpfs at `/` (`PDXB ROOT FALLBACK TMPFS`).
+3. **None.** With no volume probed there is no PDXB root: `mount_bootstrap` leaves the tmpfs at `/` as the root (`PDXB ROOT FALLBACK TMPFS`).
 4. **Ambiguous.** Otherwise (several flagged, or several probed and none flagged) no volume becomes the root: `mount_bootstrap` logs `PDXFS ROOT AMBIGUOUS` and falls back as in 3.
 
 The rule never picks by probe order, so the root does not depend on which device enumerates first; it does not panic, so the ambiguous boot stays usable and every volume can still be mounted by name (§3.4). A root uuid from the loader's handoff record or the command line would come first; neither is wired yet.

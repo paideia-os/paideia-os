@@ -8,27 +8,26 @@ Profiles (P3.3, #2825) build on the mechanism below.
 
 ## 1. What `kernel_main` calls
 
-`image-split-inventory.tsv` classifies all 103 sites, in boot order: 98 witness calls and 5 inline checks.
+`image-split-inventory.tsv` classifies all 107 sites, in boot order: 102 witness calls and 5 inline checks.
 Production work already moved out is a `boot` row of `steps.tsv` instead.
 
 | class | sites | meaning |
 |---|---:|---|
-| PURE | 98 | no later production code needs it |
-| MIXED | 1 | part of it is boot initialisation that nothing else performs |
+| PURE | 103 | no later production code needs it |
 | PRODUCTION | 4 | the rootfs seeds: all of it is needed |
 
 The class follows from state: what the call's closure writes, and whether code reachable from the other boot
 steps, the syscall table or the interrupt handlers reads it. A PURE call may still leave residue that nothing
 reads; the TSV lists it.
 
-Eight calls were MIXED at first and held most of the kernel's initialisation:
+Eight more calls mixed checks with boot initialisation that nothing else performed, most of the kernel's:
 
 | call | production part | the step that does it |
 |---|---|---|
 | `witness_r16_vfs` | mounts `/` | `vfs_boot_mount` |
 | `witness_r16_tmpfs` | creates the tmpfs root and `/tmp`, fills the vnode operations | `tmpfs_boot_init` |
 | `witness_r20b_substrate` | creates `/system` and the audit log; turns audit forwarding on | `audit_boot_open` |
-| `witness_r30_platform` | mounts the PDXB root, finds the boot disk, probes LPSS I2C and GPIO | slice 6 |
+| `witness_r30_platform` | probes LPSS I2C and GPIO, mounts the PDXB root, re-attaches the boot disk, settles the root | `lpss_i2c_probe`, `lpss_gpio_probe`, `pdxb_boot_root_mount`, `root_select`, `nvme_boot_disk_ensure`, `mount_bootstrap` |
 | `fd_hygiene_witness_bringup` (gone) | fills the pipe operations | `pipe_vops_init` |
 | `witness_r16_uart_rx` | enables the UART receive interrupt and routes IRQ 4 | `uart_rx_boot_init` |
 | `witness_r16_tty` | initialises the TTY and its operations | `tty_boot_init` |
@@ -149,8 +148,11 @@ Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, p
    the four `r90_xrepo_010` witnesses; the one that fires the faults arms them. None of slice 5's steps turns interrupts on;
    `ps2_kbd_init` (#2883) opens one window of up to 100 ms before them.
    Modes: `boot_r17_init`, `boot_smp`, `boot_r69_smp_dispatch`, `cspace_probe`.
-6. **Storage steps** out of `r30_platform`, which becomes segments around them: the root mount must follow the last
-   fixture that resets the NVMe tables. Modes: `boot_r53_round_trip`, `boot_r55_write_e2e`, `keyd_seal_root`.
+6. **Storage steps** (done) out of `r30_platform`, now five segments around them: the root mount must follow the last
+   fixture that resets the NVMe tables. No disk, a damaged one or a locked root continues on tmpfs; only a boot with
+   nothing at `/` panics. `mount_bootstrap` keeps the `/` that `vfs_boot_mount` made: before, the umount smoke had
+   always cleared it, and without that witness a second tmpfs would have covered the first.
+   Modes: `boot_r53_round_trip`, `boot_r55_write_e2e`, `keyd_seal_root`.
 7. **Seeds and inline blocks.** The four seeds move to `src/kernel/boot/rootfs/` without `witness` in their names;
    `kernel_main`'s inline blocks become named steps. Modes: `boot_r14b_kpti`, `boot_r15_ring3`,
    `boot_r94_tcp_offbox`, `ksvc_tiers`.
