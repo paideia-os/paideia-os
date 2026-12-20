@@ -12,7 +12,9 @@ About 72% of the lines each wave writes are prose (plan §F9). Every later reade
   Elsewhere, refer to it by name. Never copy magics, error bands or layouts into comments, STATUS or other docs.
 - `justification:` strings state intent. Leave out facts a tool checks (no `test`, no and-imm64, rsp alignment).
 - Commit messages: a subject line plus a few bullets. Narrative goes in issue comments.
-- STATUS.md and `caps.decl`: add only what changed, in one line per item.
+- `STATUS.md` and `ECOSYSTEM_STATUS.md` are generated (`tools/dev/gen-status.sh`, `gen-ecosystem-status.sh`; gated
+  by `generated.tsv`): never edit them, edit the generator. `caps.decl`: add only what changed, one line per item.
+  After a change that moves a count they report (tests, modes, rules, satellite tags), regenerate both or the build fails.
 - The push gate enforces this on added `src/` and `tests/` lines: a justification is at most 300 chars,
   and a comment run at most 12 lines (`tools/gates/verify-prose-budget.py`).
 
