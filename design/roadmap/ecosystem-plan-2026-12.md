@@ -494,9 +494,27 @@ Re-measured monthly by the P1.1 generator and recorded in the generated status:
 
 ---
 
-## 8. Issues to file at H0 open
+## 8. Issues filed at H0 open (2026-12-20)
 
 Umbrellas, one per program item; sub-issues at wave kickoff.
+
+| Item | Issue | Item | Issue | Item | Issue |
+|---|---|---|---|---|---|
+| P1.1 | #2813 | P3.0 | #2822 | P5.1 | #2835 |
+| P1.2 | #2814 | P3.1 | #2823 | P5.2 | #2836 |
+| P1.3 | #2815 | P3.2 | #2824 | P5.3/P6.2 | #2837 |
+| P1.4 | #2816 | P3.3 | #2825 | P5.4 | #2838 |
+| P1.5 | #2817 | P3.4 | #2826 | P5.5 | #2839 |
+| P1.6 | #2818 | P3.5 | #2827 | P5.6 | #2840 |
+| P1.7 | #2819 | P3.6 | #2828 | P5.7 | #2841 |
+| P1.8 | #2820 | P4.0 | #2829 | P5.8 | #2842 |
+| P2 sweep | #2821 | P4.1 | #2830 | P6.1 | #2843 |
+| P2.3 | paideia-as#1634 (slices #1635–#1637) | P4.2 | #2831 | P6.3 | #2844 |
+| P2.4 | paideia-as#1638 | P4.4 | #2832 | P6.4 | #2845 |
+| P2.6b | paideia-as#1639 | P4.5 | #2833 | P6.6a | #2846 |
+| P2.8 | paideia-as#1640 | P5.0 | #2834 | P6.6b | #2847 |
+
+Pre-existing paideia-as issues carry `program:P2`: 1617, 1631, 1630, 1619, 1614, 1612, 1611, 1604, 1529–1532, 1550.
 
 - P1: generated STATUS/ECOTABLE; kernel interface module + satellite gate; one shell; one tool per
   name; outside-repo triage (one per repo, 30); design-doc status sweep; satellite tag gate; SWAPGS
