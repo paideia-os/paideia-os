@@ -1,315 +1,441 @@
-// src/kernel/core/time/tsc.pdx — R21-M5-002 (#843)
-//
-// TSC calibration against the ACPI PM Timer.
-//
-// Purpose: derive TSC frequency (tsc_hz) in cycles per second by
-// measuring how many TSC ticks elapse across a fixed PM_TMR
-// interval. The ACPI PM Timer runs at exactly 3.579545 MHz per
-// ACPI 6.5 §4.8.3.1 (independent of any CPU / bus frequency change
-// on any spec-compliant firmware). It is the canonical calibration
-// clock on x86 pre-Nehalem and remains the most portable reference
-// even on invariant-TSC platforms.
-//
-// Algorithm (busy-wait 10 ms):
-//   1. Sample pm_start = IN eax, PM_TMR (mask to 24 bits — the counter
-//      is 24-bit unless FADT.PM_TMR_LEN says 32 bits).
-//   2. Sample tsc_start = rdtsc.
-//   3. Busy-loop reading PM_TMR until (pm_now - pm_start) mod 2^24 >=
-//      35000 ticks (~= 9.77 ms at 3.579545 MHz).
-//   4. Sample tsc_end = rdtsc.
-//   5. Sample pm_end (the last read).
-//   6. pm_delta = (pm_end - pm_start) mod 2^24.
-//   7. tsc_delta = tsc_end - tsc_start.
-//   8. tsc_hz = tsc_delta * 3_579_545 / pm_delta.
-//
-// Store tsc_hz in _tsc_hz for consumers (tsc_ns_to_ticks / _ticks_to_ns).
-//
-// -----------------------------------------------------------------------------
-// PM_TMR port location
-// -----------------------------------------------------------------------------
-//
-// The PM_TMR port lives in FADT.PM_TMR_BLK (u32 legacy) or X_PM_TMR_BLK
-// (GAS-encoded ACPI 2.0+ preferred form). Both are exposed by the R20.M3
-// FADT parser via _phase1_acpi_info.fadt.pm_tmr_port (u16 @ +12 of
-// fadt_info). R21.M5 hardcodes PM_TMR_PORT_DEFAULT = 0x1808 (QEMU q35
-// default). T14 G4 Raptor Lake likely uses a different port — the actual
-// value will land once phase1_acpi_gather is wired from kernel_main
-// (deferred to R21.M6 or a follow-up).
-//
-// -----------------------------------------------------------------------------
-// Overflow analysis
-// -----------------------------------------------------------------------------
-//
-//   tsc_delta * 3_579_545 in step 8 can exceed 2^63 when the
-//   calibration window is very large. At 3 GHz TSC × 10 ms window
-//   the product is 3e7 * 3.58e6 ≈ 1.07e14 — well under 2^63 (9.2e18).
-//   Safe headroom for TSC up to ~2^32 Hz across a 1-second window.
-//
-//   pm_delta wrap: PM_TMR wraps at 2^24 = 16777216 counts, which at
-//   3.579545 MHz is ~4.7 seconds. Our 10 ms window is far shorter,
-//   so a single wrap is impossible during measurement provided the
-//   sampling loop runs at all. We still handle wrap defensively via
-//   (pm_now - pm_start) & 0xFFFFFF.
-//
-// -----------------------------------------------------------------------------
-// paideia-as encoder-gap posture (v0.20.1+)
-// -----------------------------------------------------------------------------
-//
-//   No new gaps. Uses rdtsc / in_eax al (32-bit port read) / imul /
-//   div — all pre-existing per encode_instruction.rs and per usage
-//   at klog/tsc.pdx (rdtsc) and klog/hex.pdx (div).
+// TSC rate: the sources in order, a second source to confirm the first, and the conversions every timeout uses.
+// design/kernel/clocks.md says why the order is what it is and what each outcome costs.
 
 module Tsc = structure {
-  // ============================================================================
-  // Constants
-  // ============================================================================
 
-  // PM_TMR frequency per ACPI 6.5 §4.8.3.1 (exactly 3.579545 MHz).
-  pub let PM_TMR_HZ            : u64 = 3579545
+  // Sources in the order they are tried; the numbers 1 to 3 are also clock_count's counter numbers.
+  pub let CLOCK_SRC_CPUID15  : u64 = 0
+  pub let CLOCK_SRC_HPET     : u64 = 1
+  pub let CLOCK_SRC_ACPI     : u64 = 2
+  pub let CLOCK_SRC_PIT      : u64 = 3
+  pub let CLOCK_SRC_CPUID16  : u64 = 4         // the processor's nominal frequency: last, up to a few % off
+  pub let CLOCK_SRC_ASSUMED  : u64 = 5
+  pub let CLOCK_SRC_NONE     : u64 = 6
+  pub let CLOCK_MEASURED     : u64 = 4         // sources 0..3 can confirm each other
 
-  // PM_TMR is 24-bit unless FADT says 32-bit. We mask to 24-bit for
-  // portability; 32-bit PM_TMR simply never wraps within our window.
-  pub let PM_TMR_MASK          : u64 = 0xFFFFFF
+  pub let ACPI_TIMER_HZ      : u64 = 3579545
+  pub let PIT_HZ             : u64 = 1193182
+  pub let TSC_HZ_MIN         : u64 = 100000000
+  pub let TSC_HZ_MAX         : u64 = 16000000000
+  pub let TSC_HZ_ASSUMED     : u64 = 5000000000    // no TSC runs faster, so waits counted in it are never short
+  pub let CLOCK_POLLS        : u64 = 50000         // reads per source; design/kernel/clocks.md turns it into seconds
 
-  // ~10 ms window at 3.579545 MHz = 35795.45 ticks. Round to 35000
-  // to leave headroom against slight PM_TMR jitter on real HW.
-  pub let PM_TMR_WINDOW_TICKS  : u64 = 35000
+  pub let mut _tsc_hz          : u64 = 0       // 0 until tsc_calibrate
+  pub let mut _clock_src       : u64 = 6       // CLOCK_SRC_* behind _tsc_hz
+  pub let mut _clock_check     : u64 = 6       // the source that agreed with it, or CLOCK_SRC_NONE
+  pub let mut _clock_crystal_hz : u64 = 0      // CPUID 0x15's crystal: the LAPIC timer's clock, when it names one
+  pub let mut _clock_est       : [u64; 4] = uninit @align(8)   // what each measurable source said; 0 = nothing
 
-  // Defensive iteration cap. If the PM_TMR port is wrong (returns
-  // stuck-at-0/1 or non-monotonic values) the busy-poll would hang
-  // forever. Cap at ~10^8 iterations — on 3 GHz TSC that's ~1s wall
-  // clock and covers >10x the expected window; if we exhaust it the
-  // calibration bails with tsc_hz = 0 (consumers degrade gracefully).
-  pub let TSC_CALIBRATE_MAX_POLLS : u64 = 100000000
+  pub let clock_src_names : [u8; 57] = "cpuid15\0hpet\0\0\0\0acpi\0\0\0\0pit\0\0\0\0\0cpuid16\0assumed\0none\0\0\0\0\0"
+  pub let tag_tsc_outvoted : [u8; 33] = "TSC sources disagree, one lost:\0"
+  pub let tag_tsc_alone    : [u8; 35] = "TSC rate unconfirmed: no two agree\0"
+  pub let k_ref            : [u8; 4]  = "ref\0"
+  pub let k_check          : [u8; 6]  = "check\0"
+  pub let k_cpuid15        : [u8; 8]  = "cpuid15\0"
+  pub let k_acpi           : [u8; 5]  = "acpi\0"
+  pub let k_pit            : [u8; 4]  = "pit\0"
 
-  // QEMU q35 default PM_TMR port. Real hardware (T14 G4 Raptor Lake)
-  // reports a different port via FADT; the phase1_acpi_gather
-  // wire-up will supply the real value once R21.M6+ lands.
-  pub let PM_TMR_PORT_DEFAULT  : u64 = 0x1808
+  // clock_src_name(src) -> its name, for the log.
+  pub let clock_src_name : (u64) -> u64 !{} @{} =
+    fn (src: u64) -> unsafe {
+      effects: {}, capabilities: {},
+      justification: "Eight bytes per name; out-of-range numbers read as none.",
+      block: {
+        cmp rdi, 6;                            // CLOCK_SRC_NONE
+        jbe csn_in;
+        mov rdi, 6;
+      csn_in:
+        lea rax, [rip + clock_src_names];
+        shl rdi, 3;
+        add rax, rdi;
+        ret
+      }
+    }
 
-  // ============================================================================
-  // _tsc_hz — cached TSC frequency in cycles/sec
-  // ============================================================================
-  //
-  // Populated by tsc_calibrate; 0 means "calibration hasn't run" and
-  // consumers should degrade gracefully (e.g. skip TSC-based timing).
+  // tsc_cpuid_hz(leaf) -> the TSC rate CPUID leaf 0x15 (complete: ratio and crystal) or 0x16 (nominal) states;
+  // 0 when the processor does not state it. 0x15 also sets _clock_crystal_hz.
+  pub let tsc_cpuid_hz : (u64) -> u64 !{mem, sysreg} @{} =
+    fn (leaf: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {},
+      justification: "A 0x15 leaf without its crystal frequency states only a ratio, so it is not a rate; leaf 0x16 names the base frequency in MHz.",
+      block: {
+        push rbx;
+        sub rsp, 32;
+        mov rbx, rdi;
+        xor rdi, rdi;
+        mov rsi, rsp;
+        call clock_cpuid;
+        xor rax, rax;
+        mov rcx, [rsp + 0];                    // highest basic leaf
+        cmp rcx, rbx;
+        jb  tch_out;
+        mov rdi, rbx;
+        mov rsi, rsp;
+        call clock_cpuid;
+        mov rcx, [rsp + 0];
+        mov rax, [rsp + 8];
+        cmp rbx, 0x15;
+        jne tch_nominal;
+        mov r8, [rsp + 16];                    // crystal Hz
+        cmp rcx, 0;
+        je  tch_none;
+        cmp rax, 0;
+        je  tch_none;
+        cmp r8, 0;
+        je  tch_none;
+        mov [rip + _clock_crystal_hz], r8;
+        mul r8;                                // crystal * ebx: both 32-bit
+        div rcx;
+        jmp tch_out;
+      tch_nominal:
+        mov rax, rcx;
+        and rax, 0xFFFF;
+        mov rcx, 1000000;
+        mul rcx;
+        jmp tch_out;
+      tch_none:
+        xor rax, rax;
+      tch_out:
+        add rsp, 32;
+        pop rbx;
+        ret
+      }
+    }
 
-  pub let mut _tsc_hz : u64 = 0
+  // clock_acpi_bits() -> the ACPI timer's width from the FADT, 0 for none; maps it when it is in memory.
+  pub let clock_acpi_bits : () -> u64 !{mem, sysreg} @{boot} =
+    fn () -> unsafe {
+      effects: {mem, sysreg}, capabilities: {boot},
+      justification: "phase1_acpi_gather has run: only the FADT knows where the timer is, so without one there is none.",
+      block: {
+        push rbx;
+        lea rcx, [rip + _phase1_acpi_info];
+        xor rbx, rbx;
+        mov_b rbx, [rcx + 19];                 // FADT_INFO_OFFSET_PM_TMR_BITS
+        cmp rbx, 0;
+        je  cab_out;
+        xor rax, rax;
+        mov_b rax, [rcx + 31];                 // FADT_INFO_OFFSET_PM_TMR_SPACE
+        cmp rax, 1;                            // ACPI_ASPACE_IO
+        je  cab_out;
+        mov rax, [rip + _clock_acpi_va];
+        cmp rax, 0;
+        jne cab_out;
+        mov rdi, [rcx + 56];                   // FADT_INFO_OFFSET_PM_TMR_ADDR
+        shr rdi, 12;
+        shl rdi, 12;
+        mov rsi, 0x1000;
+        xor rdx, rdx;                          // MMIO_UC
+        call platform_mmio_map;
+        cmp rax, 0;
+        je  cab_none;
+        lea rcx, [rip + _phase1_acpi_info];
+        mov rdx, [rcx + 56];
+        and rdx, 0xFFF;
+        add rax, rdx;
+        mov [rip + _clock_acpi_va], rax;
+        jmp cab_out;
+      cab_none:
+        xor rbx, rbx;
+      cab_out:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
 
-  // ============================================================================
-  // tsc_calibrate(pm_tmr_port: u16) -> u64
-  // ============================================================================
-  //
-  // Returns tsc_hz in rax; also publishes to _tsc_hz. Emits fingerprint
-  // "TSC CALIBRATED hz=<N>".
-  //
-  // Register plan (3-push callee-save):
-  //   rbx = pm_tmr_port (DX-loadable u16)
-  //   r12 = pm_start
-  //   r13 = tsc_start
-  //   r14 = pm_end (last sampled value)
-  //   r15 = tsc_end
-  //
-  // Runtime: ~10 ms busy-loop under WFI. Called from kernel_main after
-  // hpet_init. Not safe to call with interrupts enabled at line-rate —
-  // caller responsibility to keep IF quiet or accept measurement noise.
+  // clock_source_hz(src) -> the TSC rate source src (CLOCK_SRC_CPUID15..PIT) gives, 0 for none or an absurd one.
+  pub let clock_source_hz : (u64) -> u64 !{mem, sysreg, PortIo} @{boot, paideia.port_io} =
+    fn (src: u64) -> unsafe {
+      effects: {mem, sysreg, PortIo}, capabilities: {boot, paideia.port_io},
+      justification: "The PIT is read three ports at a time, so it gets a third of the reads. Its gate is restored whatever the outcome.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        cmp rbx, 0;                            // CLOCK_SRC_CPUID15
+        jne csh_hpet;
+        mov rdi, 0x15;
+        call tsc_cpuid_hz;
+        jmp csh_check;
+      csh_hpet:
+        cmp rbx, 1;                            // CLOCK_SRC_HPET
+        jne csh_acpi;
+        lea rcx, [rip + _hpet_ctx];
+        mov rsi, [rcx + 16];                   // freq_hz, 0 without a usable HPET
+        mov rdx, [rcx + 24];                   // mask
+        mov r9, 50000;                         // CLOCK_POLLS
+        jmp csh_measure;
+      csh_acpi:
+        cmp rbx, 2;                            // CLOCK_SRC_ACPI
+        jne csh_pit;
+        call clock_acpi_bits;
+        xor rsi, rsi;
+        cmp rax, 0;
+        je  csh_measure;
+        mov rcx, rax;
+        mov rdx, 1;
+        shl rdx, cl;
+        sub rdx, 1;
+        mov rsi, 3579545;                      // ACPI_TIMER_HZ
+        mov r9, 50000;
+        jmp csh_measure;
+      csh_pit:
+        call clock_pit_start;
+        mov r12, rax;
+        mov rdi, 3;                            // CLK_PIT
+        mov rsi, 1193182;                      // PIT_HZ
+        mov rdx, 0xFFFF;
+        xor rcx, rcx;                          // CLK_TSC
+        mov r8, 0xFFFFFFFFFFFFFFFF;
+        mov r9, 16666;                         // CLOCK_POLLS / 3
+        call clock_rate;
+        mov r13, rax;
+        mov rdi, r12;
+        call clock_pit_stop;
+        mov rax, r13;
+        jmp csh_check;
+      csh_measure:
+        xor rax, rax;
+        cmp rsi, 0;
+        je  csh_out;
+        mov rdi, rbx;
+        xor rcx, rcx;                          // CLK_TSC
+        mov r8, 0xFFFFFFFFFFFFFFFF;
+        call clock_rate;
+      csh_check:
+        mov rcx, 100000000;                    // TSC_HZ_MIN
+        cmp rax, rcx;
+        jb  csh_absurd;
+        mov rcx, 16000000000;                  // TSC_HZ_MAX
+        cmp rax, rcx;
+        jbe csh_out;
+      csh_absurd:
+        xor rax, rax;
+      csh_out:
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
 
-  pub let tsc_calibrate : (u64) -> u64 !{sysreg, mem, PortIo} @{boot, paideia.port_io} =
-    fn (pm_tmr_port: u64) -> unsafe {
-      effects: {sysreg, mem, PortIo},
-      capabilities: {boot, paideia.port_io},
-      justification: "Calibrate the TSC against the ACPI PM timer over a ~10 ms window, wrap-safe for 24-bit counters; store _tsc_hz, log the frequency in decimal and return it in rax.",
+  // tsc_calibrate() -> _tsc_hz. Tries the sources in order until two agree, and logs what it decided.
+  pub let tsc_calibrate : () -> u64 !{sysreg, mem, PortIo} @{boot, paideia.port_io} =
+    fn () -> unsafe {
+      effects: {sysreg, mem, PortIo}, capabilities: {boot, paideia.port_io},
+      justification: "The first source that a later one agrees with wins. Without a pair, a measured source beats CPUID's claim, then come the nominal frequency and TSC_HZ_ASSUMED: boot never stops for a clock.",
       block: {
         push rbx;
         push r12;
         push r13;
         push r14;
         push r15;
+        lea r15, [rip + _clock_est];
+        xor rbx, rbx;
+      tcal_source:
+        mov rdi, rbx;
+        call clock_source_hz;
+        mov [r15 + rbx * 8], rax;
+        cmp rax, 0;
+        je  tcal_next;
+        mov r14, rax;
+        xor r12, r12;
+      tcal_pair:
+        cmp r12, rbx;
+        jae tcal_next;
+        mov rdi, [r15 + r12 * 8];
+        cmp rdi, 0;
+        je  tcal_pair_next;
+        mov rsi, r14;
+        call clock_agree;
+        cmp rax, 0;
+        jne tcal_agreed;
+      tcal_pair_next:
+        add r12, 1;
+        jmp tcal_pair;
+      tcal_next:
+        add rbx, 1;
+        cmp rbx, 4;                            // CLOCK_MEASURED
+        jb  tcal_source;
+        jmp tcal_alone;
 
-        mov rbx, rdi;                                // rbx = pm_tmr_port
+      tcal_agreed:
+        mov r13, rbx;                          // check
+        add rbx, 1;
+      tcal_clear:
+        cmp rbx, 4;                            // sources never consulted stay 0
+        jae tcal_publish;
+        xor rax, rax;
+        mov [r15 + rbx * 8], rax;
+        add rbx, 1;
+        jmp tcal_clear;
 
-        // (1) pm_start = read PM_TMR (32-bit port read, mask 24 bits).
-        mov rdx, rbx;                                // dx = port
-        in_eax al;                                   // eax = PM_TMR value (32-bit)
-        and rax, 0xFFFFFF;                           // mask to 24 bits
-        mov r12, rax;                                // r12 = pm_start
+      tcal_alone:
+        mov r13, 6;                            // CLOCK_SRC_NONE
+        mov r12, 1;                            // CLOCK_SRC_HPET
+      tcal_measured:
+        mov rax, [r15 + r12 * 8];
+        cmp rax, 0;
+        jne tcal_publish;
+        add r12, 1;
+        cmp r12, 4;
+        jb  tcal_measured;
+        xor r12, r12;                          // CLOCK_SRC_CPUID15
+        mov rax, [r15 + 0];
+        cmp rax, 0;
+        jne tcal_publish;
+        mov r12, 4;                            // CLOCK_SRC_CPUID16
+        mov rdi, 0x16;
+        call tsc_cpuid_hz;
+        mov rcx, 100000000;                    // TSC_HZ_MIN
+        cmp rax, rcx;
+        jb  tcal_assume;
+        mov rcx, 16000000000;                  // TSC_HZ_MAX
+        cmp rax, rcx;
+        jbe tcal_publish;
+      tcal_assume:
+        mov r12, 5;                            // CLOCK_SRC_ASSUMED
+        mov rax, 5000000000;                   // TSC_HZ_ASSUMED
 
-        // (2) tsc_start = rdtsc.
-        rdtsc;
-        shl rdx, 32;
-        or rax, rdx;
-        mov r13, rax;                                // r13 = tsc_start
+      tcal_publish:
+        mov r14, rax;
+        cmp r12, 4;                            // CLOCK_MEASURED
+        jae tcal_have;
+        mov r14, [r15 + r12 * 8];
+      tcal_have:
+        mov [rip + _tsc_hz], r14;
+        mov [rip + _clock_src], r12;
+        mov [rip + _clock_check], r13;
 
-        // (3) Busy-poll until pm_delta >= PM_TMR_WINDOW_TICKS (35000)
-        // OR poll budget exhausted (10^8 iterations — defends against a
-        // wrong PM_TMR port returning stuck values; kernel wire-in
-        // hardcodes 0x1808 which is q35 default but WRONG for i440fx
-        // where smoke tests run — the timeout path yields tsc_hz = 0
-        // and hpet_now_ns remains the authoritative clock).
-        //
-        // Note the AT&T-style triangle: r9 is the poll counter, decremented
-        // and tested each iteration; if it hits 0 we abort the loop and
-        // publish tsc_hz = 0.
-        mov r9, 100000000;                           // TSC_CALIBRATE_MAX_POLLS
-
-      tsc_calibrate_poll:
-        cmp r9, 0;
-        je tsc_calibrate_timeout;
-        sub r9, 1;
-
-        mov rdx, rbx;
-        in_eax al;
-        and rax, 0xFFFFFF;
-        mov r14, rax;                                // r14 = pm_now (latest sample)
-
-        // pm_delta = (pm_now - pm_start) & 0xFFFFFF.
-        sub rax, r12;
-        and rax, 0xFFFFFF;                           // wrap-safe 24-bit delta
-        cmp rax, 35000;                              // PM_TMR_WINDOW_TICKS
-        jb tsc_calibrate_poll;
-
-        // (4) tsc_end = rdtsc.
-        rdtsc;
-        shl rdx, 32;
-        or rax, rdx;
-        mov r15, rax;                                // r15 = tsc_end
-
-        // (5) pm_end already in r14 (last poll sample).
-        // (6) pm_delta = (pm_end - pm_start) & 0xFFFFFF.
-        mov rax, r14;
-        sub rax, r12;
-        and rax, 0xFFFFFF;
-        mov rcx, rax;                                // rcx = pm_delta
-
-        // (7) tsc_delta = tsc_end - tsc_start.
-        mov rax, r15;
-        sub rax, r13;                                // rax = tsc_delta
-
-        // (8) tsc_hz = tsc_delta * PM_TMR_HZ / pm_delta.
-        mov rdx, 3579545;                            // PM_TMR_HZ
-        imul rax, rdx;                               // rax = tsc_delta * PM_TMR_HZ (truncated)
-        xor rdx, rdx;                                // clear high half for div
-        div rcx;                                     // rax = quotient (tsc_hz)
-
-        // (9) Publish _tsc_hz.
-        mov [rip + _tsc_hz], rax;
-
-      tsc_calibrate_emit:
-        // (10) Fingerprint — R51 Phase C (SUBSYS_TIME shard,
-        // boot-transcript.md §7).  Was klog_s1_x1(INFO, TIME,
-        // tag_tsc_calibrated, k_hz, tsc_hz) — a hex-formatted `hz=0x...`
-        // KV appended to the terse `TSC CALIBRATED` tag.  Now:
-        //   * tag  → tag_tsc_narrative = "TSC calibrated [legacy: TSC
-        //     CALIBRATED]" — English narrative body plus the memo §5.1
-        //     option-B bracketed legacy suffix so a search for the old
-        //     fingerprint still hits.  No golden asserts `TSC CALIBRATED`
-        //     so the wire change is unconstrained by run-smoke.sh (grep
-        //     tests/ for the substring returns zero hits).
-        //   * key  → k_freq_hz (already defined; unit-carrying name that
-        //     matches HPET's freq_hz KV instead of the bare `hz` used
-        //     historically).
-        //   * wrapper → klog_s1_d1 (decimal formatter) per memo §3.5:
-        //     engineering-quantity KVs render in decimal so the reader
-        //     sees `freq_hz=2312606384` instead of `hz=0x0000000089d9c4b0`.
-        //     The composer supports both formats natively (emit.pdx step
-        //     11 dispatches on fmt_letter 0x78='x' vs 0x64='d'); no
-        //     substrate change was needed to enable this switch.
-        // Signature-identical to klog_s1_x1 (level, subsys, tag, key,
-        // value) so register discipline and alignment (5 callee-save
-        // pushes: rsp%16 == 0 pre-call, as SysV requires) are unchanged.
-        //
-        // On the timeout path _tsc_hz stays 0 and the fingerprint still
-        // fires with freq_hz=0 so the smoke pipeline observes the
-        // failure mode explicitly (instead of a silent hang).  Old
-        // tag_tsc_calibrated + k_hz declarations are removed from
-        // keys.pdx (verified sole consumer; neither carried an OK token
-        // so the fingerprint gate sees no change).
-        mov r8, [rip + _tsc_hz];                     // v1 = tsc_hz (0 on timeout)
-        mov rdi, 3;                                  // LEVEL_INFO
+        sub rsp, 80;                           // three KVs and a pad
+        lea rax, [rip + k_freq_hz];
+        mov [rsp + 0], rax;
+        mov [rsp + 8], r14;
+        mov rax, 0x64;                         // 'd'
+        mov [rsp + 16], rax;
+        lea rax, [rip + k_ref];
+        mov [rsp + 24], rax;
+        mov rdi, r12;
+        call clock_src_name;
+        mov [rsp + 32], rax;
+        mov rax, 0x73;                         // 's'
+        mov [rsp + 40], rax;
+        lea rax, [rip + k_check];
+        mov [rsp + 48], rax;
+        mov rdi, r13;
+        call clock_src_name;
+        mov [rsp + 56], rax;
+        mov rax, 0x73;
+        mov [rsp + 64], rax;
+        mov rdi, 3;                            // LEVEL_INFO
         lea rsi, [rip + SUBSYS_TIME];
         lea rdx, [rip + tag_tsc_narrative];
-        lea rcx, [rip + k_freq_hz];
-        call klog_s1_d1;
+        mov rcx, rsp;
+        mov r8, 3;
+        call klog_emit_core;
+        add rsp, 80;
 
-        // Reload tsc_hz for return value (klog clobbered rax).
-        mov rax, [rip + _tsc_hz];
-
+        // Any figure besides the winner and its check lost, or there was no check: say what each source said.
+        xor rbx, rbx;
+        xor rcx, rcx;
+      tcal_losers:
+        cmp rbx, r12;
+        je  tcal_loser_next;
+        cmp rbx, r13;
+        je  tcal_loser_next;
+        mov rax, [r15 + rbx * 8];
+        cmp rax, 0;
+        je  tcal_loser_next;
+        mov rcx, 1;
+      tcal_loser_next:
+        add rbx, 1;
+        cmp rbx, 4;
+        jb  tcal_losers;
+        lea rdx, [rip + tag_tsc_outvoted];
+        cmp rcx, 0;
+        jne tcal_warn;
+        cmp r13, 6;                            // CLOCK_SRC_NONE
+        jne tcal_done;
+        lea rdx, [rip + tag_tsc_alone];
+      tcal_warn:
+        sub rsp, 8;
+        mov rax, [r15 + 24];
+        push rax;                              // v4
+        lea rax, [rip + k_pit];
+        push rax;
+        mov rax, [r15 + 16];
+        push rax;
+        lea rax, [rip + k_acpi];
+        push rax;
+        mov rax, [r15 + 8];
+        push rax;                              // v2
+        mov rdi, 2;                            // LEVEL_WARN
+        lea rsi, [rip + SUBSYS_TIME];
+        lea rcx, [rip + k_cpuid15];
+        mov r8, [r15 + 0];
+        lea r9, [rip + k_hpet];
+        call klog_s1_d4;
+        add rsp, 48;
+      tcal_done:
+        mov rax, r14;
         pop r15;
         pop r14;
         pop r13;
         pop r12;
         pop rbx;
-        ret;
-
-      tsc_calibrate_timeout:
-        // PM_TMR poll budget exhausted (wrong port or absent counter).
-        // Leave _tsc_hz = 0 (default); fall through to fingerprint emit
-        // so the smoke pipeline observes the failure mode explicitly.
-        xor rax, rax;
-        mov [rip + _tsc_hz], rax;
-        jmp tsc_calibrate_emit
-      }
-    }
-
-  // ============================================================================
-  // tsc_ns_to_ticks(ns: u64) -> u64
-  // ============================================================================
-  //
-  // Convert nanoseconds → TSC ticks: ticks = ns * tsc_hz / 10^9.
-  // Uses truncated imul; overflow at ns > 2^63 / tsc_hz (≥ ~3 seconds
-  // at 3 GHz — plenty for scheduler intervals which are ≤ 10 ms).
-  //
-  // Returns 0 if _tsc_hz == 0 (calibration hasn't run).
-
-  pub let tsc_ns_to_ticks : (u64) -> u64 !{mem} @{boot} =
-    fn (ns: u64) -> unsafe {
-      effects: { mem },
-      capabilities: { boot },
-      justification: "R21-M5-002 (#843). Convert nanoseconds to TSC ticks. Formula: ticks = ns * tsc_hz / 10^9. (1) Load _tsc_hz; if 0, return 0 (calibration hasn't run — degrade gracefully). (2) imul rax, rcx where rax=ns, rcx=tsc_hz — 64-bit truncated product. Safe for ns ≤ 2^63 / tsc_hz ≈ 3 seconds at 3 GHz TSC — bounded above by our max scheduler tick (~10 ms). (3) xor rdx,rdx; mov rcx,10^9; div rcx → quotient in rax = ticks. Encoder: mov / cmp / je / imul / xor / div — all pre-existing. Leaf; no callee-save.",
-      block: {
-        mov rcx, [rip + _tsc_hz];
-        cmp rcx, 0;
-        je tsc_ns_to_ticks_zero;
-
-        mov rax, rdi;                                // rax = ns
-        imul rax, rcx;                               // rax = ns * tsc_hz
-        xor rdx, rdx;
-        mov rcx, 1000000000;                         // 10^9
-        div rcx;                                     // rax = ticks
-        ret;
-
-      tsc_ns_to_ticks_zero:
-        xor rax, rax;
         ret
       }
     }
 
-  // ============================================================================
-  // tsc_ticks_to_ns(ticks: u64) -> u64
-  // ============================================================================
-  //
-  // Convert TSC ticks → nanoseconds: ns = ticks * 10^9 / tsc_hz.
+  // tsc_ns_to_ticks(ns) -> ns * _tsc_hz / 10^9: 0 before calibration, all ones past 64 bits.
+  pub let tsc_ns_to_ticks : (u64) -> u64 !{mem} @{boot} =
+    fn (ns: u64) -> unsafe {
+      effects: { mem },
+      capabilities: { boot },
+      justification: "A 128-bit product, so a timeout longer than a few seconds is not truncated into a short one.",
+      block: {
+        mov rcx, [rip + _tsc_hz];
+        xor rax, rax;
+        cmp rcx, 0;
+        je  tnt_out;
+        mov rax, rdi;
+        mul rcx;
+        mov rcx, 1000000000;
+        cmp rdx, rcx;
+        jae tnt_top;
+        div rcx;
+        ret;
+      tnt_top:
+        mov rax, 0xFFFFFFFFFFFFFFFF;
+      tnt_out:
+        ret
+      }
+    }
 
+  // tsc_ticks_to_ns(ticks) -> ticks * 10^9 / _tsc_hz: 0 before calibration, all ones past 64 bits.
   pub let tsc_ticks_to_ns : (u64) -> u64 !{mem} @{boot} =
     fn (ticks: u64) -> unsafe {
       effects: { mem },
       capabilities: { boot },
-      justification: "R21-M5-002 (#843). Convert TSC ticks to nanoseconds. Formula: ns = ticks * 10^9 / tsc_hz. (1) Load _tsc_hz; if 0, return 0. (2) imul rax, rcx where rax=ticks, rcx=10^9 — 64-bit truncated product. Safe for ticks ≤ 2^63 / 10^9 ≈ 9.2e9 ticks (~3 seconds at 3 GHz). Callers with longer intervals (e.g. hpet_now_ns replacement) must chunk the conversion. (3) xor rdx,rdx; mov rcx,_tsc_hz; div rcx → quotient in rax = ns. Encoder: mov / cmp / je / imul / xor / div — all pre-existing.",
+      justification: "The same 128-bit product as tsc_ns_to_ticks, the other way.",
       block: {
         mov rcx, [rip + _tsc_hz];
-        cmp rcx, 0;
-        je tsc_ticks_to_ns_zero;
-
-        mov rax, rdi;                                // rax = ticks
-        mov rcx, 1000000000;                         // 10^9
-        imul rax, rcx;                               // rax = ticks * 10^9
-        xor rdx, rdx;
-        mov rcx, [rip + _tsc_hz];
-        div rcx;                                     // rax = ns
-        ret;
-
-      tsc_ticks_to_ns_zero:
         xor rax, rax;
+        cmp rcx, 0;
+        je  ttn_out;
+        mov rax, rdi;
+        mov rcx, 1000000000;
+        mul rcx;
+        mov rcx, [rip + _tsc_hz];
+        cmp rdx, rcx;
+        jae ttn_top;
+        div rcx;
+        ret;
+      ttn_top:
+        mov rax, 0xFFFFFFFFFFFFFFFF;
+      ttn_out:
         ret
       }
     }

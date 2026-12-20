@@ -11,7 +11,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/drivers` | 340 | 180,130 |
 | `src/kernel/core/cap` | 180 | 163,908 |
 | `src/user` | 148 | 125,198 |
-| `src/kernel/boot` | 123 | 58,629 |
+| `src/kernel/boot` | 123 | 58,574 |
 | `src/kernel/core/fs` | 71 | 33,409 |
 | `src/kernel/core/syscall` | 96 | 26,623 |
 | `src/kernel/core/ipc` | 60 | 23,327 |
@@ -19,7 +19,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/graphics` | 29 | 18,653 |
 | `src/kernel/core/driver` | 16 | 11,573 |
 | `src/kernel/core/net` | 16 | 10,019 |
-| `src/kernel/core/klog` | 17 | 9,959 |
+| `src/kernel/core/klog` | 17 | 9,971 |
 | `src/kernel/core/shell` | 9 | 7,198 |
 | `src/kernel/core/sched` | 34 | 6,697 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
@@ -39,31 +39,31 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/cpu` | 5 | 1,714 |
 | `src/kernel/core/tty` | 8 | 1,547 |
 | `src/kernel/core/fw` | 2 | 1,434 |
+| `src/kernel/core/time` | 5 | 1,201 |
 | `src/kernel/core/policy` | 2 | 1,094 |
 | `src/kernel/core/tui` | 1 | 860 |
 | `src/kernel/core/sync` | 3 | 825 |
-| `src/kernel/core/time` | 3 | 791 |
 | `src/kernel/core/input` | 1 | 667 |
 | `src/kernel/core/elf` | 1 | 653 |
 | `src/kernel/core/uart` | 5 | 635 |
 | `src/kernel/core/audit` | 1 | 631 |
 | `src/kernel/core/power` | 2 | 574 |
+| `src/kernel/core/timer` | 6 | 567 |
 | `src/kernel/core/ipi` | 4 | 452 |
 | `src/kernel/core/drv` | 1 | 422 |
-| `src/kernel/core/timer` | 4 | 285 |
 | `src/kernel/core/config` | 1 | 113 |
 | `src/kernel/core/process` | 2 | 44 |
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1408 | 789,940 |
-| tests | 588 | 166,550 |
+| **src total** | 1412 | 790,635 |
+| tests | 590 | 168,341 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 517 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 519 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 94 (29 in the push gate) |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 870 files, 276,441 lines.
+Design docs: 871 files, 276,525 lines.
