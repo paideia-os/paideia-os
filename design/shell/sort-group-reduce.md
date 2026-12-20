@@ -1,5 +1,7 @@
 # `sort by` / `group by` / `reduce` combinators — R223.M4
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/sort_group_reduce.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Parent: paideia-os#2487. Milestone: paideia-os#2669.
 
 ## Scope

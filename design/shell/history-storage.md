@@ -1,5 +1,7 @@
 # Shell history storage (parser-tier) — R229.M5
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/history.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Parent: paideia-os#2493. Milestone: paideia-os#2723.
 
 ## 1 Why

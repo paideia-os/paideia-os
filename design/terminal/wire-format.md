@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Pipeline Record Wire Format
 
-**Status:** Draft v0.1
+**Status:** Landed — `tools/user/libpdx-pipeline-rt/src/boundary_codec.pdx` (§1.1)
 **Date:** 2026-06-17
 **Scope:** Cap'n Proto schema for pipeline records at process/host boundaries. Addresses SH-O2.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Command Registry
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/shell/commands-toml-grammar.md`. The kernel parses that grammar at boot, but no image ships a `commands.toml` and entries carry no signature (CRG-D3).
 **Date:** 2026-06-17
 **Scope:** Command registry storage, update mechanism, and signature verification. Addresses SH-O4.
 

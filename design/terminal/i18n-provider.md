@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Locale and i18n Provider
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: BCP 47 locale ids and baseline UCA collation (`tools/user/libpdx-unicode-tables/src/locale.pdx`, `collation.pdx`); open: #2856
 **Date:** 2026-06-17
 **Scope:** Locale data shipped with PaideiaOS and downloadable extensions. Addresses SH-O11.
 

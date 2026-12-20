@@ -1,5 +1,6 @@
 # Grapheme cluster boundary iterator (TR#29, parser-tier)
 
+**Status:** Landed — `tools/user/libpdx-pds-parser/src/grapheme_iter.pdx`, linked into `/bin/sh`
 **Issue:** paideia-os#2652 (R221.M2) — parent umbrella paideia-os#2485.
 **Module:** `tools/user/libpdx-pds-parser/src/grapheme_iter.pdx` (`GraphemeIter`).
 **Substrate:** `tools/user/libpdx-unicode-tables/src/grapheme.pdx` R131.M2

@@ -1,5 +1,7 @@
 # Completion protocol
 
+**Status:** Landed — 2c5f6f09, smoke `boot_r228_shell_tab`
+
 R228.M1 (#2711) defined the protocol records. R228.M2–M8 (#2712–#2718) added the shell's completion engine,
 its four sources, fuzzy ranking, the cache and the latency bench.
 

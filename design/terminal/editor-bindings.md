@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Line Editor Bindings
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/line_editor.pdx` and `vi_mode.pdx`, not linked into `/bin/sh`, and no `shell-keys.toml` (LE-D3); open: #2815
 **Date:** 2026-06-17
 **Scope:** Vi-mode and emacs-mode bindings for the shell line editor. Addresses SH-O5.
 

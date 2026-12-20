@@ -1,5 +1,7 @@
 # Kitty graphics protocol emitter (R129.M2)
 
+**Status:** Superseded by `design/shell/render-raster-paths.md`. User programs emit Kitty graphics through `kitty_tx.pdx`; this kernel emitter has no caller outside `core/term`.
+
 Issue: paideia-os#2605
 Wave:  UMB-W16
 Lands: 2026-10-13

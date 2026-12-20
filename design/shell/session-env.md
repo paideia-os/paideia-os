@@ -1,5 +1,7 @@
 # Session-scoped bindings (R229.M2)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/session_env.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Issue: paideia-os#2720
 Wave:  UMB-W29
 Lands: 2026-10-14

@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Kitty Graphics Protocol Dialect
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/shell/render-raster-paths.md`. It ships chunked RGBA and PNG, placement and a Sixel fallback, detected by a Kitty query plus DA1; JPEG and animation frames are not implemented.
 **Date:** 2026-06-17
 **Scope:** Specific Kitty graphics protocol extensions used by PaideiaOS. Addresses SH-O3.
 

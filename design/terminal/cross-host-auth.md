@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Cross-Host Pipeline Authentication
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: ML-KEM-768 handshake and identity map (`src/kernel/core/svc/remote_shell_handshake.pdx`, `remote_identity.pdx`), with no caller; open: #2842
 **Date:** 2026-06-17
 **Scope:** Authentication when a pipeline crosses host boundaries. Addresses SH-O13.
 

@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: History Storage
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: in-memory rings only (`src/kernel/core/svc/shell_history.pdx`, `tools/user/libpdx-pds-parser/src/history.pdx`), neither used by `/bin/sh`; open: #2815
 **Date:** 2026-06-17
 **Scope:** Shell history per-user storage. Addresses SH-O6.
 

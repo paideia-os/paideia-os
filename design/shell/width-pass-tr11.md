@@ -1,5 +1,6 @@
 # Width pass (TR#11, parser-tier)
 
+**Status:** Landed — `tools/user/libpdx-pds-parser/src/width_pass.pdx`, linked into `/bin/sh`
 **Issue:** paideia-os#2653 (R221.M3) — parent umbrella paideia-os#2485.
 **Module:** `tools/user/libpdx-pds-parser/src/width_pass.pdx` (`WidthPass`).
 **Substrate:** `tools/user/libpdx-unicode-tables/src/width.pdx` R131.M5

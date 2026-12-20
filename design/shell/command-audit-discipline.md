@@ -1,5 +1,7 @@
 # Audit-log discipline for every command (R139.M3)
 
+**Status:** Partial — landed: `src/kernel/core/svc/cmd_audit.pdx` (initialised at boot, but no dispatch surface calls it); open: #2815
+
 Issue: paideia-os#2641
 Wave:  UMB-W21
 Lands: 2026-10-14

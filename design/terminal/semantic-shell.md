@@ -1,6 +1,6 @@
 # PaideiaOS — Semantic Queryable Shell
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: pipe-edge boundary records, TAB completion and terminal-graphics detection in `/bin/sh`, with the language front end unlinked in `tools/user/libpdx-pds-parser`; open: #2815
 **Date:** 2026-06-17
 **Scope:** Architectural specification of the PaideiaOS semantic queryable shell mandated by pillar 8 and E12. Covers the three-sub-language design (typed pipelines + embedded Datalog + lambda expressions), the unified type system across them, the Q13 hybrid serialization (in-process by-reference + boundary-serialized), the Datalog evaluator over the FS's typed name-resolution graph, functor-typed command modules, the interactive REPL, rich rendering via the Kitty graphics protocol with text fallback, native Unicode handling (E13), and foreign-command execution via the WASM jail (Q9).
 

@@ -1,5 +1,7 @@
 # Context-tracking lexer (R221.M4)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/ctx_lexer.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Upstream: paideia-os#2485 (R221 parser-tier Unicode + lexer umbrella),
 paideia-os#2654 (R221.M4 THIS landing). Substrate:
 

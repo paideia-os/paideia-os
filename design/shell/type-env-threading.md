@@ -1,5 +1,7 @@
 # Type-environment threading (R229.M3)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/type_env.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Issue: paideia-os#2721
 Wave:  UMB-W30
 Lands: 2026-10-15

@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Mouse Interaction
 
-**Status:** Draft v0.1
+**Status:** Open — #2854
 **Date:** 2026-06-17
 **Scope:** Mouse interaction in the REPL. Addresses SH-O10.
 

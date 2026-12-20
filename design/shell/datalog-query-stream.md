@@ -1,5 +1,6 @@
 # Streamed Datalog results and per-query fingerprints (R226.M10, R226.M11)
 
+**Status:** Landed — 2c5f6f09
 **Issues:** paideia-os#2701 (M10), paideia-os#2702 (M11); umbrella #2490.
 **Code:** `tools/user/libpdx-pds-parser/src/datalog_stream.pdx` (module `DatalogStream`),
 `src/datalog_fingerprint.pdx` (module `DatalogFingerprint`).

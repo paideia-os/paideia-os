@@ -1,5 +1,7 @@
 # Raw-mode TTY substrate (R127.M3)
 
+**Status:** Superseded by `design/user/syscall-table.md`. Raw mode shipped as syscall 148 `tty_mode`, held by one task at a time (`src/kernel/core/tty/read.pdx`), not as a flag on the shell session.
+
 Issue: paideia-os#2599
 Wave:  UMB-W14
 Lands:  2026-10-13

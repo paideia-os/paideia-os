@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: D8 Advanced Semantic-Shell Features
 
-**Status:** Draft v0.1 (phase 3+)
+**Status:** Open — #2855
 **Date:** 2026-06-17
 **Scope:** Phase 3+ advanced features for the semantic shell (D8 from feature inventory). Addresses SH-O8.
 

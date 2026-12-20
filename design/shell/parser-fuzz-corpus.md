@@ -1,5 +1,7 @@
 # Parser fuzz corpus — R221.M7
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/fuzz_harness.pdx` (no corpus, and nothing runs it); open: #2815
+
 Parent: paideia-os#2485. Milestone: paideia-os#2657.
 
 ## Scope

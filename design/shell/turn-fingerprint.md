@@ -1,5 +1,7 @@
 # Per-turn wire fingerprint (R229.M10)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/turn_fingerprint.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Issue: paideia-os#2728
 Umbrella: paideia-os#2493 (R229 REPL evaluator)
 Wave:  131

@@ -1,5 +1,7 @@
 # Shell job-control substrate (R229.M4)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/job_control.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Issue:        paideia-os#2722
 Umbrella:     paideia-os#2493 (R229 REPL evaluator)
 Wave:         125 (first arm)

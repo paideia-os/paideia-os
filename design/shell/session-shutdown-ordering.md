@@ -1,5 +1,7 @@
 # Multi-session shutdown ordering (R139.M4)
 
+**Status:** Partial — landed: `src/kernel/core/svc/session_shutdown.pdx` (no shutdown path calls it); open: #2815
+
 > paideia-os `#2642` · Wave UMB-W22 · landing: `src/kernel/core/svc/session_shutdown.pdx`
 
 This document captures the design behind the **wholesale** shutdown

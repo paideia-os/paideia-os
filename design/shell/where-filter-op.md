@@ -1,5 +1,7 @@
 # `where` / `filter` / `by` combinator — R223.M3
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/filter_op.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Parent: paideia-os#2487. Milestone: paideia-os#2668.
 
 ## Scope

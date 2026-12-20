@@ -1,5 +1,7 @@
 # Datalog-queryable history fact store (R127.M7)
 
+**Status:** Partial — landed: `src/kernel/core/svc/history_facts.pdx` (initialised at boot, but nothing creates a shell session); open: #2815
+
 Issue: paideia-os#2603
 Wave:  UMB-W18
 Lands: 2026-10-14

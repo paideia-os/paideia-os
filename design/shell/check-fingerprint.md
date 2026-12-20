@@ -1,5 +1,7 @@
 # Per-turn type-check fingerprint (R225.M10)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/check_fingerprint.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Issue:    paideia-os#2691
 Umbrella: paideia-os#2489 (R225 typechecker)
 Wave:     133

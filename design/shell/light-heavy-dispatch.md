@@ -1,6 +1,6 @@
 # PaideiaOS — Shell: Light vs Heavy Dispatch (R222.M6)
 
-**Status:** Draft v0.1 — landed Wave 123
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/dispatch_mode.pdx` (not linked into `/bin/sh`, no test); open: #2815
 **Date:** 2026-10-15
 **Scope:** Load-time dispatch-mode classifier for the semantic shell.
 At every REPL dispatch the framework reads a command's declared

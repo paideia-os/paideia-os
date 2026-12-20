@@ -1,6 +1,6 @@
 # PaideiaOS — Semantic Shell: Language-Surface Materialization Plan
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: R220 in paideia-as v0.36.12 and R221–R229 as `tools/user/libpdx-pds-parser` modules, few of them linked into `/bin/sh`; open: #2815
 **Date:** 2026-09-23
 **Scope:** The language-surface half of a comprehensive plan to move
 `design/terminal/semantic-shell.md` (the 12 SH-D decisions) from

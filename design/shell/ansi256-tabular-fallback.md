@@ -1,5 +1,7 @@
 # ANSI-256 tabular fallback renderer (R129.M3)
 
+**Status:** Partial — landed: `src/kernel/core/term/ansi256_table.pdx` (no caller outside `core/term`); open: #2815
+
 Issue: paideia-os#2606
 Wave:  UMB-W17
 Lands: 2026-10-13

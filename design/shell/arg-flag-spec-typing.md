@@ -1,5 +1,7 @@
 # ArgSpec + FlagSpec typing — R222.M4
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/arg_flag_spec.pdx` (not linked into `/bin/sh`; only flag-spec parsing is tested); open: #2815
+
 Parent: paideia-os#2486 (R222 cmd-functor umbrella).
 Milestone: paideia-os#2661.
 Wave: 119 (follows Wave 118 which landed R222.M3 FunctorInstance).

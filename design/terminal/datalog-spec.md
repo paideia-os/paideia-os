@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Datalog Dialect Specification
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/shell/datalog-parser.md`. The shipped parser spells logic variables in upper case instead of `?x`, and rule firing (`_de_fire_rules_round`) is still a stub.
 **Date:** 2026-06-17
 **Scope:** Concrete syntax for the embedded Datalog sub-language in the semantic shell. Addresses SH-O1.
 

@@ -1,5 +1,7 @@
 # Pipeline stage runtime: producer pacing and stage fingerprints (R223.M8, R223.M9)
 
+**Status:** Landed — 2c5f6f09
+
 Parent: paideia-os#2487. Milestones: paideia-os#2673 (M8), paideia-os#2674 (M9).
 Code: `tools/user/libpdx-pds-parser/src/pipeline_pacer.pdx`, `src/pipeline_stage_fp.pdx`.
 

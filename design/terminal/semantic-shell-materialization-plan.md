@@ -1,6 +1,6 @@
 # PaideiaOS — Semantic Shell Materialization Plan (osarch half)
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: R119–R141 substrates under `src/kernel/core/{shell,svc,term,pds,wasi}`, mostly without a caller; open: #2815, #2842
 **Date:** 2026-09-23
 **Author:** osarch (system-architecture half; a companion softarch document lands
 in parallel covering parser + type-checker + Datalog evaluator + lambda
@@ -25,7 +25,7 @@ R138, R140 for the language-surface work.
 ## 1. Executive summary
 
 The PaideiaOS semantic shell is specified in exhaustive detail across 15
-design documents and 12 SH-D decisions, but the running system today does
+design documents and 12 SH-D decisions, but the running system on 2026-09-23 did
 not implement any of it. `src/user/shell.pdx` (373 lines) plus
 `src/user/dispatch.pdx` (1996 lines) is a POSIX-shaped tokenizer + builtin
 table + fork/execve dispatcher with a half-working redirect scan and a

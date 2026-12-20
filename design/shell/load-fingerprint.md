@@ -1,5 +1,7 @@
 # Per-script-load fingerprint (R227.M8)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/load_fingerprint.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Issue: paideia-os#2710
 Umbrella: paideia-os#2491 (R227 pds container / loader)
 Wave:  134

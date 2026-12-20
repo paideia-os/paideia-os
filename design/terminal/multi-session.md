@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: Multi-Session Interaction
 
-**Status:** Draft v0.1
+**Status:** Partial — landed: `src/kernel/core/svc/env_sharing.pdx` and `history_segmentation.pdx`, with no session to act on; open: #2815
 **Date:** 2026-06-17
 **Scope:** Multi-session conflict semantics — when two sessions modify the same FS file. Addresses SH-O9.
 

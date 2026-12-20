@@ -1,5 +1,7 @@
 # Raster output paths: Sixel fallback, inline plots, kitty-probe (R129.M6-M8)
 
+**Status:** Landed — 2c5f6f09, smoke `boot_r129_kitty_probe`
+
 Issues: #2609 (M6), #2610 (M7), #2611 (M8). Umbrella #2478.
 
 ## Where the code is

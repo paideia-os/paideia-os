@@ -1,5 +1,7 @@
 # Shell history storage substrate (R127.M4)
 
+**Status:** Partial — landed: `src/kernel/core/svc/shell_history.pdx` (initialised at boot, but nothing creates a shell session); open: #2815
+
 Issue: paideia-os#2600
 Wave:  UMB-W15
 Lands: 2026-10-13

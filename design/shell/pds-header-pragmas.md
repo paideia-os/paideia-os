@@ -2,7 +2,7 @@
 
 **Issue:** paideia-os#2703 (UMB-W25 R227.M1)
 **Code:** `src/kernel/core/pds/header_pragma.pdx`
-**Status:** M1 landed; M2+ planned.
+**Status:** Partial — landed: the four M1 pragmas (`src/kernel/core/pds/header_pragma.pdx`), with no caller; import, export and depends are not parsed there; open: #2815
 
 ## 1. What a header pragma is, and why
 

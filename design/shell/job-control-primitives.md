@@ -1,5 +1,7 @@
 # Shell job-control primitives (R127.M5)
 
+**Status:** Partial — landed: `src/kernel/core/svc/shell_jobs.pdx` (initialised at boot, but nothing creates a shell session); open: #2815
+
 Issue:        paideia-os#2601
 Wave:         UMB-W16
 Lands:        2026-10-13

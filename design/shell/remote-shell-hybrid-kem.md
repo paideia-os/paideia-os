@@ -1,11 +1,12 @@
 # Remote-shell hybrid-KEM handshake (R137.M2)
 
+**Status:** Partial — landed: ML-KEM-768 only (`src/kernel/core/svc/remote_shell_handshake.pdx`), with no caller and no X25519 half; open: #2842
 **Issue:** paideia-os#2634 (umbrella #2482).
 **Milestone:** R137.M2 — "Hybrid-KEM handshake".
 **Scope posture:** **SPLIT.** M2 lands ML-KEM-768-only (reduced security:
 PQ-safe but **not** forward-secure in the strong hybrid sense); M3-split
 widens to X25519 + ML-KEM-768 once the X25519 FFI thunk lands in paideia-as.
-**Follow-up:** `paideia-as#<X25519-FFI>` (file at submission; must land
+**Follow-up:** `paideia-as#1642` (file at submission; must land
 before M3-split can proceed).
 
 **Related:** `design/shell/remote-shell-daemon.md` (R137.M1 substrate);
@@ -486,7 +487,7 @@ authentication.
 
 ## 11  Follow-up tickets (filed with M2 landing)
 
-- `paideia-as#<X25519-FFI>` — Expose
+- `paideia-as#1642` — Expose
   `paideia_crypto_x25519_scalarmult(sk, pk, out) -> i64` and
   `paideia_crypto_x25519_public_from_secret(sk, out) -> i64` thunks
   over the existing Rust `curve::x25519` module. Pattern mirrors

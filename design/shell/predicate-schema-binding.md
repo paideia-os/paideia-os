@@ -1,5 +1,6 @@
 # Predicate types from the schema registry (R225.M3)
 
+**Status:** Landed — 2c5f6f09
 **Issue:** paideia-os#2684 (umbrella #2489).
 **Code:** `tools/user/libpdx-pds-parser/src/pred_schema.pdx` (module `PredSchema`).
 **Test:** `tools/user/libpdx-pds-parser/tests/test_pred_schema.pdx`, a 30-query corpus.

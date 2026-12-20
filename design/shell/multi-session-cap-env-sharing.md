@@ -1,6 +1,6 @@
 # Multi-session capability-environment sharing
 
-**Status:** draft (Wave UMB-W23 R139.M5, paideia-os#2643).
+**Status:** Partial — landed: `src/kernel/core/svc/env_sharing.pdx` (`_es_init` has no caller and nothing creates a shell session); open: #2815
 **Owner:** softarch (umbrella-decomp AISSUE discipline).
 **Design doc for:** `src/kernel/core/svc/env_sharing.pdx`.
 **Related substrates:**

@@ -1,5 +1,7 @@
 # Unified AST sum type (R221.M5)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/ast.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Upstream: paideia-os#2485 (R221 parser-tier Unicode + lexer umbrella),
 paideia-os#2655 (R221.M5 THIS landing). Substrate:
 

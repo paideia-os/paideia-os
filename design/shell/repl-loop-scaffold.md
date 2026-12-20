@@ -1,5 +1,7 @@
 # REPL evaluator loop scaffold (R229.M1)
 
+**Status:** Partial — landed: `src/kernel/core/shell/repl_loop.pdx` (initialised at boot, but nothing calls `_rl_tick`); open: #2815
+
 Issue: paideia-os#2719
 Wave:  UMB-W28
 Lands: 2026-10-14

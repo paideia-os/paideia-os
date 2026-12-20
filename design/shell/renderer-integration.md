@@ -1,5 +1,7 @@
 # Renderer integration (R229.M9)
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/renderer.pdx`, of which `/bin/sh` uses the capability record only; open: #2815
+
 Issue: paideia-os#2727
 Wave:  129
 Lands: 2026-10-15

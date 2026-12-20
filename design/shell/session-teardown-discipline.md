@@ -1,5 +1,7 @@
 # Shell session teardown discipline (R127.M6)
 
+**Status:** Partial — landed: `_shell_session_teardown_notify`, called by `sys_exit`, but nothing creates a shell session; open: #2815
+
 Issue:        paideia-os#2602
 Wave:         UMB-W17
 Lands:        2026-10-13

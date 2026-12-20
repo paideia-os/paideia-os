@@ -1,6 +1,6 @@
 # PaideiaOS — Terminal: `.pds` Script Format
 
-**Status:** Draft v0.1
+**Status:** Superseded by `design/shell/pds-header-pragmas.md`. The shipped header syntax is `#pragma pds …`, and nothing shipped loads a `.pds` file.
 **Date:** 2026-06-17
 **Scope:** Detailed specification of the `.pds` script file format. Addresses SH-O7.
 

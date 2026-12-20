@@ -1,5 +1,7 @@
 # Functor instantiation at REPL prompt — R222.M3
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/functor_instance.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Parent: paideia-os#2486. Milestone: paideia-os#2660.
 
 ## Scope

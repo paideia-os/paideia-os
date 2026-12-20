@@ -2,7 +2,7 @@
 
 **Issue:** paideia-os#2620 (UMB-W26 R133.M1)
 **Code:** `src/kernel/core/pds/container_reader.pdx`
-**Status:** M1 landed; M2..M5 planned.
+**Status:** Partial — landed: `src/kernel/core/pds/container_reader.pdx` and the M2–M6 modules beside it, with no caller that loads a `.pds` file; open: #2815
 
 ## 1. What a `.pds` container is, and why
 

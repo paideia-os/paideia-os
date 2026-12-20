@@ -1,5 +1,7 @@
 # Lambda as first-class pipeline value — R224.M6
 
+**Status:** Partial — landed: `tools/user/libpdx-pds-parser/src/pipeline_lambda.pdx` (not linked into `/bin/sh`, no test); open: #2815
+
 Parent: paideia-os#2488. Milestone: paideia-os#2680.
 
 ## Scope

@@ -1,6 +1,6 @@
 # PaideiaOS — Shell: Command Registry Client (R222.M5)
 
-**Status:** Draft v0.1 — landed Wave 122
+**Status:** Landed — `tools/user/libpdx-pds-parser/src/cmd_registry.pdx`, linked into `/bin/sh`
 **Date:** 2026-10-15
 **Scope:** Per-session command-registry client for the semantic shell.
 Resolves `<name> <args>...` into a `(cs_body_ref, functor_ref)` tuple

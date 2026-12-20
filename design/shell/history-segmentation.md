@@ -1,5 +1,7 @@
 # Per-session history segmentation (R139.M1)
 
+**Status:** Partial — landed: `src/kernel/core/svc/history_segmentation.pdx` (initialised at boot, but nothing creates a shell session); open: #2815
+
 Issue: paideia-os#2639
 Wave:  UMB-W20
 Lands: 2026-10-14

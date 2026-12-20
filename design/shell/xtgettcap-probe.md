@@ -1,5 +1,7 @@
 # XTGETTCAP terminal-capability probe (R129.M1)
 
+**Status:** Superseded by `design/shell/render-raster-paths.md`. `/bin/sh` detects graphics with a Kitty query plus DA1 (`kitty_probe.pdx`); this kernel probe has no caller outside `core/term`.
+
 Issue: paideia-os#2604
 Wave:  UMB-W15
 Lands: 2026-10-13
