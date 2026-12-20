@@ -48,15 +48,9 @@ sys_open path).
 
 `sys_pdxfs_fault_inject_body` refuses to arm/disarm with `-EPERM
 (0xFFFFFFFFFFFFFFF3 = -13)` whenever `_pdxfs_fault_enabled == 0`. That
-flag is set to 1 by `pdxfs_fault_enable()`, called from `kernel_main`
-immediately before `witness_r90_xrepo_010_005_pdxfs_fault_inject`.
-
-Under `PAIDEIA_BUILD_MODE=release` a future landing gates the
-`pdxfs_fault_enable()` call on `_kernel_build_mode == 0`, matching the
-"refuses to arm in release builds without the flag" wording in the
-parent-issue text. At this landing every build enables the flag at boot
-(the kernel already runs many other witness-driven diagnostics; the
-fault-inject enable is symmetric).
+flag is set to 1 by `pdxfs_fault_enable()`, which only
+`witness_r90_xrepo_010_005_pdxfs_fault_inject` calls. An image without
+witnesses (`design/kernel/image-split.md`) therefore never arms.
 
 Even in test mode, `pdxfs_fault_check_and_consume` still short-circuits
 to "not armed" when `_pdxfs_fault_enabled == 0`, so a stale arm can
@@ -115,7 +109,5 @@ Six stages:
   * Multi-class arm (bitfield of armed classes). Today a single u64
     holds the one armed class; a widening to a bitfield lands with the
     first caller that needs to force two failure classes in one op.
-  * `PAIDEIA_FAULT_INJECT=1` cmdline arg. Today `pdxfs_fault_enable()`
-    is called unconditionally from `kernel_main` in the witness site;
-    a widening that reads the kernel cmdline / build_mode gate lands
-    with the release-mode enforcement pass.
+  * `PAIDEIA_FAULT_INJECT=1` cmdline arg. Today the boot witness enables
+    the flag unconditionally.

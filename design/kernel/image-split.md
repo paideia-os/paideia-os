@@ -8,13 +8,13 @@ Profiles (P3.3, #2825) build on the mechanism below.
 
 ## 1. What `kernel_main` calls
 
-`image-split-inventory.tsv` classifies all 102 sites, in boot order: 96 witness calls, 5 inline checks and
-`pdxfs_fault_enable`, which arms a test. Production work already moved out is a `boot` row of `steps.tsv` instead.
+`image-split-inventory.tsv` classifies all 103 sites, in boot order: 98 witness calls and 5 inline checks.
+Production work already moved out is a `boot` row of `steps.tsv` instead.
 
 | class | sites | meaning |
 |---|---:|---|
-| PURE | 96 | no later production code needs it |
-| MIXED | 2 | part of it is boot initialisation that nothing else performs |
+| PURE | 98 | no later production code needs it |
+| MIXED | 1 | part of it is boot initialisation that nothing else performs |
 | PRODUCTION | 4 | the rootfs seeds: all of it is needed |
 
 The class follows from state: what the call's closure writes, and whether code reachable from the other boot
@@ -32,12 +32,12 @@ Eight calls were MIXED at first and held most of the kernel's initialisation:
 | `fd_hygiene_witness_bringup` (gone) | fills the pipe operations | `pipe_vops_init` |
 | `witness_r16_uart_rx` | enables the UART receive interrupt and routes IRQ 4 | `uart_rx_boot_init` |
 | `witness_r16_tty` | initialises the TTY and its operations | `tty_boot_init` |
-| `witness_r17_init_sched` | loads `/init`; sets the syscall MSRs, the APIC, the run queue and the idle task | slice 5 |
+| `witness_r17_init_sched` | loads `/init`; sets the syscall MSRs, the APIC, the run queue and the idle task | `init_task_load`, `process_init`, `cpu_boot_init`, `runq_init`, `idle_init` |
 
 Three PURE calls do harm that a product image must not inherit:
 
 - `witness_rpc_servers` replaces the real `_pci_devices` table with four invented devices.
-- `pdxfs_fault_enable` leaves the fault-injection syscall enabled, in release builds as well.
+- `witness_r90_xrepo_010_005_pdxfs_fault_inject` leaves the fault-injection syscall enabled, in release builds as well.
 - The spawn and crash-isolation witnesses leave service processes running and shift every later pid. The
   shell goldens pin those pids.
 
@@ -145,13 +145,15 @@ Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, p
    `firmware_boot_load`. Modes: `boot_r119_shell_fd_hygiene`, `boot_r86_relative_path`.
 4. **Console steps** (done) out of `r16_uart_rx` and `r16_tty`. The line buffer needs no step: `tty_input_release`
    loads it whole. Modes: `boot_r16_uart_rx`, `boot_r228_shell_tab`.
-5. **CPU, scheduler and init steps** out of `r17_init_sched`. Modes: `boot_r17_init`, `boot_smp`,
-   `boot_r69_smp_dispatch`, `cspace_probe`.
+5. **CPU, scheduler and init steps** (done) out of `r17_init_sched`. The table now reaches down to it, which takes in
+   the four `r90_xrepo_010` witnesses; the one that fires the faults arms them. None of slice 5's steps turns interrupts on;
+   `ps2_kbd_init` (#2883) opens one window of up to 100 ms before them.
+   Modes: `boot_r17_init`, `boot_smp`, `boot_r69_smp_dispatch`, `cspace_probe`.
 6. **Storage steps** out of `r30_platform`, which becomes segments around them: the root mount must follow the last
    fixture that resets the NVMe tables. Modes: `boot_r53_round_trip`, `boot_r55_write_e2e`, `keyd_seal_root`.
 7. **Seeds and inline blocks.** The four seeds move to `src/kernel/boot/rootfs/` without `witness` in their names;
-   `kernel_main`'s inline blocks become named steps; arming fault injection becomes a `test` row. Modes:
-   `boot_r14b_kpti`, `boot_r15_ring3`, `boot_r94_tcp_offbox`, `ksvc_tiers`.
+   `kernel_main`'s inline blocks become named steps. Modes: `boot_r14b_kpti`, `boot_r15_ring3`,
+   `boot_r94_tcp_offbox`, `ksvc_tiers`.
 8. **The product image**: `images.tsv`, the second link with gc, a size canary, and a canary that no symbol from a
    test object is present. `boot_release` moves to it and `PAIDEIA_BUILD_MODE` goes. New mode `boot_product`:
    a shell session on the product image.
