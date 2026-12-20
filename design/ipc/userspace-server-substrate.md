@@ -84,7 +84,7 @@ Endpoint (48 bytes, cache-line-aligned)
   +3    u8  flags                 (bit 0 = has_pending_msg,
                                    bit 1 = has_pending_reply)
   +4    u32 reserved
-  +8    u64 owner_tcb             (pointer to receiver's TCB, NULL until bound)
+  +8    u64 receiver              (TCB inside ipc_recv on it, 0 for none)
   +16   u64 payload_buf_pa        (4 KiB page holding the current in-flight message)
   +24   u64 pending_hdr           (8-byte header of the message in payload_buf_pa)
   +32   u64 waiter_tcb            (TCB blocked on this endpoint's recv, NULL if none)
@@ -539,9 +539,17 @@ and, on receipt, the badge of the row it was sent on (`src/kernel/core/ipc/ipc_x
   except from a `CS_PRIVATE` caller (`-EINVAL`) and to a fresh endpoint (2, no such endpoint).
 - **Fresh endpoints.** An `_init_caps` endpoint entry whose id is `EP_FRESH_ID` gets an endpoint from `EP_FRESH_LO`
   up, rooted at the minted row (endpoint row +4). Revoking the root ends it: moves queued on it are revoked,
-  every other row naming it is cleared, and the id is freed (`endpoint_cap_revoke_slot`).
+  every other row naming it is cleared, and the id is freed (`endpoint_cap_revoke_slot`). A receiver inside
+  `ipc_recv` on it answers `-ECONNRESET`: the revoke moves the id's epoch (`IPC_TRANSIT_EPOCH`), which the
+  receiver read before it claimed, and flags a wake that `pet_ring_dead_wake` drains (`endpoint_torn_wake`),
+  since the revoke runs where it may not wake.
 - **Transit.** Per endpoint, `_ipc_transit` holds the queued message's words and badge; a take moves them to a
   taken half, which the recv path spends at once. A sender claims the slot with one CAS before it writes.
+- **One receiver.** `ipc_recv` claims the endpoint (`ENDPOINT_OFF_RECEIVER`) by CAS for the whole call, so the
+  waiter slot and the taken half have one owner; a second task's `ipc_recv` gets `-EBUSY`. A per-receiver taken
+  half was the alternative; it would leave two takers racing on one message and two waiters on one slot.
+  A task is never killed inside `ipc_recv` (exits and fault kills are self-initiated); a kill of a parked
+  receiver must clear its claim, or the endpoint answers `-EBUSY` for good.
 
 ## 5. M3 — Server-process model
 

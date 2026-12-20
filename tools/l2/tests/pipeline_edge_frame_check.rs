@@ -33,7 +33,7 @@ macro_rules! unreachable_kernel_fns {
 unreachable_kernel_fns!(
     pe_row_role, pe_row_valid, pet_ring_free, pet_ring_mode, pet_ring_pop, pet_ring_push, pet_ring_set_mode,
     pet_ring_valid, pet_row_read_ring_id, phys_free, pipe_edge_bind_byrow, pipeline_edge_free,
-    pipeline_edge_row_of_slot, sched_wake_kind, slot_cap_ring_reset,
+    pipeline_edge_row_of_slot, sched_wake_kind, slot_cap_ring_reset, endpoint_torn_wake,
 );
 #[no_mangle]
 #[allow(non_upper_case_globals)]

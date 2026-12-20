@@ -63,7 +63,7 @@ The endpoint table is 128 fixed rows of 48 bytes each in `.bss` (`src/kernel/cor
 | Offset | Field | Purpose |
 |---|---|---|
 | +0 | `id`(u16) / `in_use`(u8) / `flags`(u8) / reserved(u32) | liveness + redundant id |
-| +8 | `owner_tcb` | receiver TCB pointer (unused at R20b) |
+| +8 | `receiver` | TCB inside `ipc_recv` on it, 0 for none |
 | +16 | `payload_buf_pa` | bound 1:1 by id to a 4 KiB page in `_ipc_payload_arena` |
 | +24 | `pending_hdr` | doubles as the full/empty discriminator — 0 = empty |
 | +32 | `waiter_tcb` | TCB parked in `sched_block` on this endpoint's recv |

@@ -73,7 +73,8 @@ A subsystem that wakes one known task keeps a slot instead of a wait key: the UA
 endpoint `waiter_tcb`, the TCP recv and accept tables, and `_poll_waiter_tcb`.
 
 - **Register:** the waiter writes its TCB into the slot. Single-waiter slots register with
-  `lock cmpxchg` against 0; a second waiter gets `-EAGAIN`.
+  `lock cmpxchg` against 0; a second waiter gets `-EAGAIN`. The endpoint's slot is guarded by the
+  receive claim taken before it (`ENDPOINT_OFF_RECEIVER`), so a second receiver gets `-EBUSY`.
 - **Take:** the waker takes the slot with `xchg`, so two wakers cannot both wake one registration.
 - **Unregister:** the waiter drops its own registration with `sched_waiter_clear`, a compare-and-clear
   against its own TCB, so it cannot erase a newer one.

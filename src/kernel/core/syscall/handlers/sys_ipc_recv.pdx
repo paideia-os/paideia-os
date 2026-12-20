@@ -1,230 +1,113 @@
-// src/kernel/core/syscall/handlers/sys_ipc_recv.pdx — R20b.M3-001 (#1558)
-// sys_ipc_recv body — blocking receive on an IPC endpoint (sysno 40).
+// sys_ipc_recv_body: blocking receive on an IPC endpoint (sysno 40; design/ipc/userspace-server-substrate.md
+// §4.3, §4.6). The dispatch shim owns the cap gate and passes the endpoint id; this body owns drain, block and retry.
 //
-// Design context
-// --------------
-// First sub-issue of the R20b.M3 (server-process model) branch; opens M3
-// on top of the M2 primitives that landed in R20b.M2-002 (pending-msg
-// helpers) and R20b.M2-003 (KPTI-safe user<->kernel payload bounce).
-//
-// Per design/ipc/userspace-server-substrate.md §4.3 recv steps 1..6 and
-// §5.1 (sysno 40) + §5.2 (blocking-receive scheduler hook):
-//
-//   1. Cap-lookup + rights-gate (R_IPC_READ | R_IPC_INVOKE) on the caller's
-//      endpoint cap slot.
-//   2. If endpoint has no pending message: register as its waiter and park
-//      (§Wait protocol below); on resume retry.
-//   3. Otherwise: bounce hdr + payload out to the caller's user VAs via
-//      user_bounce_recv (which internally does endpoint_take_pending +
-//      user_write_bytes_via_walk); return payload_len.
-//
-// Layer split
-// -----------
-// This body implements steps (2)..(6) — the endpoint-level drain-or-block
-// logic. Step (1) — cap-lookup + rights-gate — lives in the dispatch shim
-// (syscall/dispatch.pdx §dispatch_ipc_recv) so the body stays testable in
-// isolation from a boot witness that pre-mints the endpoint kernel-side
-// and passes a raw endpoint_id. This mirrors the layering the R16.M3
-// KPTI sweep pinned for sys_read / sys_write: dispatch owns the trust
-// boundary (user_ptr_ok + cap gate), the body owns the substrate logic
-// (fd_get / vfs_read / offset advance | endpoint drain / block / retry).
-//
-// At R20b.M3-001 the dispatch-side cap-lookup is a SCAFFOLD (see the M3-001
-// witness constraint in the sub-issue task: userspace has not yet been
-// seeded any endpoint caps — R20b.M4 lands loader_seed_caps). The shim
-// currently treats its first arg as a raw endpoint_id; the cap-check gate
-// is exercised by a separate syscall-shim smoke once M4 makes real caps
-// reachable from ring-3.
-//
-// Argument shape (SysV)
-// ---------------------
-//   rdi = endpoint_id      (u64, valid iff < 128 == ENDPOINT_TABLE_SLOTS)
-//   rsi = user_hdr_va      (u64 — caller's 8-byte hdr sink)
-//   rdx = user_payload_va  (u64 — caller's payload sink)
-//   rcx = user_payload_max (u64 — cap on payload bytes copied out)
-//   -> rax:
-//        [0, 4088]                    == payload_len (bytes available; user's
-//                                        copy may have been short if
-//                                        user_payload_max < payload_len)
-//        0xFFFFFFFFFFFFFFF2 (-EFAULT) == walker rejected a user VA OR endpoint
-//                                        id resolved to a freed row mid-flight
-//        0xFFFFFFFFFFFFFFF7 (-EBADF)  == endpoint_id out of range / not live
-//                                        at initial lookup
-//
-// The empty-endpoint path takes one park per wake; sub-issues M3-002 (sys_ipc_send) provide the wake source
-// (endpoint.waiter_tcb -> sched_wake). At R20b.M3-001 no producer exists,
-// so the empty path is present but not driven by the boot witness (the
-// witness pre-loads a pending message via endpoint_write_pending so the
-// drain path fires on the first try). Documented in the M3-001 sub-issue's
-// acceptance criteria as testable by a future send-wakeup fixture.
-//
-// Wait protocol
-// -------------
-// Register in endpoint.waiter_tcb (row +32) and TCB wait_endpoint_id (+120), sched_wait_prepare,
-// re-check dead/full, then commit or cancel (design/kernel/sched-wait.md). The sender takes the
-// slot with xchg after publishing; we drop our own registration by compare-and-clear, and loop.
-//
-// Effects / capabilities
-// ----------------------
-// !{mem, sysreg} @{cap, sched}:
-//   mem     — reads/writes the endpoint row, TCB, and user-mapped pages
-//             via the walker (transitively through user_bounce_recv);
-//             the park mutates the runqueue.
-//   sysreg  — sched_wait_commit calls sched_switch_r15 which touches CR3 on
-//             switching between tasks with distinct user_pml4s (though
-//             at R20b.M3-001 no ring-3 caller invokes this yet — the
-//             widening matches syscall_dispatch's own widening in
-//             dispatch.pdx §syscall_dispatch).
-//   cap     — future dispatch-shim cap-lookup (M4).
-//   sched   — sched_wait_prepare / sched_wait_commit require @{sched}.
-//
-// Cross-references
-// ----------------
-//   design/ipc/userspace-server-substrate.md §4.3, §5.1, §5.2
-//   src/kernel/core/ipc/endpoint_table.pdx (endpoint_lookup, endpoint_is_full)
-//   src/kernel/core/ipc/user_bounce.pdx (user_bounce_recv)
-//   src/kernel/core/sched/sched_wait.pdx (wait protocol)
-//   src/kernel/core/sched/state.pdx (TASK_STATE_WAITING_IPC, TASK_OFF_WAIT_ENDPOINT_ID)
+// Wait protocol (design/kernel/sched-wait.md): claim the endpoint (row +8, one receiver at a time, else -EBUSY),
+// register in its waiter slot (row +32) and TCB +120, prepare, re-check epoch, dead and full, then commit or cancel.
+// The epoch is read before the claim, so a root revoke that ends the endpoint, even one whose id is reused at
+// once, turns the next retry into -ECONNRESET (endpoint_cap_revoke_slot, endpoint_torn_wake).
 
 module SysIpcRecv = structure {
 
-  // ============================================================================
-  // Result-code sentinels — mirror the sys_read / sys_write handler taxonomy
-  // (Linux-style negative-errno u64s) so a caller can `sar rax, 63` sign-test
-  // + branch identically to any other syscall. Kept as literals rather than
-  // cross-module refs (paideia-as does not resolve cross-module `let`
-  // constants at parse time — see endpoint_table.pdx §PENDING_PAYLOAD_MAX_BYTES).
-  // ============================================================================
+  pub let SYS_IPC_RECV_ERR_EFAULT   : u64 = 0xFFFFFFFFFFFFFFF2   // -14
+  pub let SYS_IPC_RECV_ERR_EBADF    : u64 = 0xFFFFFFFFFFFFFFF7   // -9
+  pub let SYS_IPC_RECV_ERR_EBUSY    : u64 = 0xFFFFFFFFFFFFFFF0   // -16: another task is receiving on it
+  // -ECONNRESET, not -EBADF: the handle named a real endpoint whose server is gone or whose root was revoked, so
+  // the client should reconnect (sys_svc_lookup) rather than give up on a bad handle.
+  pub let SYS_IPC_RECV_ERR_CHANDEAD : u64 = 0xFFFFFFFFFFFFFF98   // -104
 
-  pub let SYS_IPC_RECV_ERR_EFAULT : u64 = 0xFFFFFFFFFFFFFFF2   // -14
-  pub let SYS_IPC_RECV_ERR_EBADF  : u64 = 0xFFFFFFFFFFFFFFF7   // -9
-
-  // R29.M7-005 (#1048): ChannelDead. The endpoint's serving driver died
-  // (or was restarted); the channel will never carry another message.
-  //
-  // -ECONNRESET (104) rather than a bespoke code: it is already the
-  // POSIX meaning of "the peer went away mid-conversation", it is
-  // distinct from this handler's -EFAULT (14) and -EBADF (9), and code
-  // ported from a POSIX-shaped world handles it correctly by accident.
-  //
-  // Distinct from -EBADF on purpose. -EBADF means "your handle names
-  // nothing" — the row was freed and the client should give up on it.
-  // ChannelDead means "your handle named a real endpoint whose server
-  // is gone" — the client should re-connect through sys_svc_lookup and
-  // will be minted a capability to the restarted driver's FRESH
-  // endpoint. Conflating them would leave a client unable to tell
-  // "reconnect" from "you have a bug".
-  pub let SYS_IPC_RECV_ERR_CHANDEAD : u64 = 0xFFFFFFFFFFFFFF98 // -104
-
-  // Sentinel from endpoint_take_pending (endpoint_table.pdx §PENDING_TAKE_EMPTY)
-  // and its user_bounce_recv wrapper (user_bounce.pdx §BOUNCE_RECV_EMPTY).
-  pub let SYS_IPC_RECV_EMPTY_MARK : u64 = 0xFFFFFFFFFFFFFFFF
-
-  // ==========================================================================
-  // sys_ipc_recv_body(id, user_hdr_va, user_payload_va, user_payload_max) -> u64
-  //
-  // SysV ABI: rdi=id, rsi=user_hdr_va, rdx=user_payload_va, rcx=user_payload_max
-  //        -> rax = payload_len [0..4088] OR sentinel per file header.
-  //
-  // Register plan (5-push callee-save prologue aligns rsp %16 == 0 for
-  // nested calls; entry rsp %16 == 8 SysV; 5*8=40; 8+40=48; 48%16=0):
-  //   rbx = endpoint id                 (survives every nested call)
-  //   r12 = user_hdr_va                 (survives across the retry loop)
-  //   r13 = user_payload_va             (survives across the retry loop)
-  //   r14 = user_payload_max            (survives across the retry loop)
-  //   r15 = scratch (endpoint row PA across the wait-slot install)
-  // ==========================================================================
-
+  // sys_ipc_recv_body(id, user_hdr_va, user_payload_va, user_payload_max) -> payload_len or -errno.
   pub let sys_ipc_recv_body : (u64, u64, u64, u64) -> u64 !{mem, sysreg} @{cap, sched} =
     fn (id: u64) (user_hdr_va: u64) (user_payload_va: u64) (user_payload_max: u64) -> unsafe {
       effects: {mem, sysreg},
       capabilities: {cap, sched},
-      justification: "ChannelDead gate, then drain through user_bounce_recv, else park on the endpoint and retry. A residual message in a dead endpoint is never delivered.",
+      justification: "Every path that took the claim leaves through its release. A dead or torn-down endpoint delivers nothing, a message already taken included. rbx = id, r12 = hdr va, r13 = payload va, r14 = payload max, r15 = row.",
       block: {
         push rbx;
         push r12;
         push r13;
         push r14;
         push r15;
-        sub rsp, 16;                           // [0] IPC_RECV_V2 asked, [8] payload_len
+        sub rsp, 32;                           // [0] IPC_RECV_V2 asked, [8] payload_len then result, [16] epoch
 
         mov rbx, rdi;
-        and rbx, 0xFFFF;                       // rbx = id; [63:32] may carry the row's badge
-        mov r12, rsi;                          // r12 = user_hdr_va
-        mov r13, rdx;                          // r13 = user_payload_va
+        and rbx, 0xFFFF;                       // [63:32] may carry the row's badge
+        mov r12, rsi;
+        mov r13, rdx;
         mov rax, rcx;
         shr rax, 32;                           // IPC_RECV_V2_SH
         and rax, 1;
         mov [rsp + 0], rax;
         mov r14, rcx;
-        and r14, 0xFFFFFFFF;                   // r14 = user_payload_max
+        and r14, 0xFFFFFFFF;
+
+        mov rdi, rbx;
+        call endpoint_epoch;
+        mov [rsp + 16], rax;
+        mov rdi, rbx;
+        call endpoint_lookup;
+        cmp rax, 0;
+        je  sys_ipc_recv_done_ebadf;
+        mov rdx, rax;
+        mov rcx, [rip + _current_tcb];
+        xor eax, eax;
+        lock_cmpxchg [rdx + 8], rcx;           // ENDPOINT_OFF_RECEIVER: empty -> us
+        jne sys_ipc_recv_busy;
 
       sys_ipc_recv_retry:
-        // ---- R29.M7-005 (#1048): ChannelDead gate, BEFORE the drain ----
-        // Two clients arrive here. One was parked below
-        // when its driver died; driver_restart_reap_endpoints latched
-        // the endpoint dead and woke it, and this test is what turns
-        // that wake into an error return instead of a trip straight
-        // back into the block path with no wake source left. The other
-        // simply called recv on an endpoint that was already dead, and
-        // returns without ever blocking.
-        //
-        // The test precedes user_bounce_recv deliberately. A residual
-        // message sitting in a dead endpoint was published by a driver
-        // incarnation that no longer exists and whose authority has
-        // been revoked; delivering it would let a client act on a reply
-        // from a server that is gone. A dead channel delivers nothing.
-        mov rdi, rbx;                          // arg0 = id
-        call endpoint_is_dead;
+        mov rdi, rbx;
+        call endpoint_epoch;
+        mov rcx, [rsp + 16];
+        cmp rax, rcx;
+        jne sys_ipc_recv_chandead;
+        mov rdi, rbx;
+        call endpoint_is_dead;                 // a residual message from a dead server is never delivered
         cmp rax, 0;
-        jne sys_ipc_recv_done_chandead;
+        jne sys_ipc_recv_chandead;
 
-        // ---- Try to drain via the KPTI-safe bounce primitive ----
-        mov rdi, rbx;                          // arg0 = id
-        mov rsi, r12;                          // arg1 = user_hdr_va
-        mov rdx, r13;                          // arg2 = user_payload_va
-        mov rcx, r14;                          // arg3 = user_payload_max
-        call user_bounce_recv;
-        // rax = payload_len [0..4088] OR BOUNCE_RECV_EMPTY (-1) OR
-        //       BOUNCE_RECV_ERR_EFAULT (-EFAULT = 0xFFFFFFFFFFFFFFF2).
-
-        // ---- Propagate -EFAULT immediately (walker rejected user VA) ----
-        mov r10, 0xFFFFFFFFFFFFFFF2;           // BOUNCE_RECV_ERR_EFAULT
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, r13;
+        mov rcx, r14;
+        call user_bounce_recv;                 // payload_len, BOUNCE_RECV_EMPTY or -EFAULT
+        mov r10, 0xFFFFFFFFFFFFFFF2;           // -EFAULT
         cmp rax, r10;
-        je  sys_ipc_recv_done_efault;
-
-        // ---- Empty? Fall through to the block path ----
-        mov r10, 0xFFFFFFFFFFFFFFFF;           // BOUNCE_RECV_EMPTY (-1)
+        je  sys_ipc_recv_efault;
+        mov r10, 0xFFFFFFFFFFFFFFFF;           // BOUNCE_RECV_EMPTY
         cmp rax, r10;
         je  sys_ipc_recv_block;
 
-        // ---- Got a message: its transfers and badge go out with it ----
         mov [rsp + 8], rax;
+        mov rdi, rbx;
+        call endpoint_epoch;
+        mov rcx, [rsp + 16];
+        cmp rax, rcx;
+        jne sys_ipc_recv_chandead;             // the teardown released what the take carried
         mov rdi, rbx;
         mov rsi, r12;
         mov rdx, [rsp + 0];
         call ipc_xfer_deliver;                 // 0 or -EFAULT
         cmp rax, 0;
-        jne sys_ipc_recv_done;
+        jne sys_ipc_recv_release;
         mov rax, [rsp + 8];
-        jmp sys_ipc_recv_done;
+        jmp sys_ipc_recv_release;
 
       sys_ipc_recv_block:
-        // ---- Endpoint lookup (row addr in rax; NULL means bad id) ----
-        mov rdi, rbx;                          // arg0 = id
-        call endpoint_lookup;                  // rax = row PA or 0
+        mov rdi, rbx;
+        call endpoint_lookup;
         cmp rax, 0;
-        je  sys_ipc_recv_done_ebadf;
-        mov r15, rax;                          // r15 = row PA (survives)
-
-        // ---- Register on the endpoint (row +32, TCB +120), prepare, re-check, park ----
-        // A send or a death that lands after the re-check finds us PREPARED (sched-wait.md).
+        je  sys_ipc_recv_gone;
+        mov r15, rax;
         mov r11, [rip + _current_tcb];
         mov [r15 + 32], r11;                   // ENDPOINT_OFF_WAITER_TCB
-        mov_w [r11 + 120], rbx;                // TASK_OFF_WAIT_ENDPOINT_ID
+        mov_w [r11 + 120], rbx;                // TASK_OFF_WAIT_ENDPOINT_ID: endpoint_torn_wake finds us by it
         xor rdi, rdi;
         xor rsi, rsi;
         call sched_wait_prepare;
+        mov rdi, rbx;
+        call endpoint_epoch;
+        mov rcx, [rsp + 16];
+        cmp rax, rcx;
+        jne sys_ipc_recv_cancel;
         mov rdi, rbx;
         call endpoint_is_dead;
         cmp rax, 0;
@@ -238,39 +121,58 @@ module SysIpcRecv = structure {
       sys_ipc_recv_cancel:
         call sched_wait_cancel;
 
-      sys_ipc_recv_unregister:
-        // Drop our registration unless a waker took it; the row may be gone after a restart.
+      sys_ipc_recv_unregister:                 // drop our registration unless a waker took it; the row may be gone
         mov rdi, rbx;
         call endpoint_lookup;
         cmp rax, 0;
-        je  sys_ipc_recv_wake_skip_row_clear;
+        je  sys_ipc_recv_unregistered;
         lea rdi, [rax + 32];
         call sched_waiter_clear;
-      sys_ipc_recv_wake_skip_row_clear:
+      sys_ipc_recv_unregistered:
         mov r11, [rip + _current_tcb];
         xor rcx, rcx;
-        mov_w [r11 + 120], rcx;                // clear wait_endpoint_id (u16)
-
-        // ---- Retry the drain (a sound wake makes this succeed) ----
+        mov_w [r11 + 120], rcx;
         jmp sys_ipc_recv_retry;
 
-      sys_ipc_recv_done_chandead:
-        mov rax, 0xFFFFFFFFFFFFFF98;           // -ECONNRESET (ChannelDead)
-        jmp sys_ipc_recv_done;
+      sys_ipc_recv_gone:                       // the row went after the claim: torn down, or freed some other way
+        mov rdi, rbx;
+        call endpoint_epoch;
+        mov rcx, [rsp + 16];
+        cmp rax, rcx;
+        jne sys_ipc_recv_chandead;
+        mov rax, 0xFFFFFFFFFFFFFFF7;           // -EBADF
+        jmp sys_ipc_recv_release;
 
-      sys_ipc_recv_done_efault:                // the take happened: what it carried is released
+      sys_ipc_recv_chandead:
+        mov rax, 0xFFFFFFFFFFFFFF98;           // -ECONNRESET
+        jmp sys_ipc_recv_release;
+
+      sys_ipc_recv_efault:                     // the take happened: what it carried is released
         mov rdi, rbx;
         xor esi, esi;
         xor edx, edx;
         call ipc_xfer_deliver;
         mov rax, 0xFFFFFFFFFFFFFFF2;           // -EFAULT
+
+      sys_ipc_recv_release:                    // compare-and-clear: a reused id's new receiver keeps its claim
+        mov [rsp + 8], rax;
+        mov rdi, rbx;
+        call endpoint_lookup;
+        cmp rax, 0;
+        je  sys_ipc_recv_released;
+        lea rdi, [rax + 8];                    // ENDPOINT_OFF_RECEIVER
+        call sched_waiter_clear;
+      sys_ipc_recv_released:
+        mov rax, [rsp + 8];
         jmp sys_ipc_recv_done;
 
+      sys_ipc_recv_busy:
+        mov rax, 0xFFFFFFFFFFFFFFF0;           // -EBUSY
+        jmp sys_ipc_recv_done;
       sys_ipc_recv_done_ebadf:
         mov rax, 0xFFFFFFFFFFFFFFF7;           // -EBADF
-
       sys_ipc_recv_done:
-        add rsp, 16;
+        add rsp, 32;
         pop r15;
         pop r14;
         pop r13;
