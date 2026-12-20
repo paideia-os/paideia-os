@@ -97,8 +97,7 @@ unnoticed. P3.3 adds a `t14` row and a third step class.
 
 - `&fn` in a `[u64; N]` literal emits `R_X86_64_64`, also for an external symbol and beside constants.
 - `@link_section` works on such data, but not on functions (P0284).
-- `(rip + sym)` as an array element compiles to nothing, with no diagnostic. `file_ids.pdx` uses that form, so
-  its `_klog_files` table is in no image. Use `&sym`.
+- `(rip + sym)` as an array element compiles to nothing, with no diagnostic (paideia-as#1647). Use `&sym`.
 
 **Rejected.** Linker-sorted registration (`@link_section(".boot.0420")`, as in Linux initcalls) spreads one order
 over 90 files as numeric keys; a reviewer could not read the boot order anywhere. Weak references leave a

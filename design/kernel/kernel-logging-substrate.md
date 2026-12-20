@@ -618,9 +618,9 @@ unsafe {
 }
 ```
 
-`FILE_ID` is a compile-time-known u64 index into a per-file rodata
-symbol table (`_klog_files[]`) that `tools/lib/gen-file-ids.sh`
-generates from every `.pdx` under `src/kernel/`; the table is checked in,
+`FILE_ID` is a compile-time-known u64 ordinal that `tools/lib/gen-file-ids.sh`
+assigns to every `.pdx` under `src/kernel/`, with its path in `name_file_<n>`;
+the generated module is checked in,
 and `tools/gates/rules/generated.tsv` fails the build while it is stale.
 Line numbers are passed as immediates by the author (no `__LINE__`
 macro; discipline: hand-write the current line at authorship).
@@ -698,7 +698,7 @@ fingerprint gets 0-8 additional `FRAME` lines.
 
 ### 12.7 Phase M6 — assertions (invasive, targeted)
 
-Land `kassert_fail` + `_klog_files[]` table. First integrations are
+Land `kassert_fail` and the file ids. First integrations are
 opportunistic: replace 5-10 existing hand-rolled `cmp; jne panic`
 patterns in high-value spots (VFS reads, aspace_map postconditions,
 frame_meta bounds). Zero mandatory conversions; keep momentum by

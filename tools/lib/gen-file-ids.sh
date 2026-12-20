@@ -26,10 +26,4 @@ for i in "${!FILES[@]}"; do
   echo "  pub let name_file_${i} : [u8; $(( ${#rel} + 1 ))] = \"${rel}\\0\""
   echo ""
 done
-echo "  pub let _klog_files : [u64; ${#FILES[@]}] = ["
-last=$(( ${#FILES[@]} - 1 ))
-for i in "${!FILES[@]}"; do
-  if (( i < last )); then echo "    (rip + name_file_${i}),"; else echo "    (rip + name_file_${i})"; fi
-done
-echo "  ]"
 echo "}"
