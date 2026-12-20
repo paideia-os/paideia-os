@@ -11,8 +11,8 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/drivers` | 340 | 180,130 |
 | `src/kernel/core/cap` | 180 | 163,908 |
 | `src/user` | 148 | 125,198 |
-| `src/kernel/boot` | 123 | 58,574 |
-| `src/kernel/core/fs` | 71 | 33,409 |
+| `src/kernel/boot` | 123 | 58,474 |
+| `src/kernel/core/fs` | 71 | 33,413 |
 | `src/kernel/core/syscall` | 96 | 26,623 |
 | `src/kernel/core/ipc` | 60 | 23,327 |
 | `src/kernel/core/svc` | 17 | 19,882 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1412 | 790,635 |
-| tests | 590 | 168,341 |
+| **src total** | 1412 | 790,556 |
+| tests | 591 | 168,586 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 519 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 520 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 94 (29 in the push gate) |
@@ -86,7 +86,7 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 | `generated.tsv` | 4 |
 | `relocs.tsv` | 5 |
 | `extern-rows.tsv` | 7 |
-| `fingerprint-allowlist.tsv` | 258 |
+| `fingerprint-allowlist.tsv` | 257 |
 
 Baselines (may only shrink):
 
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 871 files, 276,525 lines.
+Design docs: 871 files, 276,536 lines.

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Build build/uefi/uefi_stub.efi, the PE32+ boot stub paideia-as emits natively (--target uefi-x86_64).
 # A PE image is built from one file, so src/boot/uefi_stub.pdx is a merged unit: `// @splice FILE` lines
-# are replaced here by the body of that module, which host tests compile alone. The other sibling .pdx
-# files must still compile alone, which catches drift between them and the merged copy.
+# are replaced here by the body of that module, which host tests compile alone, and `// @esp-path NAME SYMBOL`
+# lines by the CHAR16 path of that row of src/boot/esp_paths.tsv. The other sibling .pdx files must still
+# compile alone, which catches drift between them and the merged copy.
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -16,6 +17,23 @@ die() { echo "[build-uefi-stub] FAIL: $*" >&2; exit 1; }
 mkdir -p "${STUB_GEN%/*}" "${STUB_EFI%/*}"
 # The module body is everything between its `module X = structure {` line and the last `}`.
 awk -v dir="${BOOT_SRC}" '
+    function fail(why) { print why > "/dev/stderr"; exit 1 }
+    BEGIN {
+        for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = i
+        while ((getline line < (dir "/esp_paths.tsv")) > 0)
+            if (line !~ /^#/ && split(line, f, "\t") == 2 && !(f[1] in esp)) esp[f[1]] = f[2]
+    }
+    $1 == "//" && $2 == "@esp-path" {
+        if (NF != 4 || !($3 in esp)) fail("no path named " $3 " in esp_paths.tsv")
+        path = esp[$3]; gsub("/", "\\", path); n = length(path); out = ""
+        for (i = 1; i <= n; i++) {
+            c = substr(path, i, 1)
+            if (!(c in ord)) fail("path " $3 " is not printable ASCII")
+            out = out ord[c] ", "
+        }
+        print "  pub let " $4 " : [u16; " n + 1 "] = [" out "0]"
+        next
+    }
     $1 == "//" && $2 == "@splice" {
         n = 0; inside = 0; path = dir "/" $3
         while ((getline line < path) > 0) {
@@ -23,7 +41,7 @@ awk -v dir="${BOOT_SRC}" '
             else if (line ~ /^module [A-Za-z0-9_]+ = structure \{$/) inside = 1
         }
         while (n > 0 && body[n] !~ /^\}/) n--
-        if (n < 2) { print "cannot splice " path > "/dev/stderr"; exit 1 }
+        if (n < 2) fail("cannot splice " path)
         for (i = 1; i < n; i++) print body[i]
         next
     }

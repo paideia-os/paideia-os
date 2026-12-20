@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the UEFI boot images. Run by hand, by tools/run-smoke.sh (uefi profile) and per tools/hw/README.md.
-#   esp     build/uefi/paideia-esp.img: signed stub + kernel, for the OVMF boot smoke.
+#   esp     build/uefi/paideia-esp.img: signed stub, kernel and a small PDXB rootfs volume
+#           (mkfs-pdxb.sh), for the OVMF boot smoke.
 #   build   build/mvp/T14G4.img (+ .gz, .sha256): the image flashed for real hardware
-#           (tools/hw/README.md). Adds a PDXB rootfs volume (mkfs-pdxb.sh) and the firmware manifest.
+#           (tools/hw/README.md). Adds the firmware manifest and its blobs.
 #   verify  re-checks a built T14G4.img: ESP paths present, manifest header and blob fingerprints.
 # Layout: design/boot/esp-layout.md. Manifest format: src/kernel/core/fw/loader.pdx.
 set -euo pipefail
@@ -15,7 +16,7 @@ Usage: tools/image/mkimage.sh <esp|build|verify> [options]
                        build requires it or --no-firmware.
   --no-firmware        Zero-entry manifest, no blobs (QEMU only, not for hardware).
   --skip-builds        Use build/ as is; do not run build.sh and build-uefi-stub.sh.
-  --rootfs-size=<mb>   PDXB rootfs size (default 32).
+  --rootfs-size=<mb>   PDXB rootfs size (default: esp 8, build 32).
   --img-size=<mb>      Image size (default: esp 64, build 96).
   --out=<path>         Image path (default build/uefi/paideia-esp.img or build/mvp/T14G4.img).
   --out-dir=<dir>      Write the image and every intermediate (signed stub, rootfs, manifest) here
@@ -41,7 +42,7 @@ case "${CMD}" in
   *) echo "mkimage: unknown subcommand: ${CMD}" >&2; usage >&2; exit 1 ;;
 esac
 
-FW_DIR="" NO_FIRMWARE=0 SKIP_BUILDS=0 ROOTFS_SIZE_MB=32 IMG_SIZE_MB="" IMG="" OUT_DIR="" VERBOSE=0
+FW_DIR="" NO_FIRMWARE=0 SKIP_BUILDS=0 ROOTFS_SIZE_MB="" IMG_SIZE_MB="" IMG="" OUT_DIR="" VERBOSE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fw-dir=*)      FW_DIR="${1#*=}"; shift ;;
@@ -65,11 +66,19 @@ done
 UEFI_DIR="${OUT_DIR:-${BUILD_DIR}/uefi}"
 MVP_DIR="${OUT_DIR:-${BUILD_DIR}/mvp}"
 SIGNED_EFI="${UEFI_DIR}/uefi_stub.signed.efi"
-ROOTFS_IMG="${MVP_DIR}/rootfs.pdxb"
 MANIFEST="${MVP_DIR}/manifest.pdxsig"
 
 log() { echo "[mkimage] $*"; }
 die() { local rc=$1; shift; echo "[mkimage] FAIL: $*" >&2; exit "${rc}"; }
+
+# The paths the stub opens; src/boot/esp_paths.tsv states them for both.
+esp_path() {
+  awk -F'\t' -v n="$1" '$1 == n { print $2; found = 1; exit } END { exit !found }' "${REPO_ROOT}/src/boot/esp_paths.tsv" \
+    || die 1 "src/boot/esp_paths.tsv names no $1"
+}
+ESP_KERNEL="$(esp_path kernel)"
+ESP_ROOTFS="$(esp_path rootfs)"
+ESP_MANIFEST="$(esp_path manifest)"
 
 # mtools stamps FAT entries and objcopy (sign-efi.sh) the PE header from SOURCE_DATE_EPOCH.
 # mtools converts it to local time, so TZ is pinned too.
@@ -114,6 +123,19 @@ sign_stub() {
     *"PE32+ executable (EFI application) x86-64"*) ;;
     *) die 3 "${STUB} is not a PE32+ EFI application: $(file -b "${STUB}")" ;;
   esac
+  # The stub carries the paths it was built with; --skip-builds can pair it with a newer esp_paths.tsv.
+  python3 -I - "${STUB}" "${ESP_KERNEL}" "${ESP_ROOTFS}" "${ESP_MANIFEST}" <<'PY' || die 3 "${STUB} opens other paths than src/boot/esp_paths.tsv names: rebuild it with build-uefi-stub.sh"
+import sys
+stub = open(sys.argv[1], "rb").read()
+sys.exit(0 if all(p.replace("/", "\\").encode("utf-16-le") + b"\0\0" in stub for p in sys.argv[2:]) else 1)
+PY
+}
+
+# make_rootfs <dir> <size-mb>: an empty PDXB volume, under its ESP name. Sets ROOTFS_IMG.
+make_rootfs() {
+  require_files "${MKFS_PDXB}"
+  ROOTFS_IMG="$1/$(basename "${ESP_ROOTFS}")"
+  PDXB_IMAGE_SIZE_MIB="$2" bash "${REPO_ROOT}/tools/image/mkfs-pdxb.sh" "${ROOTFS_IMG}" --force
 }
 
 # author_esp <img> <size-mb> <dir>... -- <src> <dst> [<src> <dst>]...
@@ -179,15 +201,17 @@ PY
 }
 
 cmd_esp() {
-  need mformat mmd mcopy truncate file python3 objcopy
+  need mformat mmd mcopy truncate file python3 objcopy sha256sum
   IMG="${IMG:-${UEFI_DIR}/paideia-esp.img}"
   build_components
   require_files "${KERNEL_ELF}" "${STUB_EFI}"
+  make_rootfs "${UEFI_DIR}" "${ROOTFS_SIZE_MB:-8}"
   sign_stub
   author_esp "${IMG}" "${IMG_SIZE_MB:-64}" /EFI /EFI/BOOT /EFI/PAIDEIA -- \
     "${STUB}" /EFI/BOOT/BOOTX64.EFI \
     "${STUB}" /EFI/PAIDEIA/PAIDEIA.EFI \
-    "${KERNEL_ELF}" /EFI/PAIDEIA/kernel.elf
+    "${KERNEL_ELF}" "${ESP_KERNEL}" \
+    "${ROOTFS_IMG}" "${ESP_ROOTFS}"
   log "OK: ${IMG} ($(stat -c %s "${IMG}") bytes)"
 }
 
@@ -198,9 +222,8 @@ cmd_build() {
   IMG="${IMG:-${MVP_DIR}/T14G4.img}"
   discover_firmware
   build_components
-  require_files "${KERNEL_ELF}" "${STUB_EFI}" "${MKFS_PDXB}"
-  mkdir -p "${MVP_DIR}"
-  PDXB_IMAGE_SIZE_MIB="${ROOTFS_SIZE_MB}" bash "${REPO_ROOT}/tools/image/mkfs-pdxb.sh" "${ROOTFS_IMG}" --force
+  require_files "${KERNEL_ELF}" "${STUB_EFI}"
+  make_rootfs "${MVP_DIR}" "${ROOTFS_SIZE_MB:-32}"
   sign_stub
   emit_manifest
   rm -f "${IMG}.gz" "${IMG}.sha256"
@@ -210,10 +233,10 @@ cmd_build() {
     /EFI /EFI/BOOT /EFI/PAIDEIA /paideia /paideia/firmware /paideia/firmware/microcode /paideia/firmware/gpu -- \
     "${STUB}" /EFI/BOOT/BOOTX64.EFI \
     "${STUB}" /EFI/PAIDEIA/PAIDEIA.EFI \
-    "${KERNEL_ELF}" /EFI/PAIDEIA/kernel.elf \
-    "${ROOTFS_IMG}" /EFI/PAIDEIA/rootfs.pdxb \
-    "${copies[@]}" \
-    "${MANIFEST}" /paideia/firmware/manifest.pdxsig
+    "${KERNEL_ELF}" "${ESP_KERNEL}" \
+    "${ROOTFS_IMG}" "${ESP_ROOTFS}" \
+    ${copies[@]+"${copies[@]}"} \
+    "${MANIFEST}" "${ESP_MANIFEST}"
   ( cd "$(dirname "${IMG}")" && sha256sum "$(basename "${IMG}")" > "$(basename "${IMG}").sha256" )
   gzip -k -f -n "${IMG}"   # -n: no name or mtime in the header
   log "OK: ${IMG} ($(stat -c %s "${IMG}") bytes), ${IMG}.gz, ${IMG}.sha256"
@@ -224,13 +247,12 @@ cmd_verify() {
   IMG="${IMG:-${MVP_DIR}/T14G4.img}"
   [[ -f "${IMG}" ]] || die 5 "no image at ${IMG}"
   local p
-  for p in /EFI/BOOT/BOOTX64.EFI /EFI/PAIDEIA/PAIDEIA.EFI /EFI/PAIDEIA/kernel.elf \
-           /EFI/PAIDEIA/rootfs.pdxb /paideia/firmware/manifest.pdxsig; do
+  for p in /EFI/BOOT/BOOTX64.EFI /EFI/PAIDEIA/PAIDEIA.EFI "${ESP_KERNEL}" "${ESP_ROOTFS}" "${ESP_MANIFEST}"; do
     mattrib -i "${IMG}" "::${p}" >/dev/null 2>&1 || die 5 "ESP path missing: ${p}"
   done
   TMP_MANIFEST="$(mktemp -t mkimage-manifest.XXXXXX)"
   trap 'rm -f "${TMP_MANIFEST}"' EXIT
-  mtype -i "${IMG}" ::/paideia/firmware/manifest.pdxsig > "${TMP_MANIFEST}"
+  mtype -i "${IMG}" "::${ESP_MANIFEST}" > "${TMP_MANIFEST}"
   python3 - "${TMP_MANIFEST}" <<'PY' || die 5 "manifest check failed"
 import hashlib, struct, sys
 buf = open(sys.argv[1], "rb").read()

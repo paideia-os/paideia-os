@@ -66,14 +66,15 @@ stages them onto the ESP per this document.
 
 ## 1. Directory + file layout
 
-The complete on-ESP tree the image builder produces:
+The complete on-ESP tree the image builder produces. `src/boot/esp_paths.tsv` states the paths the stub
+opens; `build-uefi-stub.sh` and `mkimage.sh` both read it:
 
 ```
 /EFI/BOOT/BOOTX64.EFI               <- paideia bootloader (uefi_stub.pdx PE emit)
 /EFI/PAIDEIA/
     PAIDEIA.EFI                      <- second copy of the bootloader
     kernel.elf                       <- paideia-os kernel (§8)
-    rootfs.pdxfs                     <- R111.M3-013 (paideia-os #2365) rootfs blob
+    rootfs.pdxb                      <- rootfs volume, PDXB (§4.1)
 /paideia/firmware/
     microcode/
         06-b7-01.bin                 <- Intel Raptor Lake-U B0 (CPUID 0x0A06B7,
@@ -95,7 +96,7 @@ Rationale for the split between `/EFI/PAIDEIA/` and
   UEFI firmware itself understands and what `\EFI\BOOT\BOOTX64.EFI`
   will find via `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` on the same volume
   handle the firmware launched us from.  The stub opens
-  `kernel.elf` (§8) and `rootfs.pdxfs` here.
+  `kernel.elf` (§8) and `rootfs.pdxb` here.
 
 - **`/paideia/firmware/`** is a lowercase paideia-native tree that
   sits under the volume root, outside the `/EFI/` reserved space
@@ -109,8 +110,8 @@ Rationale for the split between `/EFI/PAIDEIA/` and
   grow without threatening those three.
 
 `mkimage.sh build` writes this whole tree.  `mkimage.sh esp`, the
-OVMF smoke image, writes only the `/EFI/` part without
-`rootfs.pdxfs`.
+OVMF smoke image, writes only the `/EFI/` part, with a smaller
+rootfs volume.
 
 Filename conventions:
 
@@ -222,8 +223,7 @@ semantics sketch) still holds; the concrete binary layout is now in
 §2.1.
 
 - **Path:** `/paideia/firmware/manifest.pdxsig`.  Case-sensitive
-  match by the UEFI stub's `L"\paideia\firmware\manifest.pdxsig"`
-  path literal (see §4).  A future rename would break every
+  match by the UEFI stub's path literal (see §4).  A future rename would break every
   already-staged ESP; this path is now load-bearing.
 
 - **Container:** the paideia signed-artefact format (`.pdxsig`), same
@@ -319,6 +319,18 @@ ESP, through `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` on the LoadedImage's `DeviceHandl
 - Each `Read` asks for at most 1 MiB, because some firmware fails larger ones, and a short read continues.
 - `DeviceHandle` is kept in a register across the loads. Every `OpenProtocol` overwrites
   `_efi_last_opened_interface`.
+- A buffer that overlaps the range claimed for `kernel.elf` is refused, so the kernel's copy cannot overwrite it.
+- The outcome of each optional load is a console line (`efi_load_optional`).
+
+### 4.1 What the kernel does with the rootfs volume
+
+`rootfs_mount_witness_run` checks the volume's superblock against the file's size, logs `ROOTFS VOLUME OK` or
+`ROOTFS VOLUME BAD`, and leaves it staged in loader memory. It is not mounted, and `/` stays a tmpfs. A mount needs:
+
+1. A RAM-backed `KIND_BLKDEV` family. `cap_handler_blkdev` knows NVMe and AHCI only, and the PDXB code reads a volume
+   through no other path.
+2. A root rule that ranks the staged volume below a disk's. `pdxb_root_pick` calls two live volumes ambiguous.
+3. Files in the volume. `mkfs-pdxb` writes an empty one, so mounting it at `/` today would gain nothing.
 
 ---
 
@@ -331,9 +343,8 @@ mirroring `rootfs_mount_witness.pdx` byte-for-byte in shape:
   emits `FW MANIFEST OK pa=0x<16hex> size=<dec>` via
   `klog_s1_x1_d1(3, SUBSYS_BOOT, tag_fw_manifest_ok, k_pa, pa,
    k_size, size)`.  UEFI-only reachability: an `unasserted` row in
-  `tools/gates/rules/fingerprint-allowlist.tsv`, like
-  `ROOTFS MOUNT OK type=pdxfs`, because no smoke mode boots past
-  ExitBootServices yet.
+  `tools/gates/rules/fingerprint-allowlist.tsv`, because the OVMF
+  smoke image carries no manifest.
 
 - **NONE path** (`_boot_env_pa == 0 || boot_env->fw_manifest_pa == 0`):
   emits `FW MANIFEST NONE` via `klog_s1(3, SUBSYS_BOOT,
