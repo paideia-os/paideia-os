@@ -3,7 +3,7 @@
 # qemu_cmd PROFILES SERIAL sets the array QEMU_CMD. PROFILES is a comma list whose names
 # tools/smoke/modes.tsv documents; SERIAL is stdio, file:PATH or pipe:BASE. Inputs:
 # QEMU_KERNEL and QEMU_MEM_MB, plus QEMU_NVME_IMG (nvme-blank), QEMU_DISK_IMG (pdxb),
-# QEMU_ESP and QEMU_FIRMWARE from qemu_ovmf_args (uefi).
+# QEMU_MONITOR (ps2-type: the socket to create), QEMU_ESP and QEMU_FIRMWARE from qemu_ovmf_args (uefi).
 #
 # Environment:
 #   PAIDEIA_NIC=virtio|e1000e|rtl8139|none  NIC of the dev and net profiles (default virtio); a row's
@@ -46,16 +46,22 @@ qemu_ovmf_args() {
 }
 
 qemu_cmd() {
-    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" nic="${PAIDEIA_NIC:-virtio}" fwd="" spec specs pc=0
+    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" nic="${PAIDEIA_NIC:-virtio}" fwd="" spec specs pc=0 opts=""
     QEMU_CMD=(qemu-system-x86_64)
+    qemu_has "${profiles}" no-i8042 && opts=",i8042=off"
 
     if qemu_has "${profiles}" uefi; then
         # With S3 on, OVMF keeps ACPI NVS at 8-9 MiB, inside the kernel's range, and the stub refuses.
-        QEMU_CMD+=(-machine q35 -global ICH9-LPC.disable_s3=1 "${QEMU_FIRMWARE[@]}" -drive "if=none,file=${QEMU_ESP},format=raw,id=hd0" -device virtio-blk-pci,drive=hd0)
+        QEMU_CMD+=(-machine "q35${opts}" -global ICH9-LPC.disable_s3=1 "${QEMU_FIRMWARE[@]}" -drive "if=none,file=${QEMU_ESP},format=raw,id=hd0" -device virtio-blk-pci,drive=hd0)
     else
         QEMU_CMD+=(-kernel "${QEMU_KERNEL}" -device isa-debug-exit,iobase=0xf4,iosize=0x04)
         # q35 publishes an MCFG (ECAM); pc's bus is reached through ports 0xCF8/0xCFC. -nodefaults leaves only the row's devices.
-        if qemu_has "${profiles}" q35; then QEMU_CMD+=(-machine q35 -nodefaults); else pc=1; fi
+        if qemu_has "${profiles}" q35; then
+            QEMU_CMD+=(-machine "q35${opts}" -nodefaults)
+        else
+            pc=1
+            [[ -z "${opts}" ]] || QEMU_CMD+=(-machine "pc${opts}")
+        fi
     fi
 
     case "${serial}" in
@@ -63,6 +69,7 @@ qemu_cmd() {
         *) QEMU_CMD+=(-serial "${serial}") ;;
     esac
     QEMU_CMD+=(-display none)
+    qemu_has "${profiles}" ps2-type && QEMU_CMD+=(-monitor "unix:${QEMU_MONITOR},server=on,wait=off")
     # exits: only a guest power-off may end the run, so a reset reboots instead of exiting.
     qemu_has "${profiles}" exits || QEMU_CMD+=(-no-reboot)
     # OVMF and its memory map want more RAM than the -kernel boots.

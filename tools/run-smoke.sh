@@ -25,12 +25,15 @@ BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,nic-e1000e,nic-rtl8139,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,release,uefi,seq,exits,q35,"
+KNOWN_PROFILES=",smp,cpu-max,dev,net,nic-e1000e,nic-rtl8139,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,release,uefi,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
 # Prints MODE's row from TABLE (default modes.tsv).
 mode_row() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m' "${2:-${MODES_TSV}}"; }
+
+# Prints the keys that type TEXT (printf %b); fails on a character no key types.
+keys_of() { printf '%b' "$1" | python3 -I "${REPO_ROOT}/tools/smoke/ps2-type.py" --check; }
 
 # Prints "issue<TAB>reason" when blocked.tsv blocks MODE.
 blocked_row() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m {print $2 "\t" $3}' "${BLOCKED_TSV}"; }
@@ -87,8 +90,17 @@ lint_table() {
             [[ "${inject}" != @* || -f "${REPO_ROOT}/tests/${inject#@}" ]] \
                 || { echo "modes.tsv:${n}: inject file tests/${inject#@} not found" >&2; bad=1; }
             [[ "${hold}" =~ ^[0-9]+$ ]] || { echo "modes.tsv:${n}: uart/shell row needs an integer hold" >&2; bad=1; }
+            qemu_has "${profile}" ps2-type && { echo "modes.tsv:${n}: ps2-type proves the keyboard alone; drop uart/shell" >&2; bad=1; }
+        elif qemu_has "${profile}" ps2-type; then
+            [[ "${hold}" == "-" ]] || { echo "modes.tsv:${n}: ps2-type has no pipe to hold open" >&2; bad=1; }
+            qemu_has "${profile}" no-i8042 && { echo "modes.tsv:${n}: ps2-type needs the i8042 that no-i8042 removes" >&2; bad=1; }
+            if [[ "${inject}" == "-" ]]; then
+                echo "modes.tsv:${n}: ps2-type row needs inject" >&2; bad=1
+            elif ! keys_of "${inject}" >/dev/null; then
+                echo "modes.tsv:${n}: inject has a character no key types" >&2; bad=1
+            fi
         elif [[ "${inject}${hold}" != "--" ]]; then
-            echo "modes.tsv:${n}: inject and hold need the uart or shell profile" >&2; bad=1
+            echo "modes.tsv:${n}: inject and hold need the uart, shell or ps2-type profile" >&2; bad=1
         fi
     done < "${file}"
     for line in "${seq_rows[@]}"; do
@@ -151,6 +163,11 @@ lint_self_test() {
         $'boot_x\tseq,smp\t-\tboot_min\t-\t-'
         $'boot_x\tpdxb\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tq35,uefi\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tps2-type\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tps2-type\t5\tr8/expected-boot-min.txt\techo\\n\t3'
+        $'boot_x\tps2-type\t5\tr8/expected-boot-min.txt\techo \\xe9\\n\t-'
+        $'boot_x\tps2-type,shell\t5\tr8/expected-boot-min.txt\techo\\n\t3'
+        $'boot_x\tps2-type,no-i8042\t5\tr8/expected-boot-min.txt\techo\\n\t-'
     )
     seq_mode="$(awk -F'\t' '!/^#/ && $2 == "seq" {print $1; exit}' "${MODES_TSV}")"
     local -a planted_blocked=(
@@ -259,6 +276,17 @@ inject_bytes() {
         printf '%b' "${INJECT}"
     fi
     sleep "${HOLD}"
+}
+
+# The ps2-type half: wait for a prompt after SHELL START, then type. A key sent earlier could overflow the keyboard's
+# own queue, so there is no shorter limit than the run's. exec makes the typer the process the cleanup kills.
+type_keys() {
+    local t0=${SECONDS} scale="${SMOKE_TIMEOUT_SCALE:-1}"
+    until awk '/SHELL START/ {s = 1} s && /\$ / {f = 1; exit} END {exit !f}' "${LOG}" 2>/dev/null; do
+        (( SECONDS - t0 < TIMEOUT )) || return 0
+        sleep 0.1
+    done
+    exec python3 -I "${REPO_ROOT}/tools/smoke/ps2-type.py" "${QEMU_MONITOR}" "${scale}" < <(printf '%b' "${INJECT}")
 }
 
 # `timeout TIMEOUT "$@"`, stopped early once the log satisfies the checks; an early stop
@@ -380,6 +408,8 @@ if has uart || has shell; then
     if [[ "${INJECT}" == @* ]]; then INJECT="$(cat "${REPO_ROOT}/tests/${INJECT#@}")"; fi
 fi
 
+has ps2-type && QEMU_MONITOR="/tmp/paideia-os-mon-$$.sock"
+
 MKFS_ARGS=()
 if has pdxb || has pdxb-fresh || has pdxb-enc; then
     if [[ -n "${CLAUDE_JOB_DIR:-}" ]]; then
@@ -424,6 +454,7 @@ if (( PRINT )); then
     if has uart || has shell; then
         printf 'inject:  %q wait_for=%q delay=%s hold=%s\n' "${INJECT}" "${WAIT_FOR}" "${DELAY}" "${HOLD}"
     fi
+    has ps2-type && echo "type:    $(keys_of "${INJECT}")"
     printf 'qemu:   '
     for a in "${QEMU_CMD[@]}"; do
         if [[ "${a}" =~ ^[A-Za-z0-9_./:=,+@%-]+$ ]]; then printf ' %s' "${a}"; else printf ' %q' "${a}"; fi
@@ -439,6 +470,10 @@ if ! command -v qemu-system-x86_64 >/dev/null 2>&1; then
 fi
 if has responder && ! command -v python3 >/dev/null 2>&1 && ! command -v nc >/dev/null 2>&1; then
     echo "smoke: ${MODE} skipped (the host responder needs python3 or nc)" >&2
+    exit 77
+fi
+if has ps2-type && ! command -v python3 >/dev/null 2>&1; then
+    echo "smoke: ${MODE} skipped (typing through the monitor needs python3)" >&2
     exit 77
 fi
 case "${BUILD_MODE}" in
@@ -512,7 +547,7 @@ if ! qemu_cmd "${PROFILE}" "${SERIAL}"; then
     exit 2
 fi
 
-RESPONDER="" READER="" WRITER=""
+RESPONDER="" READER="" WRITER="" TYPER=""
 if has responder; then
     # The guest dials 10.0.2.2:5555, SLIRP's alias for host loopback; a hostfwd of 5555 would collide with this listener.
     # It waits as long as the guest may run: a loaded host boots slower than any fixed limit.
@@ -533,6 +568,10 @@ if has uart || has shell; then
     inject_bytes > "${FIFO}.in" &
     WRITER=$!
 fi
+if has ps2-type; then
+    type_keys &
+    TYPER=$!
+fi
 
 # --- boot ---------------------------------------------------------------------------------
 T0=${SECONDS}
@@ -541,9 +580,10 @@ QEMU_RC=$?
 
 # QEMU held the only write end of the serial FIFO, so the reader is at EOF; let it drain the tail.
 for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -n "${READER}" ]] && kill -0 "${READER}" 2>/dev/null || break; sleep 0.1; done
-for pid in ${WRITER} ${READER} ${RESPONDER}; do kill "${pid}" 2>/dev/null; done
-for pid in ${WRITER} ${READER} ${RESPONDER}; do wait "${pid}" 2>/dev/null; done
+for pid in ${WRITER} ${READER} ${RESPONDER} ${TYPER}; do kill "${pid}" 2>/dev/null; done
+for pid in ${WRITER} ${READER} ${RESPONDER} ${TYPER}; do wait "${pid}" 2>/dev/null; done
 [[ -n "${FIFO:-}" ]] && rm -f "${FIFO}.in" "${FIFO}.out"
+[[ -n "${QEMU_MONITOR:-}" ]] && rm -f "${QEMU_MONITOR}"
 [[ -n "${QEMU_NVME_IMG:-}" ]] && has nvme-blank && rm -f "${QEMU_NVME_IMG}"
 
 # --- verdict ------------------------------------------------------------------------------
