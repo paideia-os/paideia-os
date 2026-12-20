@@ -1,197 +1,437 @@
-// src/kernel/core/smp/ap_launch.pdx — R18-M1-003 / #762
-// BSP-side AP bring-up orchestrator: install trampoline, patch slots,
-// walk AP list, wake each.
+// src/kernel/core/smp/ap_launch.pdx: the AP boot records, the handshake on them and the BSP's bring-up loop
+// (design/kernel/ap-idt-strategy.md, "Bring-up handshake"). Hardware steps are ApBoot's; ApEntry._ap_entry
+// enters through ap_boot_enter.
 //
-// Issue: paideia-os/paideia-os#762
-//
-// Exports:
-//   ap_trampoline_patch(pml4_pa: u64, stack_top: u64, entry_va: u64)
-//     Patches the three parameter slots at the pinned trampoline
-//     physical address 0x8000 with:
-//        +0xb8  pml4_pa   (u32; low 32 bits used — kernel PML4 sits
-//                          below 4 GiB per boot_stub.S layout)
-//        +0xc0  stack_top (u64; per-AP kernel-stack top from ApStacks)
-//        +0xc8  entry_va  (u64; kernel higher-half VA of _ap_entry)
-//     Offsets and pin address are baked into src/kernel/boot/ap_trampoline.S at
-//     assembly time (VMA = 0x8000, slot offsets emitted via .set
-//     `_ap_trampoline_{pml4,stack,entry}_offset`). This module keeps
-//     literal copies matched by comment discipline — kept in lockstep
-//     with the .S source of truth. If the .S offsets change, either
-//     these literals or the build-time offset extraction path in
-//     tools/build.sh must be updated in the same commit.
-//
-//   ap_bring_up_all(id_list_ptr: u64, count: u64)
-//     Full BSP-side bring-up loop for the AP APIC-ID list:
-//       1. ap_trampoline_install(AP_TRAMPOLINE_PA) — memcpy the blob
-//          into the pinned low-memory frame.
-//       2. For each apic_id in id_list[0..count):
-//            a. Compute per-AP stack via ap_stack_top(cpu_idx).
-//            b. Patch pml4 / stack / entry slots via
-//               ap_trampoline_patch(_kernel_pml4_pa, stack, _ap_entry).
-//            c. Wake via ap_wake_one(apic_id, AP_TRAMPOLINE_PA).
-//              (ap_wake_one internally handles INIT + 10 ms wait +
-//              SIPI + 200 us wait + second SIPI per Intel MP-init
-//              spec §B.4. The 10 ms delay is comfortably longer than
-//              the AP needs to consume the slot bytes and enter
-//              long mode, so overwriting the slots for the next AP
-//              before that AP wakes is safe by construction.)
-//       The loop's cpu_idx counter is decoupled from apic_id — a
-//       sparse APIC-ID list (e.g. {0, 4, 8, 12} on a 4-socket box)
-//       still gets dense per-CPU stack slots [0, N_APS).
-//
-// Not-a-witness note: like the rest of R18.M1, this issue lands the
-// orchestrator only; kernel_main.pdx does NOT call ap_bring_up_all
-// yet. The wiring lives in #764 (boot_smp smoke), which stubs a
-// small AP list (BSP-adjacent APIC IDs) and observes the per-AP
-// `CPU_ID_XX_HELLO` fingerprint emitted by _ap_entry.
-//
-// Encoder: paideia-as v0.20.1+. Uses mov imm64, mov_d [mem], reg (for
-// the u32 pml4 slot), mov [mem], reg (for the two u64 slots), and
-// standard call/ret/loop primitives. All in-tree; no encoder work.
+// Each AP has its own record (APIC id, state, stack top, cpu index), found by the trampoline from the AP's own
+// APIC id, so an AP that starts late still reads only values written for it. An AP whose record the BSP has
+// given up on parks when it arrives.
 
 module ApLaunch = structure {
-  // Pinned trampoline physical address. Matches src/kernel/boot/ap_trampoline.ld
-  // VMA and the `_ap_trampoline_start` linkage — the blob is
-  // position-DEPENDENT, so any change here requires re-linking the .S.
-  pub let AP_TRAMPOLINE_PA         : u64 = 0x8000
+  // A boot record in ApProgress._ap_boot_recs. tools/build.sh hands AP_REC_BYTES, AP_REC_APIC and AP_REC_STACK
+  // to the trampoline.
+  pub let AP_REC_BYTES : u64 = 32
+  pub let AP_REC_APIC  : u64 = 0       // all ones when the record is unused
+  pub let AP_REC_STATE : u64 = 8
+  pub let AP_REC_STACK : u64 = 16
+  pub let AP_REC_CPU   : u64 = 24
+  pub let AP_BOOT_MAX  : u64 = 3       // Percpu's MAX_CPUS less the BSP
 
-  // Trampoline parameter-slot byte offsets. Kept in lockstep with
-  // src/kernel/boot/ap_trampoline.S (source of truth). Verified against
-  // build/ap_trampoline.elf at HEAD:
-  //   _ap_trampoline_pml4_offset   = 0xb8
-  //   _ap_trampoline_stack_offset  = 0xc0
-  //   _ap_trampoline_entry_offset  = 0xc8
-  // The build-time extraction in tools/build.sh (auto-generated
-  // ap_trampoline_offsets.o) exports these same values as ABS symbols
-  // for consumers that want to link against them; here we bake the
-  // literals directly so this module has no cross-object dependency
-  // on the .S offsets — a deliberate defensive choice while paideia-as
-  // symbol-immediate encoding for ABS ELF symbols is unverified.
-  pub let AP_TRAMPOLINE_PML4_OFF   : u64 = 0xb8
-  pub let AP_TRAMPOLINE_STACK_OFF  : u64 = 0xc0
-  pub let AP_TRAMPOLINE_ENTRY_OFF  : u64 = 0xc8
+  // Record states. Only READY can be left by two CPUs, so both leave it by lock cmpxchg.
+  pub let AP_ST_UNUSED  : u64 = 0
+  pub let AP_ST_READY   : u64 = 1      // planned: its AP may claim it
+  pub let AP_ST_STARTED : u64 = 2      // claimed by its AP
+  pub let AP_ST_ONLINE  : u64 = 3      // its AP finished bring-up and parked
+  pub let AP_ST_ABSENT  : u64 = 4      // the BSP stopped waiting first
+  pub let AP_ST_LATE    : u64 = 5      // its AP arrived after ABSENT and parked
 
-  // Absolute VAs of the three slots (AP_TRAMPOLINE_PA + offset). The
-  // kernel PML4 identity-maps [0, 4 GiB) via PDPT[0..3] 1-GiB pages
-  // (boot_stub.S), so VA == PA for these addresses under kernel CR3.
-  pub let AP_SLOT_PML4_VA          : u64 = 0x80b8
-  pub let AP_SLOT_STACK_VA         : u64 = 0x80c0
-  pub let AP_SLOT_ENTRY_VA         : u64 = 0x80c8
+  // A MADT-listed AP exists, so it gets a long limit (10 s). A guessed id may name no CPU, and
+  // each costs AP_START_LIMIT_GUESSED_MS. Once an AP claims, it exists: until ONLINE it shares COM1 and _gdt_new
+  // with the BSP, so the BSP waits up to AP_ONLINE_LIMIT_MS before the next wake.
+  pub let AP_START_LIMIT_LISTED_MS  : u64 = 10000
+  pub let AP_START_LIMIT_GUESSED_MS : u64 = 200
+  pub let AP_ONLINE_LIMIT_MS        : u64 = 10000
 
-  // ============================================================================
-  // ap_trampoline_patch(pml4_pa, stack_top, entry_va)
-  // ============================================================================
-  // Writes the three parameter slots in the installed trampoline blob.
-  // MUST be called AFTER ap_trampoline_install (so the blob is at
-  // 0x8000) and BEFORE ap_wake_one for the AP that will consume the
-  // slots. Between two ap_trampoline_patch calls (one per AP),
-  // ap_wake_one interposes a 10 ms + 200 us delay — the AP has long
-  // finished slot reads by the time the next patch fires.
-  //
-  // Callee-clobber: RAX, RCX. RDI/RSI/RDX consumed. No callee-save
-  // registers touched (leaf, no frame).
-  pub let ap_trampoline_patch : (u64, u64, u64) -> () !{mem} @{boot} =
-    fn (pml4_pa: u64, stack_top: u64, entry_va: u64) -> unsafe {
-      effects: { mem },
-      capabilities: { boot },
-      justification: "#762 R18-M1-003: patch the three parameter slots inside the AP boot trampoline blob at pinned physical address 0x8000. RDI = pml4_pa (kernel PML4 physical, expected < 4 GiB), RSI = stack_top (per-AP kernel-stack top VA), RDX = entry_va (kernel VA of _ap_entry). Slots are: (a) pml4 slot at 0x80b8 written 32-bit via mov_d [rax], ecx — the trampoline's .code32 CR3 load reads a 32-bit value; the kernel PML4 lives in .bss.boot below 4 GiB so truncating RDI to its low 32 bits is safe by boot layout convention. (b) stack slot at 0x80c0 written 64-bit via mov [rax], rcx — trampoline's .code64 preamble does `mov ap_stack_slot(%rip), %rsp` (64-bit). (c) entry slot at 0x80c8 written 64-bit — trampoline's `mov ap_entry_slot(%rip), %rax; jmp *%rax` reads it. VA == PA for these addresses under kernel CR3 because kernel PML4 identity-maps low 4 GiB via PDPT[0..3] 1-GiB pages (boot_stub.S) — no VA translation required. Register discipline: value copied into RCX per LAPIC-MMIO idiom (mov_d [rax], rcx pattern established by init_sipi.pdx / tpr.pdx / lapic_timer.pdx), staged serially so RDI/RSI/RDX are stashed via callee-save R12/R13 only if needed. Here we can shuffle in order RDX -> RSI -> RDI without extra spills because writes are strictly sequential and no call intervenes. Leaf, no frame.",
+
+  // ap_boot_id_from(max_leaf, b_ebx, b_edx, l1_ebx) -> the APIC id these CPUID results give, as the trampoline
+  // reads it: CPUID.0BH:EDX (all 32 x2APIC bits) when leaf 0Bh exists and reports a level, else CPUID.01H:EBX[31:24].
+  pub let ap_boot_id_from : (u64, u64, u64, u64) -> u64 !{} @{} =
+    fn (max_leaf: u64, b_ebx: u64, b_edx: u64, l1_ebx: u64) -> unsafe {
+      effects: {}, capabilities: {},
+      justification: "Apart from CPUID so that a test can give it any CPU's results.",
       block: {
-        // ---- Slot 1: pml4 (u32) at 0x80b8 ----
-        mov rcx, rdi;                        // rcx = pml4_pa
-        mov rax, 0x80b8;                     // AP_SLOT_PML4_VA
-        mov_d [rax], rcx;                    // 32-bit store, ECX truncated
-
-        // ---- Slot 2: stack top (u64) at 0x80c0 ----
-        mov rcx, rsi;                        // rcx = stack_top
-        mov rax, 0x80c0;                     // AP_SLOT_STACK_VA
-        mov [rax], rcx;                      // 64-bit store
-
-        // ---- Slot 3: entry va (u64) at 0x80c8 ----
-        mov rcx, rdx;                        // rcx = entry_va
-        mov rax, 0x80c8;                     // AP_SLOT_ENTRY_VA
-        mov [rax], rcx;                      // 64-bit store
-
+        cmp rdi, 0xb;
+        jb  aif_legacy;
+        and rsi, 0xffff;
+        cmp rsi, 0;
+        je  aif_legacy;
+        mov rax, rdx;
+        shl rax, 32;
+        shr rax, 32;
+        ret;
+      aif_legacy:
+        mov rax, rcx;
+        shr rax, 24;
+        and rax, 0xff;
         ret
       }
     }
 
-  // ============================================================================
-  // ap_bring_up_all(id_list_ptr, count)
-  // ============================================================================
-  // Full BSP-side bring-up orchestrator: install trampoline (once),
-  // then for each APIC ID patch slots + wake. See header block for
-  // per-step commentary.
-  //
-  // Register discipline: 5 callee-save pushes (rbx, r12, r13, r14, r15)
-  // to hold loop state across the inner call chain
-  // (ap_trampoline_install, ap_stack_top, ap_trampoline_patch,
-  // ap_wake_one) — each of these routinely clobbers RDI/RSI/RDX and
-  // several caller-save temporaries. 5 pushes = rsp % 16 == 0 at
-  // call boundaries, matching SysV.
-  //
-  // count = 0 is a valid no-op (matches ap_wake_all's discipline in
-  // ap_boot.pdx — safe to call before an AP list is populated).
-  pub let ap_bring_up_all : (u64, u64) -> () !{mem, sysreg} @{boot} =
-    fn (id_list_ptr: u64, count: u64) -> unsafe {
-      effects: { mem, sysreg },
-      capabilities: { boot },
-      justification: "#762 R18-M1-003: full BSP-side AP bring-up orchestrator. Given a u32[count] APIC-ID array at RDI, walks the list and for each AP: (1) computes the per-AP kernel-stack top via ap_stack_top(cpu_idx); (2) patches the trampoline pml4/stack/entry slots at 0x8000 via ap_trampoline_patch(_kernel_pml4_pa, stack_top, _ap_entry); (3) issues INIT-SIPI-SIPI via ap_wake_one(apic_id, 0x8000). The trampoline is installed once at loop entry via ap_trampoline_install(0x8000). Loop state: R12 = current entry ptr (u32*), R13 = remaining count, R14 = cpu_idx counter (dense, 0..N_APS-1 — decoupled from APIC-ID value so a sparse APIC space still gets contiguous stack slots), R15 = saved apic_id across the compute-stack + patch calls, RBX = saved stack_top across the patch call. APIC ID is read 32-bit zero-extend (mov ecx, [r12]) matching xAPIC ID width; x2APIC's full 32-bit ID uses the same slot. The kernel PML4 PA is read from _kernel_pml4_pa (populated at BSP boot in kernel_main.pdx per R14.M4-004 #500) — identity map means VA == PA here so no translation needed at the trampoline's .code32 CR3 load. _ap_entry's VA is captured via `lea rdx, [rip + _ap_entry]` — a canonical higher-half kernel VA that becomes the target of the trampoline's `mov ap_entry_slot(%rip), %rax; jmp *%rax`. Between two per-AP iterations, ap_wake_one internally waits ~10 ms after INIT + ~200 us between the two SIPIs; the AP consumes the slot bytes within microseconds of leaving WFS, so a subsequent patch for the next AP cannot race the previous AP's read. count = 0 is a valid no-op: the loop body checks R13 == 0 before any dereference; passing id_list_ptr = 0 with count > 0 is caller error and dereferences null. 5-push callee-save prologue (rbx, r12-r15) covers all state carried across the inner calls; rsp aligned at 16 on each call. Emits no witness line — that lives in #764's boot_smp smoke, which will publish the CPU_ID_XX_HELLO per-AP fingerprint emitted by _ap_entry.",
+  // ap_boot_self_id() -> this CPU's APIC id, read as the trampoline reads an AP's.
+  pub let ap_boot_self_id : () -> u64 !{sysreg} @{} =
+    fn () -> unsafe {
+      effects: { sysreg }, capabilities: {},
+      justification: "Leaf 0Bh is read whatever the highest leaf; a CPU without it returns other data, which ap_boot_id_from ignores. rbx is saved because cpuid writes it.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        sub rsp, 8;
+        xor rax, rax;
+        xor rcx, rcx;
+        cpuid;
+        mov r12, rax;                        // highest basic leaf
+        mov rax, 0xb;
+        xor rcx, rcx;
+        cpuid;
+        mov r13, rbx;
+        mov r14, rdx;
+        mov rax, 1;
+        xor rcx, rcx;
+        cpuid;
+        mov rcx, rbx;
+        mov rdi, r12;
+        mov rsi, r13;
+        mov rdx, r14;
+        call ap_boot_id_from;
+        add rsp, 8;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // ap_boot_plan(ids, n, self_id) -> records planned. ids is u32[n].
+  pub let ap_boot_plan : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (ids: u64, n: u64, self_id: u64) -> unsafe {
+      effects: { mem }, capabilities: {},
+      justification: "Record k gets the k-th distinct id that is not self_id (INIT to self resets the BSP), cpu index k + 1 and stack ap_stack_top(k), up to AP_BOOT_MAX; a duplicate would make the trampoline's search ambiguous. Other records are unused.",
       block: {
         push rbx;
         push r12;
         push r13;
         push r14;
         push r15;
+        mov rbx, rdi;
+        mov r12, rsi;
+        mov r13, rdx;
 
-        // Save loop state.
-        mov r12, rdi;                        // r12 = id_list_ptr
-        mov r13, rsi;                        // r13 = remaining count
-        xor r14, r14;                        // r14 = cpu_idx = 0
+        lea rax, [rip + _ap_boot_recs];
+        xor rcx, rcx;
+      apl_clear:
+        cmp rcx, 3;                          // AP_BOOT_MAX
+        jae apl_cleared;
+        mov r8, 0xFFFFFFFFFFFFFFFF;
+        mov [rax + 0], r8;
+        xor r8, r8;
+        mov [rax + 8], r8;
+        mov [rax + 16], r8;
+        mov [rax + 24], r8;
+        add rax, 32;
+        add rcx, 1;
+        jmp apl_clear;
+      apl_cleared:
+        xor r14, r14;                        // next id
+        xor r15, r15;                        // records planned
+      apl_next:
+        cmp r14, r12;
+        jae apl_done;
+        cmp r15, 3;                          // AP_BOOT_MAX
+        jae apl_done;
+        mov rax, r14;
+        shl rax, 2;
+        add rax, rbx;
+        mov ecx, [rax];
+        add r14, 1;
+        cmp rcx, r13;
+        je  apl_next;
+        lea rax, [rip + _ap_boot_recs];
+        xor rdx, rdx;
+      apl_dup:
+        cmp rdx, r15;
+        jae apl_take;
+        mov r8, [rax + 0];
+        cmp rcx, r8;
+        je  apl_next;
+        add rax, 32;
+        add rdx, 1;
+        jmp apl_dup;
+      apl_take:
+        mov [rax + 0], rcx;
+        mov rdi, r15;
+        call ap_stack_top;
+        mov rcx, r15;
+        shl rcx, 5;
+        lea rdx, [rip + _ap_boot_recs];
+        add rcx, rdx;
+        mov [rcx + 16], rax;
+        lea rax, [r15 + 1];
+        mov [rcx + 24], rax;
+        mov rax, AP_ST_READY;
+        mov [rcx + 8], rax;
+        add r15, 1;
+        jmp apl_next;
+      apl_done:
+        mov rax, r15;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
 
-        // Install the trampoline blob at 0x8000 (once for the whole loop).
-        mov rdi, 0x8000;
-        call ap_trampoline_install;
+  // ap_boot_claim(rec) -> cpu index, or 0 when the AP must park. Runs on the AP, on the record's own stack.
+  pub let ap_boot_claim : (u64) -> u64 !{mem} @{} =
+    fn (rec: u64) -> unsafe {
+      effects: { mem }, capabilities: {},
+      justification: "An index outside 1..AP_BOOT_MAX counts in _ap_boot_misses and leaves the record READY, so the BSP times it out. A record the BSP gave up on becomes LATE; the AP writes nothing else.",
+      block: {
+        mov r8, [rdi + 24];
+        cmp r8, 0;
+        je  apc_bad;
+        cmp r8, 3;                           // AP_BOOT_MAX
+        ja  apc_bad;
+        mov rax, AP_ST_READY;
+        mov rcx, AP_ST_STARTED;
+        lock_cmpxchg [rdi + 8], rcx;
+        jne apc_lost;
+        mov rax, r8;
+        ret;
+      apc_lost:
+        mov rax, AP_ST_ABSENT;
+        mov rcx, AP_ST_LATE;
+        lock_cmpxchg [rdi + 8], rcx;
+        xor rax, rax;
+        ret;
+      apc_bad:
+        lea rcx, [rip + _ap_boot_misses];
+        mov rax, 1;
+        lock_xadd_q [rcx], rax;
+        xor rax, rax;
+        ret
+      }
+    }
 
-        ap_bring_up_loop:
-          cmp r13, 0;
-          je ap_bring_up_done;
+  // ap_boot_enter(rec) -> cpu index. Returns only for an AP that claimed rec; any other parks in ApBoot.ap_boot_park.
+  pub let ap_boot_enter : (u64) -> u64 !{mem, sysreg} @{} =
+    fn (rec: u64) -> unsafe {
+      effects: { mem, sysreg }, capabilities: {},
+      justification: "The AP's first step, so a late or misdirected AP stops before it touches per-CPU or scheduler state.",
+      block: {
+        sub rsp, 8;
+        call ap_boot_claim;
+        cmp rax, 0;
+        jne abe_out;
+        call ap_boot_park;
+      abe_out:
+        add rsp, 8;
+        ret
+      }
+    }
 
-          // ---- Read u32 APIC ID at [r12] ----
-          mov ecx, [r12];
-          mov r15, rcx;                      // r15 = apic_id (u32 zero-extended)
+  // ap_boot_online(rec): the AP's last write before it parks.
+  pub let ap_boot_online : (u64) -> () !{mem} @{} =
+    fn (rec: u64) -> unsafe {
+      effects: { mem }, capabilities: {},
+      justification: "A plain store: after STARTED only this AP writes the record, and TSO publishes its earlier bring-up stores first.",
+      block: {
+        mov rax, AP_ST_ONLINE;
+        mov [rdi + 8], rax;
+        ret
+      }
+    }
 
-          // ---- Compute per-AP stack top: ap_stack_top(cpu_idx) ----
-          mov rdi, r14;
-          call ap_stack_top;
-          mov rbx, rax;                      // rbx = stack_top
+  // ap_boot_wait(rec, leave, limit_ms) -> the record's state once it is not leave, or leave after limit_ms.
+  pub let ap_boot_wait : (u64, u64, u64) -> u64 !{sysreg, mem} @{} =
+    fn (rec: u64, leave: u64, limit_ms: u64) -> unsafe {
+      effects: { sysreg, mem }, capabilities: {},
+      justification: "PollWait measures the limit and ends the wait on a clock that stands still. The state is read once more after the limit, so an AP that moved it at the deadline still counts.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 56;                         // 48-byte PollWait record, 8 of padding
+        mov rbx, rdi;
+        mov r12, rsi;
+        mov rsi, rdx;
+        mov rdi, rsp;
+        xor rdx, rdx;
+        call poll_wait_begin;
+      abw_loop:
+        mov rax, [rbx + 8];
+        cmp rax, r12;
+        jne abw_out;
+        mov rdi, rsp;
+        call poll_wait_check;
+        cmp rax, 2;                          // POLL_WAIT_OVER
+        jne abw_loop;
+        mov rax, [rbx + 8];
+      abw_out:
+        add rsp, 56;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
 
-          // ---- Patch trampoline slots for this AP ----
-          //   pml4_pa   = [rip + _kernel_pml4_pa]
-          //   stack_top = rbx
-          //   entry_va  = &_ap_entry
-          mov rdi, [rip + _kernel_pml4_pa];
-          mov rsi, rbx;
-          lea rdx, [rip + _ap_entry];
-          call ap_trampoline_patch;
+  // ap_boot_give_up(rec) -> ABSENT, or the state the AP reached if it claimed the record first.
+  pub let ap_boot_give_up : (u64) -> u64 !{mem} @{} =
+    fn (rec: u64) -> unsafe {
+      effects: { mem }, capabilities: {},
+      justification: "The same lock cmpxchg on READY as ap_boot_claim, so exactly one of the BSP and the AP decides the record.",
+      block: {
+        mov rax, AP_ST_READY;
+        mov rcx, AP_ST_ABSENT;
+        lock_cmpxchg [rdi + 8], rcx;
+        jne abg_out;
+        mov rax, AP_ST_ABSENT;
+      abg_out:
+        ret
+      }
+    }
 
-          // ---- Wake this AP ----
-          mov rdi, r15;                      // apic_id
-          mov rsi, 0x8000;                   // trampoline_phys
-          call ap_wake_one;
+  // ap_boot_count(state) -> records in that state.
+  pub let ap_boot_count : (u64) -> u64 !{mem} @{} =
+    fn (state: u64) -> unsafe {
+      effects: { mem }, capabilities: {},
+      justification: "A scan of the AP_BOOT_MAX records.",
+      block: {
+        lea rcx, [rip + _ap_boot_recs];
+        xor rdx, rdx;
+        xor rax, rax;
+      abc_loop:
+        cmp rdx, 3;                          // AP_BOOT_MAX
+        jae abc_out;
+        mov r8, [rcx + 8];
+        cmp r8, rdi;
+        jne abc_next;
+        add rax, 1;
+      abc_next:
+        add rcx, 32;
+        add rdx, 1;
+        jmp abc_loop;
+      abc_out:
+        ret
+      }
+    }
 
-          // ---- Advance ----
-          add r12, 4;                        // next u32 slot
-          sub r13, 1;                        // one AP done
-          add r14, 1;                        // next dense cpu_idx
-          jmp ap_bring_up_loop;
+  // ap_bring_up_all(ids, n, listed): ids is u32[n], the APIC ids to start; listed is 1 when the MADT named them.
+  pub let ap_bring_up_all : (u64, u64, u64) -> () !{mem, sysreg} @{boot} =
+    fn (ids: u64, n: u64, listed: u64) -> unsafe {
+      effects: { mem, sysreg },
+      capabilities: { boot },
+      justification: "Plans the records and installs the trampoline once; then per record: wake, wait for the claim, give up by lock cmpxchg if none came, and wait for a claimed AP to come online before the next wake, so APs run bring-up one at a time.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        mov r12, rdi;
+        mov r13, rsi;
+        mov r15, AP_START_LIMIT_GUESSED_MS;
+        cmp rdx, 0;
+        je  abu_plan;
+        mov r15, AP_START_LIMIT_LISTED_MS;
+      abu_plan:
+        call ap_boot_self_id;
+        mov rdx, rax;
+        mov rdi, r12;
+        mov rsi, r13;
+        call ap_boot_plan;
+        mov r14, rax;                        // records planned
+        mov rdi, r14;
+        call ap_boot_install;
 
-        ap_bring_up_done:
-          pop r15;
-          pop r14;
-          pop r13;
-          pop r12;
-          pop rbx;
-          ret
+        lea rbx, [rip + _ap_boot_recs];
+        mov r13, r14;                        // records left
+      abu_loop:
+        cmp r13, 0;
+        je  abu_done;
+        mov rdi, [rbx + 0];
+        call ap_wake_one;
+
+        mov rdi, rbx;
+        mov rsi, 1;                          // AP_ST_READY
+        mov rdx, r15;
+        call ap_boot_wait;
+        cmp rax, 1;                          // AP_ST_READY
+        jne abu_claimed;
+        mov rdi, rbx;
+        call ap_boot_give_up;
+      abu_claimed:
+        cmp rax, 2;                          // AP_ST_STARTED
+        jne abu_next;
+        mov rdi, rbx;
+        mov rsi, 2;                          // AP_ST_STARTED
+        mov rdx, AP_ONLINE_LIMIT_MS;
+        call ap_boot_wait;
+      abu_next:
+        add rbx, 32;                         // AP_REC_BYTES
+        sub r13, 1;
+        jmp abu_loop;
+      abu_done:
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // ap_boot_report(): one line per planned AP that is not online, then the totals. Called once the bring-up is over.
+  pub let ap_boot_report : () -> () !{sysreg, mem} @{} =
+    fn () -> unsafe {
+      effects: { sysreg, mem }, capabilities: {},
+      justification: "Reads the records only; misses can still grow if an unlisted CPU wakes later, and the panic dump prints the live value.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        lea rbx, [rip + _ap_boot_recs];
+        xor r12, r12;
+      abr_loop:
+        cmp r12, 3;                          // AP_BOOT_MAX
+        jae abr_total;
+        mov rax, [rbx + 8];
+        cmp rax, 0;                          // AP_ST_UNUSED
+        je  abr_next;
+        cmp rax, 3;                          // AP_ST_ONLINE
+        je  abr_next;
+        sub rsp, 8;
+        push rax;                            // v2: state
+        mov rdi, 2;                          // LEVEL_WARN
+        lea rsi, [rip + SUBSYS_APIC];
+        lea rdx, [rip + tag_ap_absent];
+        lea rcx, [rip + k_apic];
+        mov r8, [rbx + 0];
+        lea r9, [rip + k_state];
+        call klog_s1_d2;
+        add rsp, 16;
+      abr_next:
+        add rbx, 32;
+        add r12, 1;
+        jmp abr_loop;
+      abr_total:
+        mov rdi, AP_ST_UNUSED;
+        call ap_boot_count;
+        mov r12, AP_BOOT_MAX;
+        sub r12, rax;                        // planned
+        mov rdi, AP_ST_ONLINE;
+        call ap_boot_count;
+        mov rbx, rax;                        // online
+        mov rcx, [rip + _ap_boot_misses];
+        sub rsp, 8;
+        push rcx;                            // v3
+        lea rax, [rip + k_misses];
+        push rax;                            // k3
+        push rbx;                            // v2
+        mov rdi, 3;                          // LEVEL_INFO
+        lea rsi, [rip + SUBSYS_APIC];
+        lea rdx, [rip + tag_ap_bring_up];
+        lea rcx, [rip + k_planned];
+        mov r8, r12;
+        lea r9, [rip + k_online];
+        call klog_s1_d3;
+        add rsp, 32;
+        add rsp, 8;
+        pop r12;
+        pop rbx;
+        ret
       }
     }
 }

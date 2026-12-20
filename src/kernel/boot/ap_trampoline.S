@@ -7,7 +7,7 @@
 # build/ap_trampoline.bin. src/kernel/boot/ap_trampoline_embed.S `.incbin`s that blob
 # into kernel .rodata.ap_trampoline. At boot, ap_trampoline_install (in
 # src/kernel/core/smp/ap_trampoline_relocate.pdx) memcpys the blob to
-# physical 0x8000 before ap_wake_all (src/kernel/core/smp/ap_boot.pdx#760)
+# physical 0x8000 before ap_bring_up_all (src/kernel/core/smp/ap_launch.pdx)
 # issues INIT-SIPI-SIPI with vector 0x08.
 #
 # On AP wake the CPU lands in real mode at CS:IP = 0x0800:0000 — physical
@@ -22,29 +22,13 @@
 # from the AP until it loads a kernel PML4. #762 (per-CPU init) reloads
 # the kernel GDT once _ap_entry is running under kernel address space.
 #
-# Parameter slots (patched by the caller AFTER install, BEFORE ap_wake):
-#   _ap_pml4_pa_slot : u32 — kernel PML4 physical address (< 4 GiB, per
-#                             boot_stub layout). CR3 write is 32-bit in
-#                             .code32; the low 32 bits are what matters.
-#   _ap_stack_slot   : u64 — per-AP kernel stack top. #762 populates.
-#   _ap_entry_slot   : u64 — kernel VA of `_ap_entry` (higher-half).
-#                             #762/#763 patches after resolving via nm-map
-#                             or via an installer variant that takes the
-#                             address as an argument.
+# Parameter block (ApBoot.AP_PARAMS_VA / AP_PARAM_*): written once, before the first SIPI, and the
+# same for every AP. What differs per AP is in its boot record, which the AP finds by its own APIC id;
+# no AP reads a value written for another, however late it starts.
 #
-# The three slot BYTE OFFSETS within the blob are exported as
-# `_ap_trampoline_pml4_offset`, `_ap_trampoline_stack_offset`, and
-# `_ap_trampoline_entry_offset` so the caller can locate them by offset
-# from the dst_phys install address without re-parsing the blob.
-#
-# Standalone-link discipline: the trampoline does NOT reference any kernel
-# symbol directly. `_ap_entry` reaches the trampoline via the entry slot
-# above; kernel PML4 phys via the pml4 slot. This keeps ap_trampoline.elf
-# linkable in isolation (no kernel symbols in scope) and avoids a
-# kernel-link-time-address baked into the flat blob.
-#
-# Blob size: ~130 bytes of code + ~64 bytes of GDT + slots — comfortably
-# under a single 4 KiB page (AC criterion in #761).
+# tools/build.sh passes ApBoot's AP_TRAMPOLINE_PA, AP_PARAMS_VA, AP_PARAM_* and ApLaunch's AP_REC_* in
+# with --defsym, so the block and the record search use the kernel's values, not copies; slots placed
+# by .org cannot overlap or run backwards without failing the build.
 
 .equ AP_SEL_CODE32, 0x08
 .equ AP_SEL_DATA32, 0x10
@@ -56,6 +40,22 @@
 
 .global _ap_trampoline_start
 _ap_trampoline_start:
+    jmp  ap_real_start
+
+.org AP_PARAMS_VA - AP_TRAMPOLINE_PA
+ap_params:
+.org ap_params + AP_PARAM_PML4
+ap_pml4_pa_slot:  .quad 0            # kernel PML4 (CR3 is loaded from the low 32 bits)
+.org ap_params + AP_PARAM_ENTRY
+ap_entry_slot:    .quad 0            # _ap_entry
+.org ap_params + AP_PARAM_TABLE
+ap_table_slot:    .quad 0            # boot records
+.org ap_params + AP_PARAM_COUNT
+ap_count_slot:    .quad 0            # records in use
+.org ap_params + AP_PARAM_MISSES
+ap_misses_slot:   .quad 0            # counter an AP with no record bumps before it parks
+
+ap_real_start:
     cli
     cld
 
@@ -134,20 +134,51 @@ ap_long_start:
     mov  %ax, %fs
     mov  %ax, %gs
 
-    # Per-AP kernel stack (patched by installer; #762 wires the actual
-    # per-CPU stack — for now the slot is zero and this load parks
-    # %rsp at 0, which is fine because _ap_entry today is a hlt-loop).
-    mov  ap_stack_slot(%rip), %rsp
+    # APIC id: CPUID.0BH:EDX (all 32 x2APIC bits) when leaf 0Bh reports a level, else CPUID.01H:EBX[31:24].
+    xor  %eax, %eax
+    cpuid
+    cmp  $0xb, %eax
+    jb   ap_id_legacy
+    mov  $0xb, %eax
+    xor  %ecx, %ecx
+    cpuid
+    test $0xffff, %ebx
+    jz   ap_id_legacy
+    mov  %edx, %esi
+    jmp  ap_find
+ap_id_legacy:
+    mov  $1, %eax
+    cpuid
+    shr  $24, %ebx
+    mov  %ebx, %esi
 
-    # Absolute jump to kernel `_ap_entry` — reads the entry-slot VA and
-    # transfers control. `_ap_entry` today is a hlt-loop stub in
-    # src/kernel/core/smp/ap_entry.pdx; #762 replaces it with real
-    # per-CPU init.
+    # No stack yet, so the record search runs here.
+ap_find:
+    mov  ap_table_slot(%rip), %rdi
+    mov  ap_count_slot(%rip), %rcx
+ap_scan:
+    test %rcx, %rcx
+    jz   ap_miss
+    cmp  AP_REC_APIC(%rdi), %rsi
+    je   ap_found
+    add  $AP_REC_BYTES, %rdi
+    dec  %rcx
+    jmp  ap_scan
+ap_found:
+    mov  AP_REC_STACK(%rdi), %rsp
     mov  ap_entry_slot(%rip), %rax
-    jmp  *%rax
+    call *%rax                       # _ap_entry(record, apic_id) does not return
+    jmp  ap_park
+ap_miss:
+    mov  ap_misses_slot(%rip), %rax
+    lock incq (%rax)
+ap_park:
+    cli
+    hlt
+    jmp  ap_park
 
 # --------------------------------------------------------------------------
-# Data: GDT + parameter slots.
+# Data: GDT.
 # --------------------------------------------------------------------------
 
 .align 8
@@ -161,35 +192,5 @@ ap_gdt_ptr:
     .word 5*8 - 1                    # limit (5 entries * 8 bytes - 1)
     .long ap_gdt                     # base (32-bit; linker resolves via VMA=0x8000+)
 
-# Parameter slots. Caller patches AFTER ap_trampoline_install memcpys
-# the blob, BEFORE the ap_wake_all INIT-SIPI-SIPI kick.
-.align 4
-.global _ap_pml4_pa_slot
-_ap_pml4_pa_slot:
-ap_pml4_pa_slot:
-    .long 0
-
-.align 8
-.global _ap_stack_slot
-_ap_stack_slot:
-ap_stack_slot:
-    .quad 0
-
-.global _ap_entry_slot
-_ap_entry_slot:
-ap_entry_slot:
-    .quad 0
-
 .global _ap_trampoline_end
 _ap_trampoline_end:
-
-# Byte offsets of the parameter slots within the blob. Callers use
-# these to locate the slots at (dst_phys + offset) after install.
-.global _ap_trampoline_pml4_offset
-.set    _ap_trampoline_pml4_offset,  ap_pml4_pa_slot - _ap_trampoline_start
-
-.global _ap_trampoline_stack_offset
-.set    _ap_trampoline_stack_offset, ap_stack_slot   - _ap_trampoline_start
-
-.global _ap_trampoline_entry_offset
-.set    _ap_trampoline_entry_offset, ap_entry_slot   - _ap_trampoline_start

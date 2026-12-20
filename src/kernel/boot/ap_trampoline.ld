@@ -37,3 +37,6 @@ SECTIONS
         *(.eh_frame*)
     }
 }
+
+/* tools/build.sh defines AP_TRAMPOLINE_PA from ApBoot, where the BSP copies the blob and aims the SIPI. */
+ASSERT(_ap_trampoline_start == AP_TRAMPOLINE_PA, "ap_trampoline.ld base is not ApBoot.AP_TRAMPOLINE_PA")

@@ -170,7 +170,7 @@ faulting on a null IDT limit) without touching the live scheduler.
    R69 `sched_try_steal` call and before the (unchanged) `cli;hlt;jmp`
    park loop.
 4. BSP-side witness `witness_r87_ap_idt` (`boot/witness/r87_ap_idt.pdx`),
-   called from `kernel_main` after the existing AP-bring-up busy-wait:
+   called from `kernel_main` once `ap_bring_up_all` returns:
    reads back the 3 AP TSS descriptors' access bytes from `_gdt_new`
    directly (busy bit `0xB9` proves `ltr` executed) and emits a single
    BSP-observable rollup fingerprint, `ap idt verify ok --
@@ -195,6 +195,45 @@ faulting on a null IDT limit) without touching the live scheduler.
   tables, verified via the GDT busy bit) rather than fabricating a
   ticks histogram — same honest-scope discipline
   `boot/witness/r69_smp_dispatch.pdx` already set precedent for.
+
+## Bring-up handshake (#2857)
+
+A single trampoline slot patched per AP let a late vCPU read the next AP's stack, and the
+`_ap_apic_ids` miss path sent it to cpu index 0, over the BSP's own Percpu block. Now:
+
+- **Per-AP records, found by the AP.** `_ap_boot_recs` holds one record per AP (layout
+  `ApLaunch.AP_REC_*`). It lives in `ApProgress` with the miss count, so the panic dump links
+  only that data, never the bring-up code and its trampoline installer. The trampoline reads its APIC id with CPUID (leaf 0xB when present, so
+  x2APIC ids work, else leaf 1), scans the table named by the parameter block
+  (`ApBoot.AP_PARAMS_VA`, written once before the first SIPI), and calls `_ap_entry` on the
+  record's stack. Nothing an AP reads is rewritten for another AP, so timing cannot mix them up.
+  This is Linux 6.5's parallel bring-up lookup. A miss counts in `_ap_boot_misses` and parks.
+  `tools/build.sh` passes the `AP_PARAM*`, `AP_REC_*` and `AP_TRAMPOLINE_PA` constants to the
+  trampoline's `as` and `ld`, so the blob cannot drift from the `.pdx` side.
+- **States** (`AP_ST_*`): the BSP plans READY. The AP's claim (`ap_boot_enter`) and the BSP's
+  `ap_boot_give_up` both leave READY by `lock cmpxchg`, so one of them decides. An AP that loses
+  marks its record LATE, its only write, and parks before touching per-CPU or scheduler state. A
+  claimed index outside 1..`AP_BOOT_MAX` also parks; `gs_base_init_ap` has no index-0 fallback.
+- **Whom to wake.** The MADT's enabled CPUs, through the XSDT or, under an ACPI 1.0 RSDP
+  (SeaBIOS, `qemu -kernel`), the RSDT. A found MADT is authoritative even when it lists no AP,
+  so `-smp 1` wakes nothing. A MADT under 44 bytes, over 1 MiB or failing its checksum is not used, and a
+  LAPIC entry of id 0xFF (the xAPIC broadcast id) is no CPU. Only without a MADT is the guessed list [1,2,3] used.
+- **Serial, bounded wake.** Per record: INIT, `AP_INIT_WAIT_MS`, SIPI, `AP_SIPI_WAIT_US`, SIPI
+  (SDM Vol 3A 8.4.4.1); wait for the claim, then up to `AP_ONLINE_LIMIT_MS` for ONLINE, before the
+  next AP, so APs do not share COM1 or `_gdt_new` with each other. The claim limit is
+  `AP_START_LIMIT_LISTED_MS` for MADT-listed APs (they exist, so a slow one gets 10 s) and
+  `AP_START_LIMIT_GUESSED_MS` for guessed ids, each of which may name no CPU.
+  `ap_boot_report` logs `ap absent` per record not ONLINE and an `ap bring-up` total;
+  `witness_r87_ap_idt`'s count agrees because only a claimed AP runs `ltr`.
+- **Time source.** The waits use `PollWait`, not `tsc_ns_to_ticks`. That function returns 0 when
+  calibration failed (the T14's PM timer port), which would turn every wait into none. Both
+  delays carry PollWait's 1/16 margin.
+- **Tests.** `tests/kernel/smp/ap_boot_l1.pdx` covers the records, the waits on a fake clock,
+  `ap_wake_one`'s IPI order and spacing, the parameter block, the APIC id decision, and the BSP's
+  loop over a simulated machine (ApBoot's hardware calls are replaced at link time).
+  `tests/kernel/smp/madt_rsdt_l1.pdx` and `madt_seed_l1.pdx` cover the MADT behind an RSDT or XSDT and its filters and refusals. The trampoline's CPUID scan
+  runs only on real CPUs: the `-smp 4` smokes, with `canaries.tsv` pinning its bytes.
+  The panic dump prints every `_ap_progress` row from cpu 0, the miss count and each record.
 
 ## Encoder check (paideia-as, current tree)
 
