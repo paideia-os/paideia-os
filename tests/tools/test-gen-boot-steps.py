@@ -50,6 +50,21 @@ CASES = [  # (name, {path: text appended}, what the refusal must say)
      f"{TABLE}: boot step poll reaches witness_b, declared in {WITNESS}, through witness_b <- helper <- poll"),
     ("a boot step in tests/", {TABLE: "probe_t\tboot\n"},
      f"{TABLE}:7: probe_t is declared in tests/kernel/t.pdx; a boot step lives in src/kernel, outside boot/witness"),
+    ("a boot step tail-calling a test", {"src/kernel/core/poll.pdx": "        jmp probe_t;\n"},
+     f"{TABLE}: boot step poll reaches probe_t, declared in tests/kernel/t.pdx, through probe_t <- poll"),
+    ("a tail call named like a label of the next block",  # the label shadows only its own block
+     {"src/kernel/core/poll.pdx": "        jmp probe_t;\n      }\n    }\n  let poll_b : () -> () !{mem} @{} =\n"
+                                  "    fn () -> unsafe {\n      probe_t: jmp probe_t;\n"},
+     f"{TABLE}: boot step poll reaches probe_t, declared in tests/kernel/t.pdx, through probe_t <- poll"),
+]
+ACCEPTED = [  # (name, {path: text appended}): a jump to its own block's label reaches nothing, whatever it is named
+    ("a label named like a test function",
+     {"src/kernel/core/poll.pdx": "      prd_copy:\n        jae prd_done;\n        jmp prd_copy;\n      prd_done:\n",
+      "tests/kernel/t.pdx": fn("prd_copy")}),
+    ("two functions sharing a label named like a test function",
+     {"src/kernel/core/poll.pdx": "        call helper;\n        jne pl_out;\n      pl_out:\n",
+      "src/kernel/boot/main.pdx": fn("helper") + "        jmp pl_out;\n      pl_out:  ret;\n",
+      "tests/kernel/t.pdx": fn("pl_out")}),
 ]
 
 
@@ -76,10 +91,13 @@ def expect(ok, name, proc):
         print(f"{'ok  ' if ok else 'FAIL'} {name}: rc={proc.returncode} {(proc.stderr or proc.stdout).strip()}")
 
 
-for classes, body in ((["boot", "test"], "[u64; 5] = [\n    &witness_a,\n    &poll,\n    &probe_t,\n    &poll,\n    0\n  ]"),
-                      (["boot"], "[u64; 3] = [\n    &poll,\n    &poll,\n    0\n  ]")):
+CLEAN = "[u64; 5] = [\n    &witness_a,\n    &poll,\n    &probe_t,\n    &poll,\n    0\n  ]"
+for classes, body in ((["boot", "test"], CLEAN), (["boot"], "[u64; 3] = [\n    &poll,\n    &poll,\n    0\n  ]")):
     p = generate({}, classes)
     expect(p.returncode == 0 and f"pub let _boot_steps : {body}" in p.stdout, f"clean table, {' '.join(classes)}", p)
+for name, extra in ACCEPTED:
+    p = generate(extra, ["boot", "test"])
+    expect(p.returncode == 0 and f"pub let _boot_steps : {CLEAN}" in p.stdout, name, p)
 for name, extra, want in CASES:
     p = generate(extra, ["boot", "test"])
     expect(p.returncode != 0 and want in p.stderr and not p.stdout, name, p)
@@ -89,4 +107,4 @@ for name, classes in (("no class named", []), ("class nobody defines", ["boot", 
 
 if failures:
     sys.exit(f"[gen-boot-steps] {len(failures)} case(s) failed: {', '.join(failures)}")
-print(f"[gen-boot-steps] PASS: 2 clean tables, {len(CASES) + 2} refusals")
+print(f"[gen-boot-steps] PASS: {len(ACCEPTED) + 2} clean tables, {len(CASES) + 2} refusals")

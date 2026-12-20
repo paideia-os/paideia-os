@@ -85,6 +85,29 @@ for n, sym, cls in rows:
 
 # The product image links no witness, so nothing a boot row names, directly or through what it names, may be
 # declared outside the product files. Reached by name (call, lea, &): an over-approximation, which the tree satisfies.
+# A label (`name:` opening a statement; not a `block:` key) names its own unsafe block's code, as in paideia-as.
+WORD, UNSAFE, BRACE = re.compile(r"[A-Za-z_]\w*"), re.compile(r"\bunsafe\s*\{"), re.compile(r"[{}]")
+LABEL = re.compile(r"(?:^|;)[ \t]*([A-Za-z_]\w*)[ \t]*:(?!:|[ \t]*[{\"])", re.M)
+
+
+def named(body):
+    """The symbols body names: its words, less each unsafe block's labels within that block."""
+    words, at = set(), 0
+    for m in UNSAFE.finditer(body):
+        if m.start() < at:
+            continue
+        depth, end = 1, len(body)
+        for b in BRACE.finditer(body, m.end()):
+            depth += 1 if b[0] == "{" else -1
+            if not depth:
+                end = b.start()
+                break
+        block = body[m.end():end]
+        words |= set(WORD.findall(body, at, m.start())) | (set(WORD.findall(block)) - set(LABEL.findall(block)))
+        at = end
+    return words | set(WORD.findall(body, at))
+
+
 bodies = {}
 for path, text in texts.items():
     marks = list(re.finditer(r"^[ \t]*pub let (?:mut )?(\w+)\s*:", text, re.M))
@@ -97,7 +120,7 @@ while todo:
     sym = todo.pop()
     for path, body in bodies.get(sym, []):
         if product(path):
-            for word in set(re.findall(r"[A-Za-z_]\w*", body)):
+            for word in named(body):
                 if word in bodies and word not in via:
                     via[word] = sym
                     todo.append(word)

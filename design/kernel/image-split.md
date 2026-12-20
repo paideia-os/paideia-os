@@ -77,8 +77,8 @@ unnoticed. P3.3 adds a `t14` row and a third step class.
 - The generator refuses a step whose signature is not `() -> ()` or `() -> u64`, or whose effect and capability
   rows exceed the walker's. An indirect call is invisible to `verify-effect-rows.py`. It refuses a `boot` row
   declared where the product image does not link it: outside `src/kernel`, or in `boot/witness/`, and one whose reach
-  by name names such a declaration. It also refuses a
-  `witness_*` function in `boot/witness/` with neither a row nor a caller in `src/kernel`.
+  by name names such a declaration. A jump or `[rip + label]` to a label names only code in its own `unsafe` block, as in paideia-as. It also
+  refuses a `witness_*` function in `boot/witness/` with neither a row nor a caller in `src/kernel`.
   `tests/tools/test-gen-boot-steps.py` plants each violation.
 - The walker masks its rsp to 16 on entry, because the boot stub keeps whatever rsp the loader left.
   `kernel_main`'s own calls carry baselined B1709 rows, so a moved step can change its entry alignment. Fix the
