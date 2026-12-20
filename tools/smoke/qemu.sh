@@ -46,7 +46,7 @@ qemu_ovmf_args() {
 }
 
 qemu_cmd() {
-    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" nic="${PAIDEIA_NIC:-virtio}" fwd="" spec specs pc=0 opts=""
+    local profiles="$1" serial="$2" vga="${PAIDEIA_VGA:-none}" nic="${PAIDEIA_NIC:-virtio}" fwd="" backend="" spec specs pc=0 opts=""
     QEMU_CMD=(qemu-system-x86_64)
     qemu_has "${profiles}" no-i8042 && opts=",i8042=off"
 
@@ -101,18 +101,21 @@ qemu_cmd() {
                    -device "nvme,drive=nvme0,serial=PDXB0001,logical_block_size=4096,physical_block_size=4096")
     fi
 
+    # A hub with one port drops every frame: the link is up and nobody answers.
+    qemu_has "${profiles}" net-silent && backend="hubport,id=net0,hubid=0"
     # pc adds an e1000 and a std VGA of its own, which the kernel would enumerate: name none of them.
     if qemu_has "${profiles}" dev || qemu_has "${profiles}" net; then
         IFS=',' read -ra specs <<< "${PAIDEIA_HOSTFWD:-}"
         for spec in "${specs[@]}"; do [[ -n "${spec}" ]] && fwd+=",hostfwd=${spec}"; done
+        backend="${backend:-user,id=net0${fwd}}"
         qemu_has "${profiles}" nic-e1000e && nic=e1000e
         qemu_has "${profiles}" nic-rtl8139 && nic=rtl8139
         case "${nic}" in
             none)    (( pc )) && QEMU_CMD+=(-nic none)
                      [[ -z "${fwd}" ]] || echo "qemu: hostfwd rules ignored because PAIDEIA_NIC=none" >&2 ;;
-            e1000e)  QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device e1000e,netdev=net0) ;;
-            virtio)  QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device virtio-net-pci,netdev=net0) ;;
-            rtl8139) QEMU_CMD+=(-netdev "user,id=net0${fwd}" -device rtl8139,netdev=net0) ;;
+            e1000e)  QEMU_CMD+=(-netdev "${backend}" -device e1000e,netdev=net0) ;;
+            virtio)  QEMU_CMD+=(-netdev "${backend}" -device virtio-net-pci,netdev=net0) ;;
+            rtl8139) QEMU_CMD+=(-netdev "${backend}" -device rtl8139,netdev=net0) ;;
             *) echo "qemu: PAIDEIA_NIC='${nic}' invalid; expected virtio, e1000e, rtl8139 or none" >&2
                return 2 ;;
         esac

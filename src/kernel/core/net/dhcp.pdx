@@ -80,27 +80,26 @@
 // udp_socket_deliver_dgram, so the OFFER/ACK arriving at
 // 255.255.255.255:68 lands in that socket's rx ring.
 //
-// The poll loop drives nic_dispatch_rx_poll(kind) once per iteration
-// and reads rx_count from [_udp_socket_table + sock_idx*128 + 56];
-// non-zero -> udp_socket_recv_body drains one dgram into
-// _dhcp_rx_scratch and dhcp_parse_reply consumes it. R93.M2-004
-// relaxed udp_socket_recv_body's state gate to accept BOUND as well
-// as CONNECTED so the bind-without-connect posture works.
+// dhcp_exchange polls the NIC and drains the socket through
+// udp_socket_recv_body, which accepts BOUND as well as CONNECTED.
 //
 // =============================================================================
-// SECTION 4  XID / POLL BUDGET / FINGERPRINTS
+// SECTION 4  XID / TIMING / FINGERPRINTS
 // =============================================================================
 //
-// Fixed sentinel xid 0x50414944 ('P','A','I','D' MSB-first) -- no
-// kernel RNG yet. QEMU SLIRP is single-server with no cross-talk so
-// a fixed xid is fine. Poll budget 8_000_000 (~40 ms at SLIRP's
-// synchronous reply cadence, matching R92 witnesses).
+// Every acquisition draws a new xid (udp_fresh_id). A reply counts only
+// with that xid, our own chaddr and the message type we wait for; until
+// it has passed all three nothing in it is stored.
+//
+// DHCP starts once the link is up (net_wait_link). Each message is
+// resent under the same xid until its answer or its deadline comes.
 //
 // Success fingerprint: "boot r93 dhcp lease ok --" via klog_s1_d4
 //   with 4 KVs k_ip_b0..k_ip_b3 for the 4 bytes of the acquired
 //   my_ip in wire order.
 // Timeout fingerprint: "boot r93 dhcp timeout fallback static" via
 //   klog_s1 (no KVs).
+// No-link fingerprint: "boot r93 dhcp no link fallback static".
 // No-NIC: silent skip (nic_dispatch_active_kind==0 is boot-config).
 //
 // =============================================================================
@@ -147,9 +146,12 @@ module Dhcp = structure {
   pub let DHCP_SERVER_PORT      : u64 = 67
 
   pub let DHCP_FIXED_LEN        : u64 = 240
-  pub let DHCP_XID_SENTINEL     : u64 = 0x50414944   // 'PAID' MSB-first
 
-  pub let DHCP_POLL_BUDGET      : u64 = 8000000
+  // DISCOVER goes out at 0, 1 and 3 s. The limit leaves room for a server that pings an address for 3 s
+  // before offering it (dnsmasq). An ACK needs no such check.
+  pub let DHCP_RESEND_MS        : u64 = 1000
+  pub let DHCP_OFFER_MS         : u64 = 6000
+  pub let DHCP_ACK_MS           : u64 = 3000
 
   // Return codes.
   pub let DHCP_OK               : u64 = 0
@@ -157,6 +159,7 @@ module Dhcp = structure {
   pub let DHCP_E_NO_SOCKET      : u64 = 2
   pub let DHCP_E_TIMEOUT        : u64 = 3
   pub let DHCP_E_BAD_REPLY      : u64 = 4
+  pub let DHCP_E_NO_LINK        : u64 = 5
 
   // Parse error codes (dhcp_parse_reply).
   pub let DHCP_PARSE_OK         : u64 = 0
@@ -166,6 +169,8 @@ module Dhcp = structure {
   pub let DHCP_PARSE_BAD_MAGIC  : u64 = 4
   pub let DHCP_PARSE_BAD_MSG    : u64 = 5
   pub let DHCP_PARSE_BAD_OPT    : u64 = 6
+  pub let DHCP_PARSE_NOT_OURS   : u64 = 7     // another client's chaddr
+  pub let DHCP_PARSE_NO_ADDR    : u64 = 8     // yiaddr 0.0.0.0
 
   // ============================================================================
   // Rodata
@@ -443,26 +448,42 @@ module Dhcp = structure {
       }
     }
 
-  // ============================================================================
-  // dhcp_parse_reply(buf_ptr, buf_len, expected_msg_type) -> 0 | non-zero
-  // ============================================================================
-  //
-  // Validates a DHCP payload freshly drained from the bound UDP
-  // socket. On success stashes yiaddr, subnet-mask, router,
-  // DNS-server, lease-time, server-id into module-static _dhcp_*
-  // slots. Returns 0 on accept, small non-zero code on refusal.
+  // dhcp_be32(ptr) -> the big-endian u32 at ptr.
+  pub let dhcp_be32 : (u64) -> u64 !{mem} @{} =
+    fn (ptr: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Options are not aligned, so it reads bytes.",
+      block: {
+        xor rax, rax;
+        xor rcx, rcx;
+        mov_b rax, [rdi + 0];
+        shl rax, 8;
+        mov_b rcx, [rdi + 1];
+        or  rax, rcx;
+        shl rax, 8;
+        mov_b rcx, [rdi + 2];
+        or  rax, rcx;
+        shl rax, 8;
+        mov_b rcx, [rdi + 3];
+        or  rax, rcx;
+        ret
+      }
+    }
 
+  // dhcp_parse_reply(buf_ptr, buf_len, expected_msg_type) -> DHCP_PARSE_*. DHCP_PARSE_OK alone stores the
+  // reply's address, server and lease values in the _dhcp_* slots; an option it lacks keeps its slot.
   pub let dhcp_parse_reply : (u64, u64, u64) -> u64 !{mem} @{} =
     fn (buf_ptr: u64, buf_len: u64, expected_msg_type: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "Validate one DHCP reply drained from the bound socket and stash yiaddr plus options 1, 3, 6, 51 and 54 into the _dhcp_* slots. Returns a DHCP_PARSE_* code: OK only when op, xid, cookie and the msg-type option all match.",
+      justification: "Collects the values on the stack and copies them out at the very end, so a reply meant for another client or of another type changes nothing.",
       block: {
         push rbx;
         push rbp;
         push r12;
         push r13;
         push r14;
-        sub rsp, 8;
+        push r15;
+        sub rsp, 56;                             // server +0, mask +8, gw +16, dns +24, lease +32, yiaddr +40
 
         mov rbx, rdi;                            // buf_ptr
         mov rbp, rsi;                            // buf_len
@@ -470,271 +491,139 @@ module Dhcp = structure {
 
         // Fixed fields and the cookie at +236; the options follow (RFC 2131 §3).
         mov r13, DHCP_FIXED_LEN;
+        mov rdx, DHCP_PARSE_SHORT;
         cmp rbp, r13;
-        jb dhcp_pr_short;
+        jb dhcp_pr_refuse;
 
-        // op @+0 == BOOTREPLY (2)
+        mov rdx, DHCP_PARSE_BAD_OP;
         xor rax, rax;
         mov_b rax, [rbx + 0];
-        cmp rax, 2;
-        jne dhcp_pr_bad_op;
+        cmp rax, 2;                              // DHCP_OP_BOOTREPLY
+        jne dhcp_pr_refuse;
 
-        // xid @+4..+7 BE-decode
-        xor rax, rax;
-        mov_b rax, [rbx + 4];
-        shl rax, 8;
-        xor rcx, rcx;
-        mov_b rcx, [rbx + 5];
-        or rax, rcx;
-        shl rax, 8;
-        xor rcx, rcx;
-        mov_b rcx, [rbx + 6];
-        or rax, rcx;
-        shl rax, 8;
-        xor rcx, rcx;
-        mov_b rcx, [rbx + 7];
-        or rax, rcx;
+        lea rdi, [rbx + 4];
+        call dhcp_be32;
+        mov rdx, DHCP_PARSE_BAD_XID;
         mov rcx, [rip + _dhcp_xid];
-        and rcx, 0xFFFFFFFF;
         cmp rax, rcx;
-        jne dhcp_pr_bad_xid;
+        jne dhcp_pr_refuse;
 
-        // Magic cookie
-        xor rax, rax;
-        mov_b rax, [rbx + 236];
-        cmp rax, 0x63;
-        jne dhcp_pr_bad_magic;
-        xor rax, rax;
-        mov_b rax, [rbx + 237];
-        cmp rax, 0x82;
-        jne dhcp_pr_bad_magic;
-        xor rax, rax;
-        mov_b rax, [rbx + 238];
-        cmp rax, 0x53;
-        jne dhcp_pr_bad_magic;
-        xor rax, rax;
-        mov_b rax, [rbx + 239];
-        cmp rax, 0x63;
-        jne dhcp_pr_bad_magic;
+        lea rdi, [rbx + 236];
+        call dhcp_be32;
+        mov rdx, DHCP_PARSE_BAD_MAGIC;
+        mov rcx, DHCP_MAGIC_COOKIE;
+        cmp rax, rcx;
+        jne dhcp_pr_refuse;
 
-        // Stash yiaddr into _dhcp_offered_ip.
-        xor rax, rax;
-        mov_b rax, [rbx + 16];
-        shl rax, 8;
-        xor rcx, rcx;
-        mov_b rcx, [rbx + 17];
-        or rax, rcx;
-        shl rax, 8;
-        xor rcx, rcx;
-        mov_b rcx, [rbx + 18];
-        or rax, rcx;
-        shl rax, 8;
-        xor rcx, rcx;
-        mov_b rcx, [rbx + 19];
-        or rax, rcx;
-        mov [rip + _dhcp_offered_ip], rax;
+        call nic_dispatch_mac_ptr;
+        mov rdx, DHCP_PARSE_NOT_OURS;
+        mov rcx, [rax + 0];
+        mov rax, [rbx + 28];                     // chaddr, then 10 bytes of its padding
+        xor rax, rcx;
+        shl rax, 16;                             // 6 bytes of each
+        cmp rax, 0;
+        jne dhcp_pr_refuse;
 
-        // Option loop.
-        xor r14, r14;                            // msg-type seen
-        mov r13, DHCP_FIXED_LEN;                 // cursor: first option byte
+        lea rdi, [rbx + 16];
+        call dhcp_be32;
+        mov rdx, DHCP_PARSE_NO_ADDR;
+        cmp rax, 0;
+        je dhcp_pr_refuse;
+        mov [rsp + 40], rax;
 
+        mov rax, [rip + _dhcp_server_id];
+        mov [rsp + 0], rax;
+        mov rax, [rip + _dhcp_lease_mask];
+        mov [rsp + 8], rax;
+        mov rax, [rip + _dhcp_lease_gw];
+        mov [rsp + 16], rax;
+        mov rax, [rip + _dhcp_lease_dns];
+        mov [rsp + 24], rax;
+        mov rax, [rip + _dhcp_lease_time];
+        mov [rsp + 32], rax;
+
+        xor r14, r14;                            // message type seen; r13 = cursor
       dhcp_pr_opt:
         cmp r13, rbp;
-        jae dhcp_pr_end;                         // buf exhausted
-
-        // r8 = &buf[cursor] (scratch, not callee-save)
-        mov r8, rbx;
-        add r8, r13;
-        xor rax, rax;
-        mov_b rax, [r8 + 0];                     // tag
-
-        // PAD (0): advance 1.
-        cmp rax, 0;
-        jne dhcp_pr_not_pad;
+        jae dhcp_pr_end;
+        lea r8, [rbx + r13];
+        xor r9, r9;
+        mov_b r9, [r8 + 0];                      // tag
         add r13, 1;
-        jmp dhcp_pr_opt;
-      dhcp_pr_not_pad:
-
-        // END (255): terminate.
-        cmp rax, 255;
+        cmp r9, 0;                               // DHCP_OPT_PAD
+        je dhcp_pr_opt;
+        cmp r9, 255;                             // DHCP_OPT_END
         je dhcp_pr_end;
 
-        // Tag byte consumed; need at least 1 more byte for len.
-        mov r9, r13;
-        add r9, 2;                               // tag + len bytes
-        cmp r9, rbp;
-        ja dhcp_pr_malformed;
+        mov rdx, DHCP_PARSE_BAD_OPT;
+        cmp r13, rbp;
+        jae dhcp_pr_refuse;                      // no length byte
+        xor rsi, rsi;
+        mov_b rsi, [r8 + 1];                     // len
+        add r13, 1;
+        add r13, rsi;
+        cmp r13, rbp;
+        ja dhcp_pr_refuse;                       // the payload runs past the datagram
 
-        // Extract len.
-        xor rcx, rcx;
-        mov_b rcx, [r8 + 1];                     // len
-        mov r9, r13;
-        add r9, 2;
-        add r9, rcx;                             // end of this option
-        cmp r9, rbp;
-        ja dhcp_pr_malformed;
+        cmp r9, 53;                              // DHCP_OPT_MSG_TYPE
+        jne dhcp_pr_addr;
+        cmp rsi, 1;
+        jne dhcp_pr_refuse;
+        xor r14, r14;
+        mov_b r14, [r8 + 2];
+        jmp dhcp_pr_opt;
 
-        // r8 currently points at tag; payload starts at r8+2.
-        // Dispatch on tag.
-        cmp rax, 53;                             // msg-type
-        je dhcp_pr_opt_msg;
-        cmp rax, 1;                              // subnet-mask
-        je dhcp_pr_opt_mask;
-        cmp rax, 3;                              // router
-        je dhcp_pr_opt_gw;
-        cmp rax, 6;                              // DNS
-        je dhcp_pr_opt_dns;
-        cmp rax, 51;                             // lease-time
-        je dhcp_pr_opt_leasetime;
-        cmp rax, 54;                             // server-id
-        je dhcp_pr_opt_server;
-        // Unknown: skip payload.
-        jmp dhcp_pr_opt_advance;
-
-      dhcp_pr_opt_msg:
-        // Expect len=1, one-byte msg-type value.
-        cmp rcx, 1;
-        jne dhcp_pr_malformed;
-        xor rax, rax;
-        mov_b rax, [r8 + 2];
-        mov r14, rax;
-        jmp dhcp_pr_opt_advance;
-
-      dhcp_pr_opt_mask:
-        cmp rcx, 4;
-        jne dhcp_pr_malformed;
-        xor rax, rax;
-        mov_b rax, [r8 + 2];
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 3];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 4];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 5];
-        or rax, r10;
-        mov [rip + _dhcp_lease_mask], rax;
-        jmp dhcp_pr_opt_advance;
-
-      dhcp_pr_opt_gw:
-        // Router option may list multiple gateways; take first.
-        cmp rcx, 4;
-        jb dhcp_pr_malformed;
-        xor rax, rax;
-        mov_b rax, [r8 + 2];
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 3];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 4];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 5];
-        or rax, r10;
-        mov [rip + _dhcp_lease_gw], rax;
-        jmp dhcp_pr_opt_advance;
-
-      dhcp_pr_opt_dns:
-        // DNS option may list multiple servers; take first.
-        cmp rcx, 4;
-        jb dhcp_pr_malformed;
-        xor rax, rax;
-        mov_b rax, [r8 + 2];
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 3];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 4];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 5];
-        or rax, r10;
-        mov [rip + _dhcp_lease_dns], rax;
-        jmp dhcp_pr_opt_advance;
-
-      dhcp_pr_opt_leasetime:
-        cmp rcx, 4;
-        jne dhcp_pr_malformed;
-        xor rax, rax;
-        mov_b rax, [r8 + 2];
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 3];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 4];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 5];
-        or rax, r10;
-        mov [rip + _dhcp_lease_time], rax;
-        jmp dhcp_pr_opt_advance;
-
-      dhcp_pr_opt_server:
-        cmp rcx, 4;
-        jne dhcp_pr_malformed;
-        xor rax, rax;
-        mov_b rax, [r8 + 2];
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 3];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 4];
-        or rax, r10;
-        shl rax, 8;
-        xor r10, r10;
-        mov_b r10, [r8 + 5];
-        or rax, r10;
-        mov [rip + _dhcp_server_id], rax;
-        jmp dhcp_pr_opt_advance;
-
-      dhcp_pr_opt_advance:
-        // r13 += 2 + len (from rcx)
-        add r13, 2;
-        add r13, rcx;
+        // Every other option read here starts with four bytes. Lists (routers, name servers) give their
+        // first entry; the rest are exactly four long.
+      dhcp_pr_addr:
+        lea r15, [rsp + 16];
+        cmp r9, 3;                               // DHCP_OPT_ROUTER
+        je dhcp_pr_list;
+        lea r15, [rsp + 24];
+        cmp r9, 6;                               // DHCP_OPT_DNS_SERVER
+        je dhcp_pr_list;
+        lea r15, [rsp + 8];
+        cmp r9, 1;                               // DHCP_OPT_SUBNET_MASK
+        je dhcp_pr_four;
+        lea r15, [rsp + 32];
+        cmp r9, 51;                              // DHCP_OPT_LEASE_TIME
+        je dhcp_pr_four;
+        mov r15, rsp;
+        cmp r9, 54;                              // DHCP_OPT_SERVER_ID
+        jne dhcp_pr_opt;
+      dhcp_pr_four:
+        cmp rsi, 4;
+        jne dhcp_pr_refuse;
+      dhcp_pr_list:
+        cmp rsi, 4;
+        jb dhcp_pr_refuse;
+        lea rdi, [r8 + 2];
+        call dhcp_be32;
+        mov [r15 + 0], rax;
         jmp dhcp_pr_opt;
 
       dhcp_pr_end:
-        // Verify msg-type matched.
+        mov rdx, DHCP_PARSE_BAD_MSG;
         cmp r14, r12;
-        jne dhcp_pr_bad_msg;
-        xor rax, rax;
-        jmp dhcp_pr_ret;
+        jne dhcp_pr_refuse;
+        mov rax, [rsp + 40];
+        mov [rip + _dhcp_offered_ip], rax;
+        mov rax, [rsp + 0];
+        mov [rip + _dhcp_server_id], rax;
+        mov rax, [rsp + 8];
+        mov [rip + _dhcp_lease_mask], rax;
+        mov rax, [rsp + 16];
+        mov [rip + _dhcp_lease_gw], rax;
+        mov rax, [rsp + 24];
+        mov [rip + _dhcp_lease_dns], rax;
+        mov rax, [rsp + 32];
+        mov [rip + _dhcp_lease_time], rax;
+        xor rdx, rdx;                            // DHCP_PARSE_OK
 
-      dhcp_pr_short:
-        mov rax, 1;
-        jmp dhcp_pr_ret;
-      dhcp_pr_bad_op:
-        mov rax, 2;
-        jmp dhcp_pr_ret;
-      dhcp_pr_bad_xid:
-        mov rax, 3;
-        jmp dhcp_pr_ret;
-      dhcp_pr_bad_magic:
-        mov rax, 4;
-        jmp dhcp_pr_ret;
-      dhcp_pr_bad_msg:
-        mov rax, 5;
-        jmp dhcp_pr_ret;
-      dhcp_pr_malformed:
-        mov rax, 6;
-
-      dhcp_pr_ret:
-        add rsp, 8;
+      dhcp_pr_refuse:
+        mov rax, rdx;
+        add rsp, 56;
+        pop r15;
         pop r14;
         pop r13;
         pop r12;
@@ -744,102 +633,76 @@ module Dhcp = structure {
       }
     }
 
-  // ============================================================================
-  // dhcp_wait_reply(kind, sock_idx, expected_msg_type) -> 0 | non-zero
-  // ============================================================================
-  //
-  // Polls the bound UDP socket until a valid DHCP reply of the
-  // expected msg-type arrives, or the budget exhausts. Each iter:
-  //   - nic_dispatch_rx_poll(kind) drains at most one NIC RX
-  //     descriptor into l2_rx_handle -> ipv4_rx_handle ->
-  //     udp_rx_handle -> (R93.M2-003) udp_socket_deliver_dgram.
-  //   - Read rx_count at [_udp_socket_table + sock_idx*128 + 56];
-  //     non-zero means a datagram waits.
-  //   - Drain one dgram into _dhcp_rx_scratch via udp_socket_recv_body
-  //     (state gate now accepts BOUND per R93.M2-004).
-  //   - dhcp_parse_reply. On accept -> return 0. On refuse -> loop
-  //     (a stale dgram from another server would fail xid/msg-type
-  //     and we keep polling for the right one).
-  //
-  // Returns 0 on accept, DHCP_E_TIMEOUT on budget exhaustion.
-
-  pub let dhcp_wait_reply : (u64, u64, u64) -> u64 !{sysreg, mem} @{} =
-    fn (kind: u64, sock_idx: u64, expected_msg_type: u64) -> unsafe {
+  // dhcp_exchange(kind, sock_idx, msg_type, limit_ms) -> 0 once the answer to msg_type is parsed (an OFFER
+  // to a DISCOVER, an ACK to a REQUEST), or DHCP_E_TIMEOUT. Sends msg_type first, and again at each resend.
+  pub let dhcp_exchange : (u64, u64, u64, u64) -> u64 !{sysreg, mem} @{} =
+    fn (kind: u64, sock_idx: u64, msg_type: u64, limit_ms: u64) -> unsafe {
       effects: {sysreg, mem}, capabilities: {},
-      justification: "R93.M1-002/003 (paideia-os #2044/#2045). Poll bound UDP socket for a valid DHCP reply. 5-push callee-save (rbx=kind, rbp=sock_idx, r12=expected_msg, r13=budget, r14=row_ptr) + sub rsp,8: 40+8=48; entry rsp%16==8 -> 56, %16==0 aligned. Precompute row_ptr = _udp_socket_table + sock_idx*128 (r14). Loop: budget check; nic_dispatch_rx_poll(kind); reload rx_count from [r14+56]; if 0 decrement budget and continue; else udp_socket_recv_body(sock_idx, &_dhcp_rx_scratch, 1024) -> len in rax; dhcp_parse_reply(&_dhcp_rx_scratch, len, expected_msg); on accept return 0; on refuse decrement budget and continue polling (a stale/wrong-server reply gets skipped and we wait for the right one -- xid + msg-type gates prevent cross-eating). Budget exhausted -> return DHCP_E_TIMEOUT (3). Reserved labels dhcp_wr_.",
+      justification: "Drains the socket at every poll, so a reply to somebody else cannot hide ours behind it. A refused reply does not end the wait: the right one may still come.",
       block: {
         push rbx;
         push rbp;
         push r12;
         push r13;
         push r14;
-        sub rsp, 8;
+        push r15;
+        sub rsp, 56;                             // wait record + pad
 
         mov rbx, rdi;                            // kind
         mov rbp, rsi;                            // sock_idx
-        mov r12, rdx;                            // expected_msg_type
-
-        // Precompute row_ptr = _udp_socket_table + sock_idx*128
+        mov r12, rdx;                            // msg_type
+        mov r13, 2;                              // DHCP_MSG_OFFER
+        cmp r12, 1;                              // DHCP_MSG_DISCOVER
+        je  dhcp_ex_begin;
+        mov r13, 5;                              // DHCP_MSG_ACK
+      dhcp_ex_begin:
         mov rax, rbp;
-        shl rax, 7;                              // *128
-        lea rcx, [rip + _udp_socket_table];
-        add rcx, rax;
-        mov r14, rcx;
+        shl rax, 7;                              // UDP_SOCKET_ROW
+        lea r14, [rip + _udp_socket_table];
+        add r14, rax;                            // r14 = socket row
+        mov rdi, rsp;
+        mov rsi, rcx;
+        mov rdx, DHCP_RESEND_MS;
+        call poll_wait_begin;
 
-        mov r13, 8000000;                        // DHCP_POLL_BUDGET
-
-      dhcp_wr_loop:
-        cmp r13, 0;
-        je dhcp_wr_timeout;
-
-        // nic_dispatch_rx_poll(kind)
+      dhcp_ex_send:
+        mov rdi, rbp;
+        mov rsi, r12;
+        call dhcp_build_and_send;                // a frame that is not sent is as good as lost
+      dhcp_ex_loop:
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov r15, rax;                            // verdict
         mov rdi, rbx;
         call nic_dispatch_rx_poll;
 
-        // rx_count?
-        mov rax, [r14 + 56];
+      dhcp_ex_drain:
+        mov rax, [r14 + 56];                     // rx_count
         cmp rax, 0;
-        je dhcp_wr_no_dgram;
-
-        // Drain one dgram.
+        je  dhcp_ex_idle;
         mov rdi, rbp;
         lea rsi, [rip + _dhcp_rx_scratch];
         mov rdx, 1024;
         call udp_socket_recv_body;
-
-        // If rax high bit is set (errno), treat as no dgram (should
-        // not happen since we checked rx_count > 0, but defensive).
-        mov rcx, rax;
-        shr rcx, 63;
-        cmp rcx, 0;
-        jne dhcp_wr_no_dgram;
-
-        // dhcp_parse_reply
+        cmp rax, 0;
+        jl  dhcp_ex_idle;                        // errno
         lea rdi, [rip + _dhcp_rx_scratch];
-        mov rsi, rax;                            // len
-        mov rdx, r12;                            // expected_msg
+        mov rsi, rax;
+        mov rdx, r13;
         call dhcp_parse_reply;
         cmp rax, 0;
-        jne dhcp_wr_refused;
+        je  dhcp_ex_ret;
+        jmp dhcp_ex_drain;
 
-        // Accepted.
-        xor rax, rax;
-        jmp dhcp_wr_ret;
+      dhcp_ex_idle:
+        cmp r15, 1;                              // POLL_WAIT_RESEND
+        jb  dhcp_ex_loop;
+        je  dhcp_ex_send;
+        mov rax, DHCP_E_TIMEOUT;
 
-      dhcp_wr_refused:
-        // Stale/wrong reply: bump wait counter and keep polling.
-        sub r13, 1;
-        jmp dhcp_wr_loop;
-
-      dhcp_wr_no_dgram:
-        sub r13, 1;
-        jmp dhcp_wr_loop;
-
-      dhcp_wr_timeout:
-        mov rax, 3;                              // DHCP_E_TIMEOUT
-
-      dhcp_wr_ret:
-        add rsp, 8;
+      dhcp_ex_ret:
+        add rsp, 56;
+        pop r15;
         pop r14;
         pop r13;
         pop r12;
@@ -863,7 +726,7 @@ module Dhcp = structure {
   pub let dhcp_acquire : () -> u64 !{sysreg, mem} @{boot} =
     fn () -> unsafe {
       effects: {sysreg, mem}, capabilities: {boot},
-      justification: "R93.M1-005/006 (paideia-os #2047/#2048). Boot-time DHCP acquisition + lease install + ARP announce. 4-push callee-save (rbx=kind, rbp=sock_idx, r12=my_ip packed for fingerprint stage, r13=unused/pad symmetry) + sub rsp,8: 32+8=40; entry rsp%16==8 -> 48, %16==0 aligned for the many nested calls. Gate: nic_dispatch_active_kind() == 0 -> silent skip (no fingerprint; PAIDEIA_NIC=none is a boot-config choice). Seed _dhcp_xid = DHCP_XID_SENTINEL (0x50414944). Allocate socket via udp_socket_alloc; UDP_NONE -> DHCP_E_NO_SOCKET skip (returns non-zero but no fingerprint -- no-socket at boot is a resource-exhaustion pathology; a follow-up landing may add a distinct fingerprint). Bind socket to port 68 via udp_socket_bind_body. DISCOVER: dhcp_build_and_send(sock_idx, DHCP_MSG_DISCOVER=1); dhcp_wait_reply(kind, sock_idx, DHCP_MSG_OFFER=2). Timeout -> emit `boot r93 dhcp timeout fallback static`, return DHCP_E_TIMEOUT. Bump _dhcp_offer_seen. REQUEST: dhcp_build_and_send(sock_idx, DHCP_MSG_REQUEST=3); dhcp_wait_reply(kind, sock_idx, DHCP_MSG_ACK=5). Timeout -> same fallback fingerprint. Bump _dhcp_ack_seen. Install lease via 4 route_table_set calls (MY_IP, GW_IP, NETMASK, DNS_IP; DNS field lands with R93.M1-004 route_table extension). Set _dhcp_lease_acquired=1. ARP announce via arp_announce_on_lease_acquired(_dhcp_offered_ip). Emit `boot r93 dhcp lease ok --` via klog_s1_d4 with k_ip_b0..k_ip_b3 = 4 unpacked bytes of the acquired my_ip in wire order. klog_s1_d4 needs 4 stack pushes for v2/k3/v3/k4/v4 (see wrappers.pdx §klog_s1_d4 caller convention) -- 40 bytes shift keeps 16-byte alignment across the call. Reserved labels dhcp_ac_.",
+      justification: "Waits for the link, then DISCOVER/OFFER and REQUEST/ACK over a socket bound to port 68; an ACK is installed in route_table and announced by ARP. Without one the static defaults stay, and one line says why.",
       block: {
         push rbx;
         push rbp;
@@ -881,9 +744,24 @@ module Dhcp = structure {
         jmp dhcp_ac_ret;
 
       dhcp_ac_have_nic:
-        // Seed xid.
-        mov rax, 0x50414944;
+        // With no cable nobody can answer, so there is nothing to wait for after this.
+        mov rdi, rbx;
+        call net_wait_link;
+        cmp rax, 0;
+        je  dhcp_ac_no_link;
+
+        mov rdi, [rip + _dhcp_xid];
+        mov rsi, 0xFFFFFFFF;
+        call udp_fresh_id;
         mov [rip + _dhcp_xid], rax;
+
+        // What an earlier lease set must not show through an option this server leaves out.
+        xor rax, rax;
+        mov [rip + _dhcp_server_id], rax;
+        mov [rip + _dhcp_lease_mask], rax;
+        mov [rip + _dhcp_lease_gw], rax;
+        mov [rip + _dhcp_lease_dns], rax;
+        mov [rip + _dhcp_lease_time], rax;
 
         // Allocate socket.
         call udp_socket_alloc;
@@ -904,38 +782,31 @@ module Dhcp = structure {
         cmp rax, 0;
         jne dhcp_ac_timeout;
 
-        // DISCOVER.
-        mov rdi, rbp;
-        mov rsi, 1;                              // DHCP_MSG_DISCOVER
-        call dhcp_build_and_send;
-        // Ignore l2_tx_send return; poll drives its own outcome.
-
-        // Wait OFFER.
-        mov rdi, rbx;                            // kind
-        mov rsi, rbp;                            // sock_idx
-        mov rdx, 2;                              // DHCP_MSG_OFFER
-        call dhcp_wait_reply;
+        // DISCOVER, OFFER.
+        mov rdi, rbx;
+        mov rsi, rbp;
+        mov rdx, 1;                              // DHCP_MSG_DISCOVER
+        mov rcx, DHCP_OFFER_MS;
+        call dhcp_exchange;
         cmp rax, 0;
         jne dhcp_ac_timeout;
         mov rcx, [rip + _dhcp_offer_seen];
         add rcx, 1;
         mov [rip + _dhcp_offer_seen], rcx;
 
-        // REQUEST.
-        mov rdi, rbp;
-        mov rsi, 3;                              // DHCP_MSG_REQUEST
-        call dhcp_build_and_send;
-
-        // Wait ACK.
+        // REQUEST, ACK.
         mov rdi, rbx;
         mov rsi, rbp;
-        mov rdx, 5;                              // DHCP_MSG_ACK
-        call dhcp_wait_reply;
+        mov rdx, 3;                              // DHCP_MSG_REQUEST
+        mov rcx, DHCP_ACK_MS;
+        call dhcp_exchange;
         cmp rax, 0;
         jne dhcp_ac_timeout;
         mov rcx, [rip + _dhcp_ack_seen];
         add rcx, 1;
         mov [rip + _dhcp_ack_seen], rcx;
+        mov rdi, rbp;
+        call udp_socket_free;
 
         // Install lease into route_table. Field ids per
         // net/route_table.pdx §2.
@@ -1020,7 +891,17 @@ module Dhcp = structure {
         xor rax, rax;
         jmp dhcp_ac_ret;
 
+      dhcp_ac_no_link:
+        mov rdi, 3;                              // LEVEL_INFO
+        lea rsi, [rip + SUBSYS_BOOT];
+        lea rdx, [rip + tag_boot_r93_dhcp_no_link];
+        call klog_s1;
+        mov rax, DHCP_E_NO_LINK;
+        jmp dhcp_ac_ret;
+
       dhcp_ac_timeout:
+        mov rdi, rbp;
+        call udp_socket_free;
         // Emit fallback fingerprint.
         mov rdi, 3;
         lea rsi, [rip + SUBSYS_BOOT];

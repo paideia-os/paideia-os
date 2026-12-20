@@ -144,10 +144,11 @@ failing the R94 leg on a missing responder.
 | `boot_r92_icmp`       | `boot/witness/r92_icmp_ping.pdx`                      | route table mutable; ARP resolve against SLIRP gw; ICMP echo reply from the gateway.       |
 | `boot_r93_udp_dns`    | `boot/witness/r93_udp_dns.pdx`                        | DHCP DISCOVER/OFFER/REQUEST/ACK; A-record resolve of `example.com`.                       |
 | `boot_nic_e1000e`, `boot_nic_rtl8139` | the three above                    | That driver end to end: live link, MAC, DHCP lease, ICMP echo, DNS answer.                |
+| `boot_net_silent`     | `core/net/dhcp.pdx`                                   | No DHCP server behind a live link: boot gives up on the lease and still reaches the shell. |
 | `boot_r94_tcp_offbox` | `boot/witness/r94_tcp_offbox.pdx`                     | virtio TX/RX ring; TCP 3-way handshake to `localhost:5555`; 4 B payload roundtrip; close. |
 
 `boot_r92_icmp` is not in `boot_net_smoke`, but the two `boot_nic_*` modes
-need the same echo reply and run in the push gate. SLIRP answers for
+need the same echo reply and run in the push gate, as does `boot_net_silent`. SLIRP answers for
 `10.0.2.2` itself, so no host ping permission is involved.
 
 ---

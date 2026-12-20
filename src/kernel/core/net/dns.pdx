@@ -12,14 +12,16 @@
 // =============================================================================
 //
 // dns_resolve(hostname_ptr, hostname_len) -> packed u32 IP | 0
-//   * Builds one A-record query (QTYPE=1 QCLASS=1) with fixed
-//     transaction id DNS_TXID_SENTINEL=0xDEED (no kernel RNG yet).
-//   * Sends via a fresh connected UDP socket to (_ipv4_dns_ip, 53).
+//   * Builds one A-record query (QTYPE=1 QCLASS=1) with an id the
+//     last query did not have: the port is the same every time, so a
+//     late answer to that one would otherwise pass for this one's.
+//   * Sends via a fresh connected UDP socket to (_ipv4_dns_ip, 53),
+//     which it frees before it returns.
 //     The DNS server is DHCP-installed at boot (route_table's
 //     RT_FIELD_DNS_IP slot). If unset (0.0.0.0) resolver refuses
 //     cleanly with 0.
-//   * Polls for reply, DNS_POLL_BUDGET per attempt, DNS_MAX_ATTEMPTS
-//     attempts.
+//   * Polls for the reply until DNS_WAIT_MS, resending the query, and
+//     gives up after DNS_MAX_REFUSALS refusals.
 //   * Parses reply: verifies id + QDCOUNT=1 + ANCOUNT>=1 + RCODE=0 +
 //     TC=0; walks answer records for the first A record (TYPE=1
 //     CLASS=1 RDLENGTH=4). Any refusal (NXDOMAIN, TRUNCATED, wrong
@@ -58,13 +60,15 @@ module Dns = structure {
 
   pub let DNS_PORT              : u64 = 53
   pub let DNS_HDR_LEN           : u64 = 12
-  pub let DNS_TXID_SENTINEL     : u64 = 0xDEED
   pub let DNS_FLAGS_QUERY_RD    : u64 = 0x0100
   pub let DNS_QTYPE_A           : u64 = 1
   pub let DNS_QCLASS_IN         : u64 = 1
-  pub let DNS_POLL_BUDGET       : u64 = 8000000
-  // The first send usually dies on the ARP miss for the server; one attempt absorbs it.
-  pub let DNS_MAX_ATTEMPTS      : u64 = 3
+  // The first send usually dies on the ARP miss for the server, so the first resend comes early:
+  // sends at 0, 0.25, 0.75, 1.75 and 3.75 s.
+  pub let DNS_RESEND_MS         : u64 = 250
+  pub let DNS_WAIT_MS           : u64 = 5000
+  // Answers to our query without an address in them, such as SERVFAIL, before the server is believed.
+  pub let DNS_MAX_REFUSALS      : u64 = 3
   pub let DNS_LABEL_MAX         : u64 = 63
   pub let DNS_LOCAL_PORT        : u64 = 53001
 
@@ -172,28 +176,26 @@ module Dns = structure {
   // dns_build_query(hostname_ptr, hostname_len) -> total_len | 0
   // ============================================================================
 
-  pub let dns_build_query : (u64, u64) -> u64 !{mem} @{} =
+  pub let dns_build_query : (u64, u64) -> u64 !{sysreg, mem} @{} =
     fn (hostname_ptr: u64, hostname_len: u64) -> unsafe {
-      effects: {mem}, capabilities: {},
-      justification: "R93.M3-001 (paideia-os #2054). Build DNS A-record query into _dns_tx_scratch. 3-push callee-save (rbx=host_ptr, rbp=host_len, r12=cursor) + sub rsp,8: 24+8=32; entry rsp%16==8 -> 40, %16==0 aligned for nested dns_encode_qname. Stamp 12-byte header: ID=0xDEED BE, FLAGS=0x0100 BE, QDCOUNT=1 BE, ANCOUNT/NSCOUNT/ARCOUNT=0. Store txid in _dns_query_id. Call dns_encode_qname(host_ptr, host_len, scratch+12); 0 -> return 0. cursor = 12 + qname_len. Append QTYPE=1 (u16 BE) + QCLASS=1 (u16 BE); return cursor+4. Reserved labels dns_bq_.",
+      effects: {sysreg, mem}, capabilities: {},
+      justification: "Builds one recursive A query for the name in _dns_tx_scratch, under a fresh id that it leaves in _dns_query_id. 0 when the name does not encode.",
       block: {
         push rbx;
         push rbp;
         push r12;
-        sub rsp, 8;
 
         mov rbx, rdi;
         mov rbp, rsi;
 
-        lea rcx, [rip + _dns_tx_scratch];
-
-        // ID
-        mov rax, 0xDE;
-        mov_b [rcx + 0], rax;
-        mov rax, 0xED;
-        mov_b [rcx + 1], rax;
-        mov rax, 0xDEED;
+        mov rdi, [rip + _dns_query_id];
+        mov rsi, 0xFFFF;
+        call udp_fresh_id;
         mov [rip + _dns_query_id], rax;
+        lea rcx, [rip + _dns_tx_scratch];
+        mov_b [rcx + 1], rax;
+        shr rax, 8;
+        mov_b [rcx + 0], rax;
 
         // FLAGS = 0x0100
         mov rax, 0x01;
@@ -246,7 +248,6 @@ module Dns = structure {
         xor rax, rax;
 
       dns_bq_ret:
-        add rsp, 8;
         pop r12;
         pop rbp;
         pop rbx;
@@ -488,6 +489,70 @@ module Dns = structure {
       }
     }
 
+  // dns_is_reply(buf_ptr, buf_len) -> 1 when the datagram is a response to the query last built: QR set,
+  // its id, and its question the one we sent.
+  pub let dns_is_reply : (u64, u64) -> u64 !{mem} @{} =
+    fn (buf_ptr: u64, buf_len: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Tells a refusal, which counts, from a datagram that does not concern this query, which must not. The question is echoed byte for byte by every server; one that is not was asked something else.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        mov rbx, rdi;
+        mov r12, rsi;
+        xor rax, rax;
+        cmp r12, 12;                             // DNS_HDR_LEN
+        jb  dns_ir_out;
+        xor rcx, rcx;
+        mov_b rcx, [rbx + 2];
+        shr rcx, 7;                              // QR
+        cmp rcx, 1;
+        jne dns_ir_out;
+        xor rcx, rcx;
+        mov_b rcx, [rbx + 0];
+        shl rcx, 8;
+        mov_b rcx, [rbx + 1];
+        and rcx, 0xFFFF;
+        mov rdx, [rip + _dns_query_id];
+        cmp rcx, rdx;
+        jne dns_ir_out;
+
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, 12;
+        call dns_skip_name;
+        mov rcx, 0xFFFFFFFFFFFFFFFF;
+        cmp rax, rcx;
+        je  dns_ir_no;
+        add rax, 4;                              // QTYPE, QCLASS
+        cmp rax, r12;
+        ja  dns_ir_no;
+        mov rcx, rax;
+        lea rdi, [rip + _dns_tx_scratch];
+      dns_ir_cmp:
+        sub rcx, 1;
+        cmp rcx, 12;
+        jb  dns_ir_yes;
+        xor rdx, rdx;
+        mov_b rdx, [rbx + rcx];
+        xor rsi, rsi;
+        mov_b rsi, [rdi + rcx];
+        cmp rdx, rsi;
+        je  dns_ir_cmp;
+      dns_ir_no:
+        xor rax, rax;
+        jmp dns_ir_out;
+      dns_ir_yes:
+        mov rax, 1;
+      dns_ir_out:
+        add rsp, 8;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
   // ============================================================================
   // dns_resolve(hostname_ptr, hostname_len) -> packed u32 IP | 0
   // ============================================================================
@@ -495,7 +560,7 @@ module Dns = structure {
   pub let dns_resolve : (u64, u64) -> u64 !{sysreg, mem} @{boot} =
     fn (hostname_ptr: u64, hostname_len: u64) -> unsafe {
       effects: {sysreg, mem}, capabilities: {boot},
-      justification: "Resolve one A record against the DHCP-installed DNS server: a connected UDP socket, up to DNS_MAX_ATTEMPTS sends, each polled for DNS_POLL_BUDGET iterations. Returns the packed address, or 0 on no NIC, no server, refusal or timeout.",
+      justification: "Resolves one A record against the DHCP-installed server over a connected UDP socket. Returns the packed address, or 0 on no NIC, no server, refusal or timeout.",
       block: {
         push rbx;
         push rbp;
@@ -503,7 +568,7 @@ module Dns = structure {
         push r13;
         push r14;
         push r15;
-        sub rsp, 24;
+        sub rsp, 72;                             // wait record, then the server's address at +48
 
         mov rbx, rdi;
         mov rbp, rsi;
@@ -512,7 +577,7 @@ module Dns = structure {
         call nic_dispatch_active_kind;
         cmp rax, 0;
         je dns_rv_fail;
-        mov [rsp + 0], rax;                      // nic_kind
+        mov [rsp + 56], rax;                     // nic_kind
 
         // Gate: dns_ip configured?
         mov rdi, 4;                              // RT_FIELD_DNS_IP
@@ -521,8 +586,7 @@ module Dns = structure {
         je dns_rv_fail;
         cmp rax, 0xFFFFFFFFFFFFFFDF;             // RT_E_BAD_FIELD
         je dns_rv_fail;
-        // dns_ip lives in [rsp+16] for the connect call below.
-        mov [rsp + 16], rax;
+        mov [rsp + 48], rax;
 
         // Build query.
         mov rdi, rbx;
@@ -531,6 +595,7 @@ module Dns = structure {
         cmp rax, 0;
         je dns_rv_fail;
         mov r15, rax;                            // query_len
+        mov rbx, [rsp + 56];                     // rbx = nic_kind from here on
 
         // Allocate socket.
         call udp_socket_alloc;
@@ -543,103 +608,99 @@ module Dns = structure {
         mov rsi, 53001;
         call udp_socket_bind_body;
         cmp rax, 0;
-        jne dns_rv_fail;
+        jne dns_rv_free;
 
         // Connect to (dns_ip, 53).
         mov rdi, r12;
-        mov rsi, [rsp + 16];
+        mov rsi, [rsp + 48];
         mov rdx, 53;
         call udp_socket_connect_body;
         cmp rax, 0;
-        jne dns_rv_fail;
+        jne dns_rv_free;
 
-        // Precompute row_ptr.
         mov rax, r12;
         shl rax, 7;
-        lea rcx, [rip + _udp_socket_table];
-        add rcx, rax;
-        mov r13, rcx;
+        lea r13, [rip + _udp_socket_table];
+        add r13, rax;                            // r13 = socket row
 
-        mov r14, DNS_MAX_ATTEMPTS;
+        mov r14, DNS_MAX_REFUSALS;
+        mov rdi, rsp;
+        mov rsi, DNS_WAIT_MS;
+        mov rdx, DNS_RESEND_MS;
+        call poll_wait_begin;
 
-      dns_rv_attempt:
-        cmp r14, 0;
-        je dns_rv_fail;
-
-        // Send query.
+      dns_rv_send:
         mov rdi, r12;
         lea rsi, [rip + _dns_tx_scratch];
         mov rdx, r15;
         call udp_socket_send_body;
-
         mov rcx, [rip + _dns_queries_sent];
         add rcx, 1;
         mov [rip + _dns_queries_sent], rcx;
 
-        // Reset budget.
-        mov rax, 8000000;
-        mov [rsp + 8], rax;
-
       dns_rv_poll:
-        mov rax, [rsp + 8];
-        cmp rax, 0;
-        je dns_rv_retry;
-
-        // nic_dispatch_rx_poll(nic_kind)
-        mov rdi, [rsp + 0];
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov rbp, rax;                            // verdict
+        mov rdi, rbx;
         call nic_dispatch_rx_poll;
 
-        // rx_count?
-        mov rax, [r13 + 56];
+      dns_rv_drain:
+        mov rax, [r13 + 56];                     // rx_count
         cmp rax, 0;
-        je dns_rv_no_dgram;
-
-        // Drain one dgram.
+        je dns_rv_idle;
         mov rdi, r12;
         lea rsi, [rip + _dns_rx_scratch];
         mov rdx, 1024;
         call udp_socket_recv_body;
-        // Errno (negative)?
-        mov rcx, rax;
-        shr rcx, 63;
-        cmp rcx, 0;
-        jne dns_rv_no_dgram;
-
-        // Parse.
+        cmp rax, 0;
+        jl dns_rv_idle;                          // errno
+        mov [rsp + 48], rax;                     // the address is in the socket row by now
         lea rdi, [rip + _dns_rx_scratch];
         mov rsi, rax;
+        call dns_is_reply;
+        cmp rax, 0;
+        je dns_rv_drain;
+        lea rdi, [rip + _dns_rx_scratch];
+        mov rsi, [rsp + 48];
         call dns_parse_answer;
         cmp rax, 0;
-        je dns_rv_refused_reply;
+        je dns_rv_refused;
 
         // Success.
         mov [rip + _dns_last_result], rax;
         mov rcx, [rip + _dns_replies_ok];
         add rcx, 1;
         mov [rip + _dns_replies_ok], rcx;
+        mov rdi, r12;
+        call udp_socket_free;
+        mov rax, [rip + _dns_last_result];
         jmp dns_rv_ret;
 
-      dns_rv_refused_reply:
+      dns_rv_refused:
         mov rcx, [rip + _dns_refused];
         add rcx, 1;
         mov [rip + _dns_refused], rcx;
-        jmp dns_rv_retry;
-
-      dns_rv_no_dgram:
-        mov rax, [rsp + 8];
-        sub rax, 1;
-        mov [rsp + 8], rax;
-        jmp dns_rv_poll;
-
-      dns_rv_retry:
         sub r14, 1;
-        jmp dns_rv_attempt;
+        cmp r14, 0;
+        je dns_rv_free;
+        cmp rbp, 2;                              // POLL_WAIT_OVER
+        jb dns_rv_send;
+        jmp dns_rv_free;
 
+      dns_rv_idle:
+        cmp rbp, 1;                              // POLL_WAIT_RESEND
+        jb dns_rv_poll;
+        je dns_rv_send;
+
+      dns_rv_free:
+        mov rdi, r12;
+        call udp_socket_free;
       dns_rv_fail:
         xor rax, rax;
 
       dns_rv_ret:
-        add rsp, 24;
+        add rsp, 72;
         pop r15;
         pop r14;
         pop r13;

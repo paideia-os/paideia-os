@@ -8,24 +8,24 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 340 | 180,129 |
+| `src/kernel/core/drivers` | 340 | 180,130 |
 | `src/kernel/core/cap` | 180 | 163,908 |
 | `src/user` | 148 | 125,198 |
-| `src/kernel/boot` | 123 | 58,727 |
+| `src/kernel/boot` | 123 | 58,629 |
 | `src/kernel/core/fs` | 71 | 33,409 |
 | `src/kernel/core/syscall` | 96 | 26,623 |
 | `src/kernel/core/ipc` | 60 | 23,327 |
 | `src/kernel/core/svc` | 17 | 19,882 |
 | `src/kernel/core/graphics` | 29 | 18,653 |
 | `src/kernel/core/driver` | 16 | 11,573 |
-| `src/kernel/core/klog` | 17 | 9,952 |
-| `src/kernel/core/net` | 15 | 9,732 |
+| `src/kernel/core/net` | 16 | 10,019 |
+| `src/kernel/core/klog` | 17 | 9,959 |
 | `src/kernel/core/shell` | 9 | 7,198 |
 | `src/kernel/core/sched` | 34 | 6,697 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
 | `src/kernel/core/pds` | 8 | 6,157 |
 | `src/kernel/core/mm` | 36 | 5,401 |
-| `src/kernel/core/pci` | 10 | 5,010 |
+| `src/kernel/core/pci` | 10 | 5,056 |
 | `src/kernel/core/term` | 5 | 4,862 |
 | `src/kernel/core/user` | 18 | 4,142 |
 | `src/kernel/core/wasi` | 4 | 3,999 |
@@ -42,11 +42,11 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/policy` | 2 | 1,094 |
 | `src/kernel/core/tui` | 1 | 860 |
 | `src/kernel/core/sync` | 3 | 825 |
+| `src/kernel/core/time` | 3 | 791 |
 | `src/kernel/core/input` | 1 | 667 |
 | `src/kernel/core/elf` | 1 | 653 |
 | `src/kernel/core/uart` | 5 | 635 |
 | `src/kernel/core/audit` | 1 | 631 |
-| `src/kernel/core/time` | 2 | 629 |
 | `src/kernel/core/power` | 2 | 574 |
 | `src/kernel/core/ipi` | 4 | 452 |
 | `src/kernel/core/drv` | 1 | 422 |
@@ -56,17 +56,17 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1406 | 789,535 |
-| tests | 582 | 163,748 |
+| **src total** | 1408 | 789,940 |
+| tests | 588 | 166,550 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 511 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 517 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
-| QEMU smoke modes | 93 (28 in the push gate) |
+| QEMU smoke modes | 94 (29 in the push gate) |
 | Files under `tests/fuzz` | 36 |
 
 Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot_r8_only`, `boot_r10`, `boot_r11`, `boot_r12`, `boot_r12_denial`, `boot_r14b_hivma`, `boot_r14b_kpti`, `boot_r14b_ipi`, `boot_r14b_loader`, `boot_r14b_ud`, `boot_r15_ring3`, `boot_r15_process`, `boot_r121_pipe_boundary`, `boot_r17_init`, `boot_r119_shell_fd_hygiene`, `boot_r228_shell_tab`, `pdxfs_basic_mount_umount`, `pdxfs_umount_not_mounted`, `pdxfs_snapshot_list`, `pdxfs_elevate_granted`, `boot_r21_ioapic_reroute`, `boot_r21_msix_round_robin`, `boot_r20b_acpi_rpc`, `boot_r20b_pci_rpc`, `boot_r22_pci_tree`, `boot_r31_spawn_pair`, `boot_panic`, `boot_release`, `boot_r72_tcp_echo`, `boot_r91_nic`, `boot_r92_icmp`, `boot_r93_udp_dns`, `boot_r94_tcp_offbox`, `boot_r101_stdvga`, `boot_r102_first_pixel`, `boot_r102_window_present`, `boot_r102_input_route`, `boot_r102_pdxterm_hello`, `boot_r102_screenshot`, `boot_r104_iris_xe`, `boot_r105_flip_client_virtio`, `boot_r105_flip_client_t14`, `boot_r113_compositor`, `boot_r113_m8_scanout_qemu`, `boot_r113_m8_composite_qemu`, `boot_r53_first_mount`, `boot_r53_round_trip_phase1`, `boot_r53_round_trip_phase2`, `boot_r54_bdev_round_trip_phase1`, `boot_r54_bdev_round_trip_phase2`, `boot_r54_bdev_round_trip`, `boot_r55_write_e2e_phase1`, `boot_r55_write_e2e_phase2`, `boot_r55_write_e2e`, `boot_pdxb_enc_probe`, `boot_uefi_ovmf`, `keyd_wrap_unlock`, `keyd_seal_root`, `keyd_seal_root_uuid`, `keyd_enc_mount`, `keyd_enc_root_pivot`, `pdxb_vfs_bridge_root`.
@@ -92,7 +92,7 @@ Baselines (may only shrink):
 
 | File | Rows |
 |---|---:|
-| `stack-abi-baseline.tsv` | 1226 |
+| `stack-abi-baseline.tsv` | 1224 |
 | `stack-abi-satellites.tsv` | 64 |
 | `effect-rows-baseline.tsv` | 247 |
 | `l1-kernel-xfail.tsv` | 8 |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 870 files, 276,440 lines.
+Design docs: 870 files, 276,441 lines.
