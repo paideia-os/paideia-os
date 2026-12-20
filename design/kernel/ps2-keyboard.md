@@ -39,8 +39,8 @@ The keyboard's answer to 0xF4 is the first interrupt, so the boot step waits for
 
 **Fallback.** `handle_timer` calls `ps2_kbd_tick`. A byte seen by two ticks with no interrupt between them means
 IRQ 1 is not arriving, and from then on each tick reads the controller. An interrupt that brings a byte ends that.
-This is expected to matter on a T14: `msix_ir_bringup_all` turns on VT-d remapping in extended mode, which blocks
-the compatibility-format messages the IOAPIC sends. Fixing that needs an IOAPIC path through the remapping table.
+Under VT-d remapping IRQ 1 goes through the remapping table like every IOAPIC route
+(`design/kernel/interrupt-remapping.md`); the tick fallback still covers an IRQ 1 that never arrives.
 
 ## Delivery
 

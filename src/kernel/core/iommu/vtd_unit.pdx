@@ -1,0 +1,578 @@
+// One VT-d remapping unit's commands: GCMD changes, its invalidation queue, the interrupt-remapping table
+// pointer and its fault event (design/kernel/interrupt-remapping.md). Registers go through vtd_regs.pdx.
+
+module VtdUnit = structure {
+
+  pub let VTD_UNITS_MAX  : u64 = 8                // Dmar.DMAR_MAX_DRHDS
+  pub let VTD_UNIT_BYTES : u64 = 64
+
+  // A unit record in _vtd_units.
+  pub let VTD_U_REGS     : u64 = 0                // register block, mapped
+  pub let VTD_U_PA       : u64 = 8                // its physical address
+  pub let VTD_U_CAP      : u64 = 16
+  pub let VTD_U_ECAP     : u64 = 24
+  pub let VTD_U_QUEUE    : u64 = 32               // invalidation queue: one page, 256 descriptors
+  pub let VTD_U_TAIL     : u64 = 40               // next free descriptor
+  pub let VTD_U_STATUS   : u64 = 48               // the dword a wait descriptor writes
+  pub let VTD_U_STATE    : u64 = 56               // VTD_ST_* bits
+
+  pub let VTD_ST_QUEUE   : u64 = 1
+  pub let VTD_ST_REMAP   : u64 = 2
+
+  // Waits, in ms (poll_wait). Linux allows a command 10 s and then panics; here a late unit is a refusal.
+  pub let VTD_CMD_MS     : u64 = 1000             // a GSTS change, a queued invalidation, firmware's queue draining
+  pub let VTD_CFI_MS     : u64 = 1                // QEMU's units have no CFI; bring-up then holds the IOAPIC pins
+
+  pub let VTD_DESC_WAIT  : u64 = 0x0000000100000025   // wait, status write of 1
+  pub let VTD_DESC_IEC   : u64 = 0x4              // interrupt entry cache, global
+  pub let VTD_DESC_IEC_1 : u64 = 0x14             // index-selective; the index goes in bits 47:32
+
+  pub let vtd_tag_qerr : [u8; 16] = "VTD QUEUE ERROR\0"
+  pub let vtd_k_fsts   : [u8; 5]  = "fsts\0"
+
+  pub let mut _vtd_units      : [u64; 64] = uninit @align(64)
+  pub let mut _vtd_unit_count : u64 = 0
+
+  // vtd_gcmd(regs, bit, on, limit_ms) -> 1 when GSTS shows bit as asked within limit_ms, else 0.
+  pub let vtd_gcmd : (u64, u64, u64, u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (regs: u64) (bit: u64) (on: u64) (limit_ms: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "One bit per GCMD write, the rest copied from GSTS with the one-shot bits cleared (VT-d 4.x §11.4.4). The wait record is at rsp; r15 = its verdict.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 48;                       // POLL_WAIT_REC
+        mov rbx, rdi;
+        mov r12, rsi;
+        mov r13, rdx;
+        mov r14, rcx;
+        mov rdi, rbx;
+        mov rsi, 0x1C;                     // VTD_REG_GSTS
+        call vtd_read_u32;
+        mov rdx, 0x96FFFFFF;               // VTD_GCMD_PERSIST
+        and rax, rdx;
+        cmp r13, 0;
+        je  vgc_clear;
+        or  rax, r12;
+        jmp vgc_write;
+      vgc_clear:
+        mov rcx, r12;
+        not rcx;
+        and rax, rcx;
+      vgc_write:
+        mov rdx, rax;
+        mov rdi, rbx;
+        mov rsi, 0x18;                     // VTD_REG_GCMD
+        call vtd_write_u32;
+        mov rdi, rsp;
+        mov rsi, r14;
+        xor edx, edx;
+        call poll_wait_begin;
+      vgc_poll:
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov r15, rax;
+        mov rdi, rbx;
+        mov rsi, 0x1C;
+        call vtd_read_u32;
+        and rax, r12;
+        cmp r13, 0;
+        je  vgc_want_clear;
+        cmp rax, 0;
+        jne vgc_ok;
+        jmp vgc_next;
+      vgc_want_clear:
+        cmp rax, 0;
+        je  vgc_ok;
+      vgc_next:
+        cmp r15, 2;                        // POLL_WAIT_OVER
+        jne vgc_poll;
+        xor eax, eax;
+        jmp vgc_out;
+      vgc_ok:
+        mov rax, 1;
+      vgc_out:
+        add rsp, 48;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_gsts(unit) -> GSTS.
+  pub let vtd_unit_gsts : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "The unit's current enables.",
+      block: {
+        sub rsp, 8;
+        mov rdi, [rdi + 0];                // VTD_U_REGS
+        mov rsi, 0x1C;                     // VTD_REG_GSTS
+        call vtd_read_u32;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  // vtd_flush_line(va): writes back the cache line at va.
+  pub let vtd_flush_line : (u64) -> () !{mem} @{} =
+    fn (va: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Units without coherent table walks (ECAP.C = 0) read memory, not the cache; the fence puts the write-back before the invalidation that follows.",
+      block: {
+        clflush [rdi + 0];
+        mfence;
+        ret
+      }
+    }
+
+  // vtd_unit_qi_recover(unit) -> the IQE | ICE | ITE bits it found and cleared, 0 when none.
+  pub let vtd_unit_qi_recover : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "After IQE the head stays on the bad descriptor and after ITE every pending wait is void (§6.5.2.10), so the tail meets the head before the error clears: the unit resumes on an empty queue. r12 = errors, r13 = head.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x34;                     // VTD_REG_FSTS
+        call vtd_read_u32;
+        and rax, 0x70;                     // VTD_FSTS_QERR
+        mov r12, rax;
+        cmp r12, 0;
+        je  vqr_out;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x80;                     // VTD_REG_IQH
+        call vtd_read_u64;
+        mov r13, rax;
+        mov rdx, r13;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x88;                     // VTD_REG_IQT
+        call vtd_write_u64;
+        mov rax, r13;
+        shr rax, 4;
+        and rax, 255;
+        mov [rbx + 40], rax;               // VTD_U_TAIL
+        mov rdi, [rbx + 0];
+        mov rsi, 0x34;
+        mov rdx, r12;
+        call vtd_write_u32;
+      vqr_out:
+        mov rax, r12;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_qi(unit, lo, hi) -> 1 once the descriptor and a wait behind it have completed, else 0.
+  pub let vtd_unit_qi : (u64, u64, u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) (lo: u64) (hi: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "Synchronous: the wait descriptor's status write is the completion. A queue error ends the wait and is cleared and logged here, or every later submission would fail. Wait record at rsp; r12 = verdict.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 48;                       // POLL_WAIT_REC
+        mov rbx, rdi;
+        mov r12, rsi;
+        mov r13, rdx;
+        mov r14, [rbx + 32];               // VTD_U_QUEUE
+        mov r15, [rbx + 48];               // VTD_U_STATUS
+        xor ecx, ecx;
+        mov_d [r15], rcx;
+        mov rax, [rbx + 40];               // VTD_U_TAIL
+        mov rdx, rax;
+        shl rdx, 4;
+        add rdx, r14;
+        mov [rdx], r12;
+        mov [rdx + 8], r13;
+        add rax, 1;
+        and rax, 255;
+        mov rdx, rax;
+        shl rdx, 4;
+        add rdx, r14;
+        mov rcx, 0x0000000100000025;       // VTD_DESC_WAIT
+        mov [rdx], rcx;
+        mov rcx, r15;
+        mov r8, 0xFFFF800000000000;        // KERNEL_VMA_BASE
+        sub rcx, r8;
+        mov [rdx + 8], rcx;
+        add rax, 1;
+        and rax, 255;
+        mov [rbx + 40], rax;
+        mfence;
+        mov rdx, rax;
+        shl rdx, 4;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x88;                     // VTD_REG_IQT
+        call vtd_write_u64;
+        mov rdi, rsp;
+        mov rsi, 1000;                     // VTD_CMD_MS
+        xor edx, edx;
+        call poll_wait_begin;
+      vqi_poll:
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov r12, rax;
+        xor eax, eax;
+        mov eax, [r15];
+        cmp rax, 1;
+        je  vqi_ok;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x34;                     // VTD_REG_FSTS
+        call vtd_read_u32;
+        and rax, 0x70;                     // VTD_FSTS_QERR
+        cmp rax, 0;
+        jne vqi_error;
+        cmp r12, 2;                        // POLL_WAIT_OVER
+        jne vqi_poll;
+        jmp vqi_fail;
+      vqi_error:
+        mov rdi, rbx;
+        call vtd_unit_qi_recover;
+        mov [rsp + 0], rax;                // v2 = the errors
+        mov rdi, 2;                        // LEVEL_WARN
+        lea rsi, [rip + SUBSYS_IOMM];
+        lea rdx, [rip + vtd_tag_qerr];
+        lea rcx, [rip + vtd_k_unit];
+        mov r8, [rbx + 8];                 // VTD_U_PA
+        lea r9, [rip + vtd_k_fsts];
+        call klog_s1_x2;
+      vqi_fail:
+        xor eax, eax;
+        jmp vqi_out;
+      vqi_ok:
+        mov rax, 1;
+      vqi_out:
+        add rsp, 48;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_iec(unit, index) -> 1|0: invalidates one cached entry, or all for index VTD_IR_NONE.
+  pub let vtd_unit_iec : (u64, u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) (index: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "The interrupt entry cache has no register interface: queued invalidation is the only way (VT-d 4.x §6.5.2.7).",
+      block: {
+        sub rsp, 8;
+        cmp rsi, 0xFFFF;                   // VTD_IR_NONE
+        je  viec_global;
+        shl rsi, 32;
+        or  rsi, 0x14;                     // VTD_DESC_IEC_1
+        jmp viec_go;
+      viec_global:
+        mov rsi, 4;                        // VTD_DESC_IEC
+      viec_go:
+        xor edx, edx;
+        call vtd_unit_qi;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  // vtd_unit_quiesce(unit) -> 1 when translation, remapping and the queue firmware left on are off, else 0.
+  pub let vtd_unit_quiesce : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "Firmware's tables and queue are not ours to reuse. Old faults first, then TE, IRE and QIE, one GCMD write each; the queue goes once its head has met its tail, and one stopped on an error is emptied first. Wait record at rsp; r13 = verdict.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        sub rsp, 48;                       // POLL_WAIT_REC
+        mov rbx, rdi;
+        mov r12, [rbx + 0];                // VTD_U_REGS
+        mov rdi, rbx;
+        call vtd_fault_drain;
+        mov rdi, rbx;
+        call vtd_unit_gsts;
+        mov rcx, 0x80000000;               // VTD_GSTS_TES
+        and rax, rcx;
+        cmp rax, 0;
+        je  vuq_ire;
+        mov rdi, r12;
+        mov rsi, 0x80000000;               // VTD_GCMD_TE
+        xor edx, edx;
+        mov rcx, 1000;                     // VTD_CMD_MS
+        call vtd_gcmd;
+        cmp rax, 0;
+        je  vuq_fail;
+      vuq_ire:
+        mov rdi, rbx;
+        call vtd_unit_gsts;
+        and rax, 0x02000000;               // VTD_GSTS_IRES
+        cmp rax, 0;
+        je  vuq_qi;
+        mov rdi, r12;
+        mov rsi, 0x02000000;               // VTD_GCMD_IRE
+        xor edx, edx;
+        mov rcx, 1000;
+        call vtd_gcmd;
+        cmp rax, 0;
+        je  vuq_fail;
+      vuq_qi:
+        mov rdi, rbx;
+        call vtd_unit_gsts;
+        and rax, 0x04000000;               // VTD_GSTS_QIES
+        cmp rax, 0;
+        je  vuq_ok;
+        mov rdi, rbx;
+        call vtd_unit_qi_recover;
+        mov rdi, rsp;
+        mov rsi, 1000;                     // VTD_CMD_MS
+        xor edx, edx;
+        call poll_wait_begin;
+      vuq_drain:
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov r13, rax;
+        mov rdi, r12;
+        mov rsi, 0x80;                     // VTD_REG_IQH
+        call vtd_read_u64;
+        mov [rbx + 40], rax;               // VTD_U_TAIL is free until qi_start
+        mov rdi, r12;
+        mov rsi, 0x88;                     // VTD_REG_IQT
+        call vtd_read_u64;
+        mov rcx, [rbx + 40];
+        cmp rax, rcx;
+        je  vuq_qie;
+        cmp r13, 2;                        // POLL_WAIT_OVER
+        jne vuq_drain;
+        jmp vuq_fail;
+      vuq_qie:
+        mov rdi, r12;
+        mov rsi, 0x04000000;               // VTD_GCMD_QIE
+        xor edx, edx;
+        mov rcx, 1000;
+        call vtd_gcmd;
+        cmp rax, 0;
+        je  vuq_fail;
+      vuq_ok:
+        xor eax, eax;
+        mov [rbx + 40], rax;
+        mov [rbx + 56], rax;               // VTD_U_STATE
+        mov rax, 1;
+        jmp vuq_out;
+      vuq_fail:
+        xor eax, eax;
+      vuq_out:
+        add rsp, 48;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_qi_start(unit) -> 1|0: the unit's queue at VTD_U_QUEUE, empty, running.
+  pub let vtd_unit_qi_start : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "Queue errors left from before are cleared while the queue is off, and the tail is zeroed before QIE, as §6.5.2 requires; 128-bit descriptors, one page.",
+      block: {
+        push rbx;
+        sub rsp, 16;
+        mov rbx, rdi;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x34;                     // VTD_REG_FSTS
+        mov rdx, 0x70;                     // VTD_FSTS_QERR
+        call vtd_write_u32;
+        xor edx, edx;
+        mov [rbx + 40], rdx;               // VTD_U_TAIL
+        mov rdi, [rbx + 0];
+        mov rsi, 0x88;                     // VTD_REG_IQT
+        call vtd_write_u64;
+        mov rdx, [rbx + 32];               // VTD_U_QUEUE
+        mov rax, 0xFFFF800000000000;       // KERNEL_VMA_BASE
+        sub rdx, rax;                      // QS = 0, DW = 0
+        mov rdi, [rbx + 0];
+        mov rsi, 0x90;                     // VTD_REG_IQA
+        call vtd_write_u64;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x04000000;               // VTD_GCMD_QIE
+        mov rdx, 1;
+        mov rcx, 1000;                     // VTD_CMD_MS
+        call vtd_gcmd;
+        cmp rax, 0;
+        je  vqs_out;
+        mov rcx, [rbx + 56];
+        or  rcx, 1;                        // VTD_ST_QUEUE
+        mov [rbx + 56], rcx;
+      vqs_out:
+        add rsp, 16;
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_set_irt(unit, irta) -> 1|0: table pointer latched and every cached entry dropped.
+  pub let vtd_unit_set_irt : (u64, u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) (irta: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "SIRTP then a global entry-cache invalidation, which hardware without ESIRTPS needs and the rest ignores.",
+      block: {
+        push rbx;
+        mov rbx, rdi;
+        mov rdx, rsi;
+        mov rdi, [rbx + 0];
+        mov rsi, 0xB8;                     // VTD_REG_IRTA
+        call vtd_write_u64;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x01000000;               // VTD_GCMD_SIRTP
+        mov rdx, 1;
+        mov rcx, 1000;                     // VTD_CMD_MS
+        call vtd_gcmd;
+        cmp rax, 0;
+        je  vsi_out;
+        mov rdi, rbx;
+        mov rsi, 0xFFFF;                   // VTD_IR_NONE: all
+        call vtd_unit_iec;
+      vsi_out:
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_cfi_on(unit) -> 1 when the unit passes compatibility-format interrupts until vtd_unit_cfi_off.
+  pub let vtd_unit_cfi_on : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "Keeps IOAPIC entries still in compatibility format working while they are converted. A 0 is not a refusal: the caller masks those entries instead.",
+      block: {
+        sub rsp, 8;
+        mov rdi, [rdi + 0];                // VTD_U_REGS
+        mov rsi, 0x00800000;               // VTD_GCMD_CFI
+        mov rdx, 1;
+        mov rcx, 1;                        // VTD_CFI_MS
+        call vtd_gcmd;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  // vtd_unit_ir_on(unit) -> 1|0.
+  pub let vtd_unit_ir_on : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "The table pointer is latched and invalidated by now (vtd_unit_set_irt).",
+      block: {
+        push rbx;
+        mov rbx, rdi;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x02000000;               // VTD_GCMD_IRE
+        mov rdx, 1;
+        mov rcx, 1000;                     // VTD_CMD_MS
+        call vtd_gcmd;
+        cmp rax, 0;
+        je  vio_out;
+        mov rcx, [rbx + 56];
+        or  rcx, 2;                        // VTD_ST_REMAP
+        mov [rbx + 56], rcx;
+      vio_out:
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_ir_off(unit) -> 1|0.
+  pub let vtd_unit_ir_off : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "The undo of vtd_unit_ir_on, for a bring-up that a later unit refused.",
+      block: {
+        push rbx;
+        mov rbx, rdi;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x02000000;               // VTD_GCMD_IRE
+        xor edx, edx;
+        mov rcx, 1000;                     // VTD_CMD_MS
+        call vtd_gcmd;
+        mov rcx, [rbx + 56];
+        and rcx, 1;                        // keeps VTD_ST_QUEUE
+        mov [rbx + 56], rcx;
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_cfi_off(unit) -> 1 when the unit blocks compatibility-format interrupts.
+  pub let vtd_unit_cfi_off : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "Clears CFI only where GSTS reports it, as Linux does.",
+      block: {
+        push rbx;
+        mov rbx, rdi;
+        call vtd_unit_gsts;
+        and rax, 0x00800000;               // VTD_GSTS_CFIS
+        cmp rax, 0;
+        je  vcf_ok;
+        mov rdi, [rbx + 0];
+        mov rsi, 0x00800000;               // VTD_GCMD_CFI
+        xor edx, edx;
+        mov rcx, 1000;                     // VTD_CMD_MS
+        call vtd_gcmd;
+        jmp vcf_out;
+      vcf_ok:
+        mov rax, 1;
+      vcf_out:
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_fault_irq(unit, vector, dest): the unit's fault event, unmasked.
+  pub let vtd_unit_fault_irq : (u64, u64, u64) -> () !{sysreg, mem} @{boot} =
+    fn (unit: u64) (vector: u64) (dest: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "A unit's own events are never remapped, so the message is in compatibility format (§5.1.2).",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, [rdi + 0];
+        mov r12, rsi;
+        mov r13, rdx;
+        mov rdi, rbx;
+        mov rsi, 0x3C;                     // VTD_REG_FEDATA
+        mov rdx, r12;
+        and rdx, 0xFF;
+        call vtd_write_u32;
+        mov rdx, r13;
+        and rdx, 0xFF;
+        shl rdx, 12;
+        mov rax, IRQ_MSI_BASE;
+        or  rdx, rax;
+        mov rdi, rbx;
+        mov rsi, 0x40;                     // VTD_REG_FEADDR
+        call vtd_write_u32;
+        mov rdi, rbx;
+        mov rsi, 0x38;                     // VTD_REG_FECTL
+        xor edx, edx;                      // IM = 0
+        call vtd_write_u32;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+}

@@ -1,241 +1,177 @@
-// src/kernel/core/iommu/vtd_fault.pdx — R22-M4-005 (#865)
-//
-// VT-d DMA-fault handler. The VT-d hardware unit logs faults into an
-// on-chip ring of Fault Recording Registers (FRRs) and signals the OS
-// via a dedicated MSI (programmed through FEDATA/FEADDR/FEUADDR).
-// This module provides the FRR drain routine — the IDT wire-up + MSI
-// vector allocation are R23 territory (per-CPU vector allocation is
-// R22.M5+ scope; MSI routing to a specific CPU + IDT install is R23).
-//
-// -----------------------------------------------------------------------------
-// FSTS bits (VT-d 4.0 Table 11-13)
-// -----------------------------------------------------------------------------
-//
-//   bit 0    PFO   Primary Fault Overflow (write-1-to-clear)
-//   bit 1    PPF   Primary Pending Fault  (asserted while any FRR.F is set)
-//   bit 2    AFO   Advanced Fault Overflow
-//   bit 3    APF   Advanced Pending Fault
-//   bit 4    IQE   Invalidation Queue Error
-//   bit 5    ICE   Invalidation Completion Error
-//   bit 6    ITE   Invalidation Time-out Error
-//   bits 8..15  FRI  Fault Record Index (of first pending record)
-//
-// -----------------------------------------------------------------------------
-// Fault Recording Register (FRR) layout (VT-d 4.0 Table 11-15)
-// -----------------------------------------------------------------------------
-//
-// Each FRR is 128 bits (16 bytes), living at register offset:
-//
-//   frr_base = base + FRO*16    where FRO = (CAP >> 24) & 0x3FF
-//
-// Layout (qword[0] = low 64, qword[1] = high 64):
-//
-//   qword[0]:
-//     bits 0..63    FI (Fault Info; typically the faulting IOVA)
-//
-//   qword[1]:
-//     bits 0..11    SID (Source Identifier = BDF16: bus<<8 | dev<<3 | fn)
-//     bits 12..31   reserved
-//     bits 32..47   FR (Fault Reason)  — VT-d Table 11-16 fault codes
-//     bit 62        AT (Address Type)  — 00=UT, 01=TR, 10=T
-//     bit 63        F  (Fault; write-1-to-clear the record)
-//
-// The FRR ring is a circular queue of NFR (Number of Fault-recording
-// Registers) records, where NFR = ((CAP >> 40) & 0xFF) + 1. Software
-// drains by walking records, emitting fingerprints per set F bit,
-// then writing 1 to bit 63 to clear.
-//
-// -----------------------------------------------------------------------------
-// R22.M4 scope
-// -----------------------------------------------------------------------------
-//
-//   (a) Read FSTS. If PPF (bit 1) is clear → emit "VTD FAULT HANDLER
-//       OK" and return 0.
-//   (b) Otherwise: derive FRO + NFR from CAP.
-//   (c) Walk NFR records — for each with F=1, write-1-to-clear the F
-//       bit and increment drained_count.
-//   (d) Clear FSTS.PPF by RW1C.
-//   (e) Emit klog_s1_d1(INFO, IOMM, tag_vtd_fault, k_n, drained_count).
-//   (f) Return drained_count.
-//
-// The rich per-fault dump (bdf / reason / iova via klog_s1_x4) is
-// deferred to R23 when the handler runs in an actual interrupt
-// context — at M4 substrate close, drained-count fingerprint is the
-// operational contract every downstream driver-code review needs.
-//
-// IDT wiring deferred: needs per-CPU vector allocation (R22.M5) +
-// AP-side IDT install (R23). Once wired, the interrupt handler
-// calls vtd_fault_dispatch(_vtd_base) after acknowledging the LAPIC.
-//
-// -----------------------------------------------------------------------------
-// paideia-as encoder-gap posture (v0.22.x)
-// -----------------------------------------------------------------------------
-//
-//   G1: mov [mem], reg32 widens → mov_d for u32 stores (used via
-//       vtd_write_u32 helper — no direct MMIO here).
-//   Reserved-label prefix `vtd_fault_*` avoids `loop`, `next`.
+// VT-d fault records: drained from every unit, counted, the first one kept and logged
+// (design/kernel/interrupt-remapping.md). A record is 128 bits at CAP.FRO * 16 (VT-d 4.x §11.4.14):
+// low qword FI (an interrupt fault's table index in 63:48), high qword SID 15:0, reason 39:32, F bit 63.
 
 module VtdFault = structure {
 
-  // ============================================================================
-  // Constants
-  // ============================================================================
+  pub let VTD_FAULT_VECTOR : u64 = 38             // 0x26; the IDT gate is _isr_stub_38
 
-  pub let VTD_FAULT_LOOP_BUDGET     : u64 = 256    // hardware NFR max per VT-d §11.4.10.1
+  pub let mut _vtd_fault_count : u64 = 0          // records drained since boot
+  pub let mut _vtd_fault_first : [u64; 4] = uninit @align(8)   // sid, index, reason, unit's register PA
 
-  // ============================================================================
-  // vtd_fault_dispatch — drain the FRR ring, emit fingerprint
-  // ============================================================================
-  //
-  // SysV: (base: u64) -> u64
-  //
-  //   rdi = VT-d hardware unit MMIO base.
-  //
-  // Returns rax = number of faults drained (0 if no PPF; >=1 otherwise).
-  //
-  // NOT WIRED AT M4 BOOT.
+  pub let vtd_k_sid    : [u8; 4] = "sid\0"
+  pub let vtd_k_index  : [u8; 5] = "irte\0"
+  pub let vtd_k_reason : [u8; 7] = "reason\0"
+  pub let vtd_k_unit   : [u8; 5] = "unit\0"
 
-  pub let vtd_fault_dispatch : (u64) -> u64 !{sysreg, mem} @{boot} =
-    fn (base: u64) -> unsafe {
-      effects: { sysreg, mem },
-      capabilities: { boot },
-      justification: "R22-M4-005 (#865). VT-d FRR ring drain + drained-count fingerprint. Body: (1) 5-push callee-save prologue (rbx=base, r12=frr_base_offset, r13=nfr, r14=drained_count, r15=iteration index i); rsp entry %16==8 → 5 pushes %16==0. (2) Read FSTS via vtd_read_u32(base, 0x34). If PPF (0x2) clear, emit klog_s1(INFO, IOMM, tag_vtd_fault_handler_ok) and return 0. (3) Read CAP via vtd_read_u64(base, 0x08). Extract FRO = (CAP >> 24) & 0x3FF (10-bit field); frr_base_offset = FRO * 16 (kept as offset-from-base since our accessors are offset-based). Extract NFR = ((CAP >> 40) & 0xFF) + 1; cap at 256 defensively. (4) Iterate i in 0..NFR: (a) qword[1] offset = frr_base_offset + i*16 + 8; call vtd_read_u64(base, offset). (b) Check bit 63 (F). If clear, continue. (c) Write qword[1] back with bit 63 set — vtd_write_u64(base, offset, 0x8000000000000000). Hardware clears the record on RW1C. (d) drained_count++. (5) After the loop, clear FSTS.PPF via vtd_write_u32(base, 0x34, 0x2). (6) Emit klog_s1_d1(INFO, IOMM, tag_vtd_fault, k_n, drained_count). (7) Return drained_count. Per-nested-call alignment: after 5 pushes %16==0, so nested calls are aligned without extra padding. Encoder: mov / call / and / shr / or / cmp / je / jae / add / lea — all pre-#865 proven. Deferred: rich per-fault dump (bdf/reason/iova via klog_s1_x4) — R23 IDT-handler-context scope.",
+  // Fault reasons 0x20-0x26 (§7.1.3), the interrupt-remapping ones.
+  pub let vtd_fr_20 : [u8; 42] = "IRQ REMAP FAULT reserved bit in a request\0"
+  pub let vtd_fr_21 : [u8; 37] = "IRQ REMAP FAULT index past the table\0"
+  pub let vtd_fr_22 : [u8; 34] = "IRQ REMAP FAULT entry not present\0"
+  pub let vtd_fr_23 : [u8; 35] = "IRQ REMAP FAULT table not readable\0"
+  pub let vtd_fr_24 : [u8; 41] = "IRQ REMAP FAULT reserved bit in an entry\0"
+  pub let vtd_fr_25 : [u8; 45] = "IRQ REMAP FAULT compatibility format blocked\0"
+  pub let vtd_fr_26 : [u8; 37] = "IRQ REMAP FAULT source id mismatched\0"
+  pub let vtd_fr_xx : [u8; 22] = "VT-D FAULT not an IRQ\0"
+
+  // vtd_fault_reason_tag(reason) -> the log tag naming it.
+  pub let vtd_fault_reason_tag : (u64) -> u64 !{} @{} =
+    fn (reason: u64) -> unsafe {
+      effects: {}, capabilities: {},
+      justification: "Pure. DMA-remapping reasons (below 0x20) share one tag: translation is never on here.",
+      block: {
+        lea rax, [rip + vtd_fr_xx];
+        cmp rdi, 0x20;
+        jb  vfr_out;
+        cmp rdi, 0x26;
+        ja  vfr_out;
+        lea rax, [rip + vtd_fr_20];
+        cmp rdi, 0x20;
+        je  vfr_out;
+        lea rax, [rip + vtd_fr_21];
+        cmp rdi, 0x21;
+        je  vfr_out;
+        lea rax, [rip + vtd_fr_22];
+        cmp rdi, 0x22;
+        je  vfr_out;
+        lea rax, [rip + vtd_fr_23];
+        cmp rdi, 0x23;
+        je  vfr_out;
+        lea rax, [rip + vtd_fr_24];
+        cmp rdi, 0x24;
+        je  vfr_out;
+        lea rax, [rip + vtd_fr_25];
+        cmp rdi, 0x25;
+        je  vfr_out;
+        lea rax, [rip + vtd_fr_26];
+      vfr_out:
+        ret
+      }
+    }
+
+  // vtd_fault_note(unit, lo, hi): count one record; the first is kept and logged.
+  pub let vtd_fault_note : (u64, u64, u64) -> () !{sysreg, mem} @{} =
+    fn (unit: u64) (lo: u64) (hi: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {},
+      justification: "One line, however many faults follow: a storm of blocked interrupts must not become a storm of log lines.",
+      block: {
+        push rbx;
+        sub rsp, 48;
+        mov rax, [rip + _vtd_fault_count];
+        add rax, 1;
+        mov [rip + _vtd_fault_count], rax;
+        cmp rax, 1;
+        jne vfn_out;
+        lea rbx, [rip + _vtd_fault_first];
+        mov rax, rdx;
+        and rax, 0xFFFF;
+        mov [rbx + 0], rax;                // sid
+        mov rax, rsi;
+        shr rax, 48;
+        mov [rbx + 8], rax;                // index
+        mov rax, rdx;
+        shr rax, 32;
+        and rax, 0xFF;
+        mov [rbx + 16], rax;               // reason
+        mov rax, [rdi + 8];                // VTD_U_PA
+        mov [rbx + 24], rax;
+        mov rdi, [rbx + 16];
+        call vtd_fault_reason_tag;
+        mov rdx, rax;
+        mov rax, [rbx + 8];
+        mov [rsp + 0], rax;                // v2 = index
+        lea rax, [rip + vtd_k_reason];
+        mov [rsp + 8], rax;
+        mov rax, [rbx + 16];
+        mov [rsp + 16], rax;
+        lea rax, [rip + vtd_k_unit];
+        mov [rsp + 24], rax;
+        mov rax, [rbx + 24];
+        mov [rsp + 32], rax;
+        mov rdi, 2;                        // LEVEL_WARN
+        lea rsi, [rip + SUBSYS_IOMM];
+        lea rcx, [rip + vtd_k_sid];
+        mov r8, [rbx + 0];
+        lea r9, [rip + vtd_k_index];
+        call klog_s1_x4;
+      vfn_out:
+        add rsp, 48;
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_fault_drain(unit) -> records drained from one unit.
+  pub let vtd_fault_drain : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (unit: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "F is write-1-to-clear and the rest of a record read-only. Records past the mapped page are not read. rbx = unit, r12 = regs, r13 = first record's offset, r14 = end, r15 = drained.",
       block: {
         push rbx;
         push r12;
         push r13;
         push r14;
         push r15;
-
-        mov rbx, rdi;                          // rbx = base
-        xor r14, r14;                          // r14 = drained_count = 0
-
-        // ---- (2) Read FSTS ----
-        mov rdi, rbx;
-        mov rsi, 0x34;                         // VTD_REG_FSTS
-        call vtd_read_u32;
-
-        mov r10, rax;
-        and r10, 0x2;                          // PPF
-        cmp r10, 0;
-        jne vtd_fault_drain;
-
-        // No PPF: emit OK and return 0.
-        //
-        // R51 Phase C batch 3 (SUBSYS_IOMM shard, boot-transcript.md §5.1
-        // option A): two-line emit — narrative body followed by the byte-
-        // identical `VTD FAULT HANDLER OK` fingerprint.  The fingerprint has
-        // an exact-string row in tools/gates/rules/fingerprint-allowlist.tsv
-        // (vtd_fault_dispatch has no caller yet), so it MUST stay byte-identical
-        // in source or the row goes stale.  The narrative
-        // provides the human-readable form for the day this function is
-        // wired in.  Same shape as HPET INIT OK from shard 1.
-        mov rdi, 3;                            // LEVEL_INFO (narrative)
-        lea rsi, [rip + SUBSYS_IOMM];
-        lea rdx, [rip + tag_vtd_fault_handler_narrative];
-        call klog_s1;
-        mov rdi, 3;                            // LEVEL_INFO (fingerprint)
-        lea rsi, [rip + SUBSYS_IOMM];
-        lea rdx, [rip + tag_vtd_fault_handler_ok];
-        call klog_s1;
-
-        xor rax, rax;
-        pop r15;
-        pop r14;
-        pop r13;
-        pop r12;
-        pop rbx;
-        ret;
-
-      vtd_fault_drain:
-
-        // ---- (3) Read CAP: derive FRO + NFR ----
-        mov rdi, rbx;
-        mov rsi, 0x08;                         // VTD_REG_CAP
+        sub rsp, 16;
+        mov rbx, rdi;
+        mov r12, [rbx + 0];                // VTD_U_REGS
+        xor r15, r15;
+        mov rax, [rbx + 16];               // VTD_U_CAP
+        mov r13, rax;
+        shr r13, 24;
+        and r13, 0x3FF;                    // FRO
+        shl r13, 4;
+        mov r14, rax;
+        shr r14, 40;
+        and r14, 0xFF;
+        add r14, 1;                        // NFR
+        shl r14, 4;
+        add r14, r13;
+        cmp r14, 4096;
+        ja  vfd_status;
+      vfd_next:
+        cmp r13, r14;
+        jae vfd_status;
+        mov rdi, r12;
+        lea rsi, [r13 + 8];
         call vtd_read_u64;
-
-        // FRO = (CAP >> 24) & 0x3FF  (10 bits; unit = 16 bytes)
-        mov r10, rax;
-        shr r10, 24;
-        mov r11, 0x3FF;
-        and r10, r11;
-        shl r10, 4;                            // FRO * 16
-        mov r12, r10;                          // r12 = frr_base_offset
-
-        // NFR = ((CAP >> 40) & 0xFF) + 1
-        mov r10, rax;
-        shr r10, 40;
-        mov r11, 0xFF;
-        and r10, r11;
-        add r10, 1;
-
-        // Cap NFR at 256 defensively.
-        mov r11, 256;
-        cmp r10, r11;
-        jbe vtd_fault_nfr_ok;
-        mov r10, 256;
-      vtd_fault_nfr_ok:
-        mov r13, r10;                          // r13 = nfr
-
-        xor r15, r15;                          // r15 = i = 0
-
-      vtd_fault_walk:
-        cmp r15, r13;
-        jae vtd_fault_walk_done;
-
-        // qword[1] offset = frr_base_offset + i*16 + 8
-        mov rax, r15;
-        shl rax, 4;
-        add rax, r12;
-        add rax, 8;
-        mov r10, rax;                          // r10 = qword[1] offset
-
-        mov rdi, rbx;
-        mov rsi, r10;
+        mov [rsp + 8], rax;
+        shr rax, 63;
+        cmp rax, 0;
+        je  vfd_bump;
+        mov rdi, r12;
+        mov rsi, r13;
         call vtd_read_u64;
-
-        // Check bit 63 (F).
-        mov r11, rax;
-        shr r11, 63;
-        cmp r11, 0;
-        je  vtd_fault_walk_next;
-
-        // Recompute qword[1] offset (r10 clobbered by call).
-        mov r10, r15;
-        shl r10, 4;
-        add r10, r12;
-        add r10, 8;
-
-        // Write-1-to-clear F.
-        mov rdi, rbx;
-        mov rsi, r10;
-        mov rdx, 0x8000000000000000;           // bit 63
+        mov [rsp + 0], rax;
+        mov rdi, r12;
+        lea rsi, [r13 + 8];
+        mov rdx, 0x8000000000000000;
         call vtd_write_u64;
-
-        add r14, 1;
-
-      vtd_fault_walk_next:
         add r15, 1;
-        jmp vtd_fault_walk;
-
-      vtd_fault_walk_done:
-
-        // ---- (5) Clear FSTS.PPF (RW1C bit 1) ----
         mov rdi, rbx;
-        mov rsi, 0x34;                         // VTD_REG_FSTS
-        mov rdx, 0x2;                          // PPF
+        mov rsi, [rsp + 0];
+        mov rdx, [rsp + 8];
+        call vtd_fault_note;
+      vfd_bump:
+        add r13, 16;
+        jmp vfd_next;
+      vfd_status:
+        mov rdi, r12;
+        mov rsi, 0x34;                     // VTD_REG_FSTS
+        mov rdx, 0x0D;                     // VTD_FSTS_FAULTS
         call vtd_write_u32;
-
-        // ---- (6) Emit klog_s1_d1(INFO, IOMM, tag_vtd_fault, k_n, drained_count) ----
-        mov rdi, 3;                            // LEVEL_INFO
-        lea rsi, [rip + SUBSYS_IOMM];
-        lea rdx, [rip + tag_vtd_fault];
-        lea rcx, [rip + k_n];
-        mov r8,  r14;                          // drained_count
-        call klog_s1_d1;
-
-        // ---- (7) Return drained_count ----
-        mov rax, r14;
+        mov rax, r15;
+        add rsp, 16;
         pop r15;
         pop r14;
         pop r13;
@@ -245,81 +181,74 @@ module VtdFault = structure {
       }
     }
 
-  // ============================================================================
-  // vtd_fault_decode_ir_reason — map IR fault reason byte to short name
-  // ============================================================================
-  //
-  // R22-M5-003 (#868).  Decodes VT-d IR-specific fault reason codes
-  // (VT-d 4.0 Table 11-16 IR-plane subset) into a short pointer for
-  // klog fingerprints (`VTD FAULT IR src=<BDF> handle=<idx>
-  // reason=<name>` — the fingerprint stem is defined in keys.pdx as
-  // tag_vtd_ir_fault; the composed fingerprint is emitted from the
-  // interrupt-context R23 handler that consumes this decoder).
-  //
-  // Reason codes (per VT-d 4.0 §11.4.9.4 IR-plane subset):
-  //   0x20   Interrupt-index out of table range
-  //   0x21   Present bit clear in the target IRTE
-  //   0x22   Reserved bit set in the IRTE
-  //   0x23   Invalid destination in the target IRTE (unreachable APIC id)
-  //   0x24   Source ID validation failure (SID mismatch)
-  //   0x25   Source Validation Type (SVT) invalid combination
-  //   other  Not an IR-plane code
-  //
-  // SysV: (reason: u64) -> u64
-  //   rdi = reason byte (0x20..0x25 range; low 8 bits inspected)
-  // Returns rax = pointer (u64) to a NUL-terminated ASCII string in
-  // .rodata (keys.pdx `ir_reason_*` bank).  Never returns 0 — an
-  // unknown code returns ir_reason_unk ("IR unk\0"), preserving the
-  // caller's fingerprint-format invariant.
-  //
-  // Leaf function (no nested call, no prologue).
-
-  pub let vtd_fault_decode_ir_reason : (u64) -> u64 !{mem} @{boot} =
-    fn (reason: u64) -> unsafe {
-      effects: { mem },
-      capabilities: { boot },
-      justification: "R22-M5-003 (#868). Decodes IR-plane fault reason codes 0x20..0x25 into short ASCII names in .rodata for klog fingerprints. Body: (1) Isolate low 8 bits of rdi via `and rdi, 0xFF`. (2) Cascade cmp/je against 0x20..0x25 — each match lea's the corresponding `ir_reason_*` symbol into rax and returns. (3) Fallthrough → lea ir_reason_unk. Leaf, no prologue. Encoder: and / cmp / je / lea / ret — all pre-existing.",
+  // vtd_fault_drain_all() -> records drained from every unit.
+  pub let vtd_fault_drain_all : () -> u64 !{sysreg, mem} @{boot} =
+    fn () -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "Every unit shares the table, so a fault may sit in any of them.",
       block: {
-        and rdi, 0xFF;
-
-        cmp rdi, 0x20;
-        jne vtd_fault_ir_r_not20;
-        lea rax, [rip + ir_reason_range];
-        ret;
-      vtd_fault_ir_r_not20:
-
-        cmp rdi, 0x21;
-        jne vtd_fault_ir_r_not21;
-        lea rax, [rip + ir_reason_notp];
-        ret;
-      vtd_fault_ir_r_not21:
-
-        cmp rdi, 0x22;
-        jne vtd_fault_ir_r_not22;
-        lea rax, [rip + ir_reason_rsvd];
-        ret;
-      vtd_fault_ir_r_not22:
-
-        cmp rdi, 0x23;
-        jne vtd_fault_ir_r_not23;
-        lea rax, [rip + ir_reason_dst];
-        ret;
-      vtd_fault_ir_r_not23:
-
-        cmp rdi, 0x24;
-        jne vtd_fault_ir_r_not24;
-        lea rax, [rip + ir_reason_srcid];
-        ret;
-      vtd_fault_ir_r_not24:
-
-        cmp rdi, 0x25;
-        jne vtd_fault_ir_r_not25;
-        lea rax, [rip + ir_reason_svt];
-        ret;
-      vtd_fault_ir_r_not25:
-
-        lea rax, [rip + ir_reason_unk];
+        push rbx;
+        push r12;
+        push r13;
+        xor ebx, ebx;
+        xor r12, r12;
+      vfa_next:
+        mov rax, [rip + _vtd_unit_count];
+        cmp rbx, rax;
+        jae vfa_out;
+        mov rdi, rbx;
+        shl rdi, 6;                        // VTD_UNIT_BYTES
+        lea rax, [rip + _vtd_units];
+        add rdi, rax;
+        mov rax, [rdi + 0];
+        cmp rax, 0;                        // a unit never mapped
+        je  vfa_bump;
+        call vtd_fault_drain;
+        add r12, rax;
+      vfa_bump:
+        add rbx, 1;
+        jmp vfa_next;
+      vfa_out:
+        mov rax, r12;
+        pop r13;
+        pop r12;
+        pop rbx;
         ret
+      }
+    }
+
+  // vtd_fault_isr(): VTD_FAULT_VECTOR.
+  pub let vtd_fault_isr : () -> () !{sysreg, mem} @{boot} =
+    fn () -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "Draining clears PPF, which a unit needs before it raises the next fault event.",
+      block: {
+        sub rsp, 8;
+        call vtd_fault_drain_all;
+        call apic_eoi;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  // Vector VTD_FAULT_VECTOR, entered from _isr_stub_38 on the kernel CR3 and GS base.
+  pub let _vtd_fault_trampoline : () -> () !{sysreg, mem} @{boot} =
+    fn () -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "The frame every IRQ trampoline builds: an error-code placeholder, the vector, 15 GPRs. rax is reloaded because the two pushes went through it.",
+      block: {
+        mov rax, 0;   push rax;
+        mov rax, 38;  push rax;
+        mov rax, [rip + _isr_scratch_rax];
+        push rax; push rcx; push rdx; push rbx; push rbp;
+        push rsi; push rdi; push r8;  push r9;  push r10;
+        push r11; push r12; push r13; push r14; push r15;
+        call vtd_fault_isr;
+        pop r15; pop r14; pop r13; pop r12; pop r11;
+        pop r10; pop r9;  pop r8;  pop rdi; pop rsi;
+        pop rbp; pop rbx; pop rdx; pop rcx; pop rax;
+        add rsp, 16;
+        jmp _isr_return
       }
     }
 }

@@ -25,7 +25,7 @@ BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,release,uefi,seq,exits,q35,"
+KNOWN_PROFILES=",smp,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,release,uefi,iommu,x2apic,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
@@ -77,6 +77,12 @@ lint_table() {
         fi
         if qemu_has "${profile}" q35 && qemu_has "${profile}" uefi; then
             echo "modes.tsv:${n}: uefi already boots q35; drop q35" >&2; bad=1
+        fi
+        if (qemu_has "${profile}" iommu || qemu_has "${profile}" x2apic) && ! qemu_has "${profile}" uefi; then
+            echo "modes.tsv:${n}: iommu and x2apic need uefi: only that boot reads the DMAR" >&2; bad=1
+        fi
+        if qemu_has "${profile}" x2apic && (qemu_has "${profile}" cpu-max || qemu_has "${profile}" dev); then
+            echo "modes.tsv:${n}: x2apic picks -cpu host; drop cpu-max and dev" >&2; bad=1
         fi
         if qemu_has "${profile}" seq; then
             [[ "${profile}" == seq && "${timeout}${inject}${hold}" == "---" ]] \
@@ -173,6 +179,8 @@ lint_self_test() {
         $'boot_x\tps2-type\t5\tr8/expected-boot-min.txt\techo \\xe9\\n\t-'
         $'boot_x\tps2-type,shell\t5\tr8/expected-boot-min.txt\techo\\n\t3'
         $'boot_x\tps2-type,no-i8042\t5\tr8/expected-boot-min.txt\techo\\n\t-'
+        $'boot_x\tiommu\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tuefi,x2apic,cpu-max\t5\tr8/expected-boot-min.txt\t-\t-'
     )
     seq_mode="$(awk -F'\t' '!/^#/ && $2 == "seq" {print $1; exit}' "${MODES_TSV}")"
     local -a planted_blocked=(
@@ -477,6 +485,10 @@ if has responder && ! command -v python3 >/dev/null 2>&1 && ! command -v nc >/de
     echo "smoke: ${MODE} skipped (the host responder needs python3 or nc)" >&2
     exit 77
 fi
+if has x2apic && [[ ! -r /dev/kvm ]]; then
+    echo "smoke: ${MODE} skipped (the x2apic profile runs under KVM; /dev/kvm is not readable)" >&2
+    exit 77
+fi
 if has ps2-type && ! command -v python3 >/dev/null 2>&1; then
     echo "smoke: ${MODE} skipped (typing through the monitor needs python3)" >&2
     exit 77
@@ -584,7 +596,7 @@ fi
 
 # --- boot ---------------------------------------------------------------------------------
 T0=${SECONDS}
-run_watched "${QEMU_CMD[@]}" >/dev/null 2>&1
+run_watched "${QEMU_CMD[@]}" >/dev/null 2>"${LOG}.qemu-err"
 QEMU_RC=$?
 
 # QEMU held the only write end of the serial FIFO, so the reader is at EOF; let it drain the tail.
@@ -608,6 +620,7 @@ fi
 # bailed out by hand, never a pass.
 if (( QEMU_RC != 0 && QEMU_RC != 124 )); then
     echo "smoke: qemu exited with rc=${QEMU_RC}" >&2
+    sed 's/^/qemu: /' "${LOG}.qemu-err" | head -5 >&2
     exit 1
 fi
 log_satisfied || exit 1

@@ -52,7 +52,16 @@ qemu_cmd() {
 
     if qemu_has "${profiles}" uefi; then
         # With S3 on, OVMF keeps ACPI NVS at 8-9 MiB, inside the kernel's range, and the stub refuses.
-        QEMU_CMD+=(-machine "q35${opts}" -global ICH9-LPC.disable_s3=1 "${QEMU_FIRMWARE[@]}" -drive "if=none,file=${QEMU_ESP},format=raw,id=hd0" -device virtio-blk-pci,drive=hd0)
+        QEMU_CMD+=(-machine "q35${opts}" -global ICH9-LPC.disable_s3=1 "${QEMU_FIRMWARE[@]}")
+        # The IOMMU precedes every PCI device so that each one's interrupts go through it. TCG has no
+        # x2APIC, and eim=on needs KVM's split irqchip, so only the x2apic profile asks for it.
+        if qemu_has "${profiles}" x2apic; then
+            [[ -r /dev/kvm ]] || { echo "qemu: the x2apic profile needs a readable /dev/kvm" >&2; return 2; }
+            QEMU_CMD+=(-accel kvm,kernel-irqchip=split -cpu host -device "intel-iommu,intremap=on,eim=on")
+        elif qemu_has "${profiles}" iommu; then
+            QEMU_CMD+=(-device "intel-iommu,intremap=on,eim=off")
+        fi
+        QEMU_CMD+=(-drive "if=none,file=${QEMU_ESP},format=raw,id=hd0" -device virtio-blk-pci,drive=hd0)
     else
         QEMU_CMD+=(-kernel "${QEMU_KERNEL}" -device isa-debug-exit,iobase=0xf4,iosize=0x04)
         # q35 publishes an MCFG (ECAM); pc's bus is reached through ports 0xCF8/0xCFC. -nodefaults leaves only the row's devices.

@@ -92,18 +92,7 @@ land in the same commit (or as a tight sequence with
    with IIRG=global). Poll for completion via the respective
    invalidation-completion bits.
 
-6. **`vtd_ir_init` + `SIRTP` + IRE ceremony.** R22.M5 substrate is
-   ready; wire it into `kernel_main_uefi` after step 5. IRT-alloc
-   at `_vtd_irt_va`; `IRTA_REG` write with `S=7`, `EIME=1`; edge-
-   trigger `SIRTP`, poll `GSTS.IRTPS`; set `GCMD.IRE`, poll
-   `GSTS.IRES`.
-
-7. **`vtd_fault_dispatch` IDT wire.** Allocate a per-CPU vector from
-   the R21.M4 vector pool (`vector_alloc_for_cpu`), program it into
-   the VT-d fault-recording interrupt (`FEDATA_REG` +
-   `FEADDR_REG`), and register the vector's IDT handler pointing at
-   `vtd_fault_dispatch`. AP-side install mirrors the R14 KPTI-IDT
-   AP-install pattern.
+6. **Interrupt remapping** and 7. **its fault vector**: done, see `design/kernel/interrupt-remapping.md`.
 
 8. **Retire the SKIP guard in `dma_fault_regression.pdx`.** Once
    steps 1–7 land, flip the witness from SKIP mode to LIVE mode by
@@ -112,11 +101,7 @@ land in the same commit (or as a tight sequence with
    triggers a deliberate out-of-domain DMA, and expects `FRR_REG`
    reason `0x22`.
 
-9. **MSI-X → IR re-routing sweep.** Every existing `msix_program_entry`
-   callsite (R21.M4 substrate) switches to `msix_program_entry_via_ir`
-   (R22.M5 substrate) so all MSI/MSI-X message addresses go through
-   the IR unit. R21.M4 non-IR path becomes a legacy fallback for
-   `IOMMU_ENABLED = 0` boots.
+9. **MSI-X → IR re-routing sweep**: done; every message goes through `irq_msi_route`.
 
 ## 4. R25+ migration to runtime boot command-line
 
