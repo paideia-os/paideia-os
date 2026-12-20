@@ -170,7 +170,7 @@ shared-library submodules (`libpdx-volume`, `libpdx-audit`,
 artifact of its own) by `tools/build.sh`'s `r64v2-tools` step, embedded
 into the kernel image by `tools/build/userbin_embed.S`, and tmpfs-seeded to
 `/bin/mkfs.pdxfs`, `/bin/mount.pdxfs`, `/bin/umount.pdxfs` at boot by
-`src/kernel/boot/witness/bin_seeds.pdx`'s `bs_mkfs_pdxfs_seed` /
+`src/kernel/boot/rootfs/bin_seeds.pdx`'s `bs_mkfs_pdxfs_seed` /
 `bs_mount_pdxfs_seed` / `bs_umount_pdxfs_seed` blocks — the same
 tmpfs-seed pattern every other `/bin` tool (`ls`, `cat`, `mkdir`, …)
 uses. `tools/run-smoke.sh`'s `boot_r64v2_tools` mode exercises the real

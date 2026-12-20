@@ -189,7 +189,7 @@ Three sites in one landing:
 
 1. `tools/build/build-user.sh` ALIAS block: drop the hard-link creation.
    `build/user/legacy-sh.elf` is no longer produced.
-2. `src/kernel/boot/witness/bin_seeds.pdx`: drop the `/bin/legacy-sh`
+2. `src/kernel/boot/rootfs/bin_seeds.pdx`: drop the `/bin/legacy-sh`
    seed. The path no longer exists in the running image.
 3. `src/user/sh_dispatch.pdx`:
    - `_sd_legacy_fallback`'s body becomes a hard error (emit

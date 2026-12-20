@@ -19,7 +19,7 @@ commit when real Argon2id + ML-DSA-65 key generation lands.
 
 At R57.M0, init assumes ownership of populating the userland-visible root
 directory tree on first boot. The design's ultimate direction removes the
-kernel-side `bin_seeds.pdx` block (`src/kernel/boot/witness/bin_seeds.pdx`)
+kernel-side `bin_seeds.pdx` block (`src/kernel/boot/rootfs/bin_seeds.pdx`)
 and lets init do all of it in ring 3. This landing lands the mechanism —
 directory create + file open+write+close over the SC+ frozen syscall
 surface — while `bin_seeds.pdx` still runs at boot for compatibility.

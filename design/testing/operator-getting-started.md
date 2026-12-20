@@ -19,7 +19,7 @@ Cold boot from `bash tools/run-qemu.sh` reaches, in order:
 1. Kernel entry via PVH ELF Note — `-kernel` launches into 64-bit long
    mode directly (no BIOS, no bootloader stage).
 2. `BOOT SPAWN OK`, `RESPAWN OK`, `ACPI CRASH ISO OK`, etc. — 30-ish
-   substrate fingerprints from `witness_bin_seeds` and its siblings.
+   substrate fingerprints from `rootfs_bin_seeds` and its siblings.
 3. `INIT ENTERED RING3` — ring-3 handoff to `init.elf`, dropping to
    CPL=3 and iretq'ing into user code.
 4. `rootfs seed ok [legacy: ROOTFS SEED OK] files=7` — `init` runs
@@ -37,7 +37,7 @@ At the `$` prompt the operator can:
   `echo`, `exit`).
 - Fork+exec any `/bin/*` seeded into tmpfs. Currently only `/bin/sh`
   and `/bin/true` have real ELF payloads (via `tools/build/userbin_embed.S`
-  + `src/kernel/boot/witness/bin_seeds.pdx`). `/bin/ls`, `/bin/cat`,
+  + `src/kernel/boot/rootfs/bin_seeds.pdx`). `/bin/ls`, `/bin/cat`,
   `/bin/ps`, `/bin/rm`, `/bin/mv`, `/bin/cp`, `/bin/mkdir`,
   `/bin/touch`, `/bin/dmesg` — landed in R57-R60 as ELF binaries but
   the tmpfs seed still writes 9-byte stubs (kernel-side seeding is

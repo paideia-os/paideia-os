@@ -143,7 +143,7 @@ they are the whole of the design:
 trades an unenforced *calling* convention for an unenforced *global* one,
 and the global is reachable from strictly more places. What repays the
 trade is that there are exactly two accesses, both in one function, and
-the `[init-handoff]` rules (`tools/gates/rules/forbid.tsv`, `asm.tsv`) fail the build the moment a third
+the `[init-handoff]` rule (`tools/gates/rules/forbid.tsv`) fails the build the moment a third
 appears. paideia-as cannot express this — a module-private `let` still
 emits a global symbol — so it is expressed as a gate, the same argument
 `[cap-stride]` and `[task-pool-bounds]` make for their invariants. The

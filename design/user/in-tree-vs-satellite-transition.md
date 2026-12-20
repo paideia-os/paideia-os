@@ -13,7 +13,7 @@ tree today, under two divergent shipping models:
 * **In-tree** — `src/user/<name>.pdx` compiled by `tools/build/build-user.sh` into
   `build/user/<name>.elf`, embedded byte-for-byte into `init.elf` via
   `tools/build/init_userbin_embed.S`'s `.incbin`, then written to tmpfs at
-  `/bin/<name>` by `src/kernel/boot/witness/bin_seeds.pdx::witness_bin_seeds`
+  `/bin/<name>` by `src/kernel/boot/rootfs/bin_seeds.pdx::rootfs_bin_seeds`
   during `boot_continue_after_ring3`. Boot-early, no capability wire required,
   no signature check, no manifest.
 * **Satellite** — `tools/user/<name>/` submodule (or, for `shell`, an
@@ -66,7 +66,7 @@ Phase C.**
 
 ### Phase A — today (baseline, 2026-09-12)
 
-`witness_bin_seeds` pre-seeds `/bin/{child_hello, sh, true,
+`rootfs_bin_seeds` pre-seeds `/bin/{child_hello, sh, true,
 elevate_broker_daemon, ls, cat, ps, rm, mv, cp, mkdir, touch, dmesg}` from
 in-tree `src/user/*.pdx` sources via `tools/build/init_userbin_embed.S` `.incbin`
 of `build/user/*.elf`. `rootfs_seed` is defence-in-depth (four of seven

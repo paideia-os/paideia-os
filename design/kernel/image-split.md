@@ -49,7 +49,8 @@ Three PURE calls do harm that a product image must not inherit:
 pub let _boot_steps : [u64; N] = [&vfs_boot_mount, &witness_r16_vfs_mounted, …, 0]
 ```
 
-`kernel_main_64` becomes the UART and banner prologue plus `boot_run_steps`, which calls each entry until the 0.
+`kernel_main_64` becomes the UART and banner prologue. `boot_continue_after_ring3` then runs `boot_run_steps`,
+which calls each entry until the 0, and enters init.
 The generated modules go to `build/gen/<image>/`, so `src/` never holds two definitions of `_boot_steps`.
 `tools/lib/gen-boot-steps.sh` runs on every build, because an edit in `src/` can break a row that did not change.
 
@@ -71,8 +72,8 @@ unnoticed. P3.3 adds a `t14` row and a third step class.
 **Walker rules.**
 
 - The cursor lives in `.bss`, not a register: the ring-3 check abandons its stack, and the #GP handler resumes
-  boot through `_ring3_resume_target`, which then points at the walker. The cursor moves before the call, so the
-  walk resumes at the next step. `klog_panic` prints the running step's address as `BOOT STEP`.
+  boot through `_ring3_resume_target`, which then points at `boot_continue_after_ring3`. The cursor moves before
+  the call, so the walk resumes at the next step. `klog_panic` prints the running step's address as `BOOT STEP`.
 - Steps take no arguments. Inline blocks that pass registers to each other become one named step each.
 - The generator refuses a step whose signature is not `() -> ()` or `() -> u64`, or whose effect and capability
   rows exceed the walker's. An indirect call is invisible to `verify-effect-rows.py`. It refuses a `boot` row
@@ -80,15 +81,16 @@ unnoticed. P3.3 adds a `t14` row and a third step class.
   by name names such a declaration. A jump or `[rip + label]` to a label names only code in its own `unsafe` block, as in paideia-as. It also
   refuses a `witness_*` function in `boot/witness/` with neither a row nor a caller in `src/kernel`.
   `tests/tools/test-gen-boot-steps.py` plants each violation.
-- The walker masks its rsp to 16 on entry, because the boot stub keeps whatever rsp the loader left.
-  `kernel_main`'s own calls carry baselined B1709 rows, so a moved step can change its entry alignment. Fix the
-  B1709 rows of a moved step's module in the same commit, and of what a moved `boot` step calls.
-- One walk, no stop marker: the table grows upwards from where it began, and `boot_continue_after_ring3` calls the
-  walker once. A step that still contains production work is a `test` row until its slice.
+- The walker and `kernel_main_64` mask rsp to 16 on entry, because the boot stub keeps whatever rsp the loader
+  left. `kernel_main`'s calls were misaligned (baselined B1709 rows), so a step moved out of it changes its entry
+  alignment. Fix the B1709 rows of a moved step's module in the same commit, and of what a moved `boot` step calls.
+- One walk, no stop marker: `boot_continue_after_ring3` calls the walker once, and in the test image the #GP
+  handler calls it once more, after the ring-3 check. A step that still contains production work is a `test` row
+  until its slice.
 - A `boot` step reads only what the prologue or an earlier `boot` row wrote, and panics if it cannot do its work.
   `tests/kernel/boot/*_steps_l1.pdx` run them with no `test` row between them.
 - `_boot_step` is cleared only at the end of the walk, so a step that never returns leaves its name for a later
-  panic. None does yet. The ring-3 check will (slice 7): clear it where the #GP handler resumes boot.
+  panic. `witness_r15_ring3` never returns, and the resumed walk overwrites its name with the next step's.
 - The generated module is one data array, so the gates that scan sources skip it; object rules and the link read
   its object. `src/kernel/boot/run_steps.pdx` is an ordinary source with a file id.
 
@@ -153,9 +155,9 @@ Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, p
    nothing at `/` panics. `mount_bootstrap` keeps the `/` that `vfs_boot_mount` made: before, the umount smoke had
    always cleared it, and without that witness a second tmpfs would have covered the first.
    Modes: `boot_r53_round_trip`, `boot_r55_write_e2e`, `keyd_seal_root`.
-7. **Seeds and inline blocks.** The four seeds move to `src/kernel/boot/rootfs/` without `witness` in their names;
-   `kernel_main`'s inline blocks become named steps. Modes: `boot_r14b_kpti`, `boot_r15_ring3`,
-   `boot_r94_tcp_offbox`, `ksvc_tiers`.
+7. **Seeds and inline blocks** (done). The four seeds move to `src/kernel/boot/rootfs/` without `witness` in their
+   names; `kernel_main`'s inline blocks become named steps, and its witnesses `test` rows. A failed KPTI check no
+   longer skips the ring-3 check. Modes: `boot_r14b_kpti`, `boot_r15_ring3`, `boot_r94_tcp_offbox`, `ksvc_tiers`.
 8. **The product image**: `images.tsv`, the second link with gc, a size canary, and a canary that no symbol from a
    test object is present. `boot_release` moves to it and `PAIDEIA_BUILD_MODE` goes. New mode `boot_product`:
    a shell session on the product image.

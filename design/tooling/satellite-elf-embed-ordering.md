@@ -161,7 +161,7 @@ after the relevant satellite block — exactly where
 r64v2-tools). For #2443's `/bin/mount` leg, this means: don't grow
 `init_userbin_embed.S` / `init.elf`'s link step (owned by
 `build-user.sh`) with a `mount.pdxfs` row at all; instead point
-`witness_bin_seeds` (kernel-side, `src/kernel/boot/witness/
+`rootfs_bin_seeds` (kernel-side, `src/kernel/boot/rootfs/
 bin_seeds.pdx`, which already runs at kernel-embed time — safely after
 r64v2-tools) at `_mount_pdxfs_bin_start` for a **kernel-seeded**
 `/bin/mount`, leaving `rootfs_seed.pdx`'s userspace fallback row as the
@@ -181,7 +181,7 @@ capability regression relative to ls/cat/ps.
 **Fix B for #2443's `/bin/mount` leg; Fix A's placement discipline
 (not its `rm -rf` change) for #2440's shell-satellite block.**
 
-- #2443: wiring `witness_bin_seeds` to `_mount_pdxfs_bin_start`
+- #2443: wiring `rootfs_bin_seeds` to `_mount_pdxfs_bin_start`
   (kernel-side, already-embedded, zero new build-order surface) closes
   the "sh running `mount` fails on ELF parse" symptom with the
   smallest possible diff. `rootfs_seed.pdx`'s userspace stub row can
@@ -216,7 +216,7 @@ green) or the submodule pin (already correct).
 - `tools/build/init_userbin_embed.S` — init-side embed (ls/cat/ps today).
 - `src/user/rootfs_seed.pdx` — the userspace seed loop; header
   documents the #2441 promotion and the `/bin/mount` ambiguity.
-- `src/kernel/boot/witness/bin_seeds.pdx` — the kernel-side tmpfs
+- `src/kernel/boot/rootfs/bin_seeds.pdx` — the kernel-side tmpfs
   seed witness; `bs_ls_seed` is the template Fix B's `/bin/mount` row
   would mirror.
 - `design/user/rootfs-seed-inventory.md` — the manifest + fingerprint

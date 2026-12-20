@@ -352,7 +352,7 @@ the same list.
    add the override-apply + auto-clear step after the ELF section's
    own apply (per §5.4).
 4. Add `/bin/run` to the tmpfs seed table at
-   `src/kernel/boot/witness/bin_seeds.pdx` so the shell can resolve
+   `src/kernel/boot/rootfs/bin_seeds.pdx` so the shell can resolve
    `run /bin/true` through the path walker.
 5. Fingerprint: `boot_r125_m5cont_run_grant_applied` after a boot-time
    witness that spawns `/bin/run --grant fs.read:0x1 /bin/true`

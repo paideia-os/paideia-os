@@ -9,17 +9,17 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
 | `src/kernel/core/drivers` | 341 | 179,812 |
-| `src/kernel/core/cap` | 180 | 163,913 |
+| `src/kernel/core/cap` | 180 | 163,923 |
 | `src/user` | 148 | 125,221 |
-| `src/kernel/boot` | 123 | 58,457 |
+| `src/kernel/boot` | 126 | 56,352 |
 | `src/kernel/core/fs` | 73 | 35,626 |
 | `src/kernel/core/syscall` | 96 | 26,365 |
-| `src/kernel/core/ipc` | 60 | 23,327 |
+| `src/kernel/core/ipc` | 60 | 23,329 |
 | `src/kernel/core/svc` | 17 | 19,882 |
-| `src/kernel/core/graphics` | 29 | 18,654 |
+| `src/kernel/core/graphics` | 29 | 18,656 |
 | `src/kernel/core/driver` | 16 | 11,573 |
 | `src/kernel/core/net` | 16 | 10,019 |
-| `src/kernel/core/klog` | 17 | 9,805 |
+| `src/kernel/core/klog` | 17 | 9,821 |
 | `src/kernel/core/shell` | 9 | 7,199 |
 | `src/kernel/core/sched` | 34 | 6,697 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
@@ -32,11 +32,11 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/wasi` | 4 | 3,999 |
 | `src/kernel/core/apic` | 17 | 3,732 |
 | `src/kernel/core/perf` | 5 | 3,731 |
-| `src/kernel/core/int` | 9 | 2,924 |
+| `src/kernel/core/int` | 9 | 2,926 |
 | `src/kernel/core/loader` | 4 | 2,915 |
 | `src/kernel/core/smp` | 12 | 2,680 |
 | `src/tools` | 5 | 1,973 |
-| `src/kernel/core/cpu` | 5 | 1,714 |
+| `src/kernel/core/cpu` | 5 | 1,726 |
 | `src/kernel/core/tty` | 8 | 1,547 |
 | `src/kernel/core/fw` | 2 | 1,434 |
 | `src/kernel/core/time` | 5 | 1,234 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1418 | 792,526 |
-| tests | 612 | 181,312 |
+| **src total** | 1421 | 790,465 |
+| tests | 613 | 181,559 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 541 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 542 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 99 (29 in the push gate) |
@@ -80,7 +80,7 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 | `confine.tsv` | 51 |
 | `forbid.tsv` | 35 |
 | `bounds.tsv` | 50 |
-| `asm.tsv` | 15 |
+| `asm.tsv` | 14 |
 | `canaries.tsv` | 273 |
 | `diagnostics.tsv` | 2 |
 | `generated.tsv` | 5 |
@@ -92,9 +92,9 @@ Baselines (may only shrink):
 
 | File | Rows |
 |---|---:|
-| `stack-abi-baseline.tsv` | 1218 |
+| `stack-abi-baseline.tsv` | 1192 |
 | `stack-abi-satellites.tsv` | 64 |
-| `effect-rows-baseline.tsv` | 246 |
+| `effect-rows-baseline.tsv` | 245 |
 | `l1-kernel-xfail.tsv` | 8 |
 
 ## User images
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 872 files, 276,666 lines.
+Design docs: 872 files, 276,668 lines.

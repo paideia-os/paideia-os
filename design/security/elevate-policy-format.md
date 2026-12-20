@@ -137,14 +137,14 @@ Encoded intent:
 
 ## 6. Boot-time seeding
 
-Seeded by `src/kernel/boot/witness/rootfs_seed_policy.pdx` (module
-`RootfsSeedPolicy`), called from `boot_continue_after_ring3` in
-`kernel_main.pdx` immediately AFTER `witness_rootfs_dir_seeds` (which
+Seeded by `src/kernel/boot/rootfs/seed_policy.pdx` (module
+`SeedPolicy`), the boot step that `src/kernel/boot/steps.tsv` runs
+immediately AFTER `rootfs_dir_seeds` (which
 already creates `/system` as a directory in the tmpfs tree via
 `vnode_cache_or_alloc`, so this seeder can look `/system` up rather than
-re-create it — same discipline `witness_rootfs_dir_seeds` itself follows
+re-create it — same discipline `rootfs_dir_seeds` itself follows
 for the pre-existing `/system` inode from the audit-bridge witness, see
-`rootfs_dir_seeds.pdx` Stage 5).
+`dir_seeds.pdx` Stage 5).
 
 Four stages, each stamping its own number into `_policy_seed_stage`
 before its own call so the FAIL fingerprint's `line=<N>` KV names the
@@ -154,7 +154,7 @@ tripping stage (idiom borrowed from `pdxb_ahci_probe.pdx`'s
 1. `mount_root_vnode` → `r15 = root_vn_idx`; `tmpfs_lookup(1, "system")`
    → `r13 = system_inode_idx`; `vnode_cache_or_alloc(root_vn_idx,
    system_inode_idx, &_tmpfs_vops)` → `r14 = system_vn_idx` (idempotent
-   with `witness_rootfs_dir_seeds` Stage 5's own bind — dedup returns
+   with `rootfs_dir_seeds` Stage 5's own bind — dedup returns
    the same slot).
 2. `tmpfs_create(system_inode_idx, "policy", 6, VNODE_TYPE_REG=1)` →
    `r13 = policy_inode_idx` (system_inode_idx dead after this call —
@@ -226,10 +226,10 @@ where `<N>` ∈ {1, 2, 3, 4} names the stage that tripped per §6.
 
 ## 10. Cross-references
 
-- `src/kernel/boot/witness/rootfs_seed_policy.pdx` — the seeder.
-- `src/kernel/boot/witness/rootfs_dir_seeds.pdx` — creates the
+- `src/kernel/boot/rootfs/seed_policy.pdx` — the seeder.
+- `src/kernel/boot/rootfs/dir_seeds.pdx` — creates the
   `/system` directory this seeder writes into.
-- `src/kernel/boot/witness/bin_seeds.pdx` — the tmpfs-seed pattern
+- `src/kernel/boot/rootfs/bin_seeds.pdx` — the tmpfs-seed pattern
   this module mirrors (mount_root_vnode → tmpfs_lookup →
   vnode_cache_or_alloc → tmpfs_create → vnode_cache_or_alloc →
   tmpfs_write).

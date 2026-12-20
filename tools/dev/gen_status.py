@@ -96,7 +96,7 @@ def all_modes():
 
 def seeds():
     """Image tiers per tools/gates/verify-user-images.py: T0 embedded, T1 seeded into /bin, T2 written by init."""
-    seeded = set(re.findall(r"_(\w+)_bin_start", (ROOT / "src/kernel/boot/witness/bin_seeds.pdx").read_text()))
+    seeded = set(re.findall(r"_(\w+)_bin_start", (ROOT / "src/kernel/boot/rootfs/bin_seeds.pdx").read_text()))
     init = set(re.findall(r"_init_(\w+)_bin", (ROOT / "tools/build/init_userbin_embed.S").read_text()))
     block = re.search(r"IMAGES=\((.*?)\n\)", (ROOT / "tools/build/build-user.sh").read_text(), re.S).group(1)
     images = re.findall(r'^\s*"(\S+)\s', block, re.M)

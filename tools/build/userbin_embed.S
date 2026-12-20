@@ -1,4 +1,4 @@
-# The user images build.sh embeds in kernel .rodata, where src/kernel/boot/witness/bin_seeds.pdx
+# The user images build.sh embeds in kernel .rodata, where src/kernel/boot/rootfs/bin_seeds.pdx
 # seeds them into tmpfs. Page-aligned so the seed copies whole pages. Assembled from the repository
 # root, after tools/build/build-user.sh and the satellite step have written build/user.
 .section .rodata.userbin, "a", @progbits

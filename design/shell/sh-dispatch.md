@@ -179,7 +179,7 @@ same ELF bytes, so there is exactly one on-disk inode to keep in sync.
 
 ### 3.2 M7-cont kernel-side seed (DEFERRED)
 
-The kernel-side tmpfs seed table (`src/kernel/boot/witness/bin_seeds.pdx`)
+The kernel-side tmpfs seed table (`src/kernel/boot/rootfs/bin_seeds.pdx`)
 does NOT yet write `/bin/legacy-sh` from the shell.elf blob. Until that
 lands:
 

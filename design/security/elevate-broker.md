@@ -209,7 +209,7 @@ landed here.
   and the expire setter `elevate_channel_row_set_expire`.
 - `src/kernel/core/sched/sched_wait.pdx` — the future daemon's
   block-on-request primitive.
-- `src/kernel/boot/witness/rootfs_seed_policy.pdx` — the v1 policy
+- `src/kernel/boot/rootfs/seed_policy.pdx` — the v1 policy
   seeder.
 - `src/kernel/boot/witness/elevate_broker_dispatch.pdx` — the
   end-to-end boot witness for #2122.

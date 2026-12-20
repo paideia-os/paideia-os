@@ -129,7 +129,7 @@ own (see `design/graphics/r102-user-plan.md` and
 not a Wave β line item.
 
 When G1+G2 close, the fixture path is: extend
-`src/kernel/boot/witness/bin_seeds.pdx` with a
+`src/kernel/boot/rootfs/bin_seeds.pdx` with a
 `svc_compositor_seed`-shaped function (mirrors this file's own
 `bin_compositor_selftest_seed`, rooted at `/system/services/` instead
 of `/bin/`) that seeds the real daemon ELF, at which point the child's

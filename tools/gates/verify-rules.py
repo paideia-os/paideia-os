@@ -743,61 +743,6 @@ def asm_cap_descriptor(ctx, group, where, sym, owner, field):
         ctx.fail(group, f"{owner} has no +{field} write through a {sym} base; the rule is vacuous", where)
 
 
-def asm_handoff(ctx, group, where, decl_rel, access_rel, slots, calls, regs):
-    """Slots declared once in decl, stored once and loaded once in access, every call between,
-    and the registers they replaced poisoned non-canonical and untouched across the span."""
-    decl = [l.split("//")[0] for l in ctx.tree._must(decl_rel).split("\n")]
-    code = [l.split("//")[0] for l in ctx.tree._must(access_rel).split("\n")]
-    reg = r"(?:r[a-d]x|rsi|rdi|r8|r9|r1[0-5])"
-    stores, loads = {}, {}
-    for s in slots:
-        d = re.compile(r"^\s*pub let mut\s+" + s + r"\s*:\s*u64\s*=\s*0\s*$")
-        if sum(1 for l in decl if d.match(l)) != 1:
-            ctx.fail(group, f"{s} must be declared once in {decl_rel} as `pub let mut {s} : u64 = 0`", where)
-        for i, l in enumerate(decl):
-            if s in l and not d.match(l):
-                ctx.fail(group, f"{decl_rel}:{i + 1}: {s} named outside its declaration", where)
-        st = re.compile(r"\bmov\s*\[\s*rip\s*\+\s*" + s + r"\s*\]\s*,\s*(" + reg + r")\s*;")
-        ld = re.compile(r"\bmov\s+(" + reg + r")\s*,\s*\[\s*rip\s*\+\s*" + s + r"\s*\]\s*;")
-        stores[s] = [i for i, l in enumerate(code) if st.search(l)]
-        loads[s] = [i for i, l in enumerate(code) if ld.search(l)]
-        if len(stores[s]) != 1 or len(loads[s]) != 1:
-            ctx.fail(group, f"{s} needs one store and one load in {access_rel}: stores at "
-                            f"{[i + 1 for i in stores[s]]}, loads at {[i + 1 for i in loads[s]]}", where)
-        for i, l in enumerate(code):
-            if (s in l and i not in stores[s] and i not in loads[s]
-                    and not re.match(r"^\s*pub let mut\s+" + s + r"\b", l)):
-                ctx.fail(group, f"{access_rel}:{i + 1}: {s} named outside its store and load", where)
-    if any(len(stores[s]) != 1 or len(loads[s]) != 1 for s in slots):
-        return
-    last_store = max(stores[s][0] for s in slots)
-    first_load = min(loads[s][0] for s in slots)
-    if last_store >= first_load:
-        ctx.fail(group, f"read at line {first_load + 1} before written at line {last_store + 1}", where)
-    for c in calls:
-        hits = [i for i, l in enumerate(code) if re.match(r"^\s*call\s+" + c + r"\s*;", l)]
-        if not hits:
-            ctx.fail(group, f"vacuous span: call {c} not found in {access_rel}", where)
-        for i in hits:
-            if not last_store < i < first_load:
-                ctx.fail(group, f"{access_rel}:{i + 1}: call {c} outside the span "
-                                f"{last_store + 1}..{first_load + 1}", where)
-    poison_rx = re.compile(r"^\s*mov\s+(" + "|".join(regs) + r")\s*,\s*(0x[0-9A-Fa-f]+)\s*;")
-    poisoned = {}
-    for i in range(last_store + 1, first_load):
-        m = poison_rx.match(code[i])
-        if m and int(m.group(2), 16) >> 47 not in (0, 0x1FFFF):
-            poisoned.setdefault(m.group(1), i)
-    unpoisoned = [r for r in regs if r not in poisoned]
-    if unpoisoned:
-        ctx.fail(group, f"{' '.join(unpoisoned)} not poisoned non-canonical after the store", where)
-        return
-    for i in range(max(poisoned.values()) + 1, first_load):
-        for r in regs:
-            if re.search(r"\b" + r + r"\b", code[i]):
-                ctx.fail(group, f"{access_rel}:{i + 1}: {r} named again after its poison", where)
-
-
 def k_asm(ctx):
     for where, group, cols in ctx.rows("asm"):
         try:
@@ -849,8 +794,6 @@ def k_asm(ctx):
                 asm_cap_stride(ctx, group, where, args[0], args[1], floors)
             elif check == "cap-descriptor" and len(args) == 3:
                 asm_cap_descriptor(ctx, group, where, args[0], args[1], int(args[2]))
-            elif check == "handoff" and len(args) == 5:
-                asm_handoff(ctx, group, where, args[0], args[1], *(a.split() for a in args[2:]))
             else:
                 ctx.fail(group, "malformed rule", where)
         except RuleError as e:

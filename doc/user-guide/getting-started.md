@@ -99,7 +99,7 @@ The ones you will hit most often are:
   `tools/gates/rules/*.tsv`) — for example, `confine.tsv` lets only the
   listed objects write a single-writer symbol, `[file-id]` forbids
   hand-written file-id integers, and `[init-handoff]` keeps the ring-3
-  handoff contract intact. Each row states its reason.
+  handoff slots to the two files that may name them. Each row states its reason.
 - Fingerprint coverage (`tools/gates/verify-fingerprint-coverage.py`) —
   every `OK` marker the tree can print must be asserted by a golden, or
   carry a row in `tools/gates/rules/fingerprint-allowlist.tsv`.
