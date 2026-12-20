@@ -333,6 +333,8 @@ if has seq; then
             exit 77
         elif (( rc != 0 )); then
             echo "smoke: ${MODE} FAILED at ${child} (rc=${rc})" >&2
+            # Under the row's own name the log survives a retry, which overwrites the child's.
+            d="${SMOKE_LOG_DIR:-${REPO_ROOT}/build/smoke}"; cp "${d}/${child}.log" "${d}/${MODE}.log" 2>/dev/null
             exit "${rc}"
         fi
     done
@@ -409,7 +411,7 @@ if (( PRINT )); then
     echo "check:   ${CHECK}"
     (( ${#MKFS_ARGS[@]} )) && echo "setup:   PDXB_IMAGE_SIZE_MIB=${PDXB_IMAGE_SIZE_MIB:-128} tools/image/mkfs-pdxb.sh ${MKFS_ARGS[*]}"
     has nvme-blank && echo "setup:   dd 16 MiB of zeros into ${QEMU_NVME_IMG}"
-    has responder && echo "setup:   PORT=5555 PAYLOAD=PONG HANG=15 tools/smoke/net-smoke-httpd.sh"
+    has responder && echo "setup:   PORT=5555 PAYLOAD=PONG HANG=${TIMEOUT} tools/smoke/net-smoke-httpd.sh"
     has uefi && echo "setup:   tools/image/mkimage.sh esp --skip-builds (when ${QEMU_ESP} is missing or older than kernel.elf or the stub)"
     if has uart || has shell; then
         printf 'inject:  %q wait_for=%q delay=%s hold=%s\n' "${INJECT}" "${WAIT_FOR}" "${DELAY}" "${HOLD}"
@@ -505,7 +507,8 @@ fi
 RESPONDER="" READER="" WRITER=""
 if has responder; then
     # The guest dials 10.0.2.2:5555, SLIRP's alias for host loopback; a hostfwd of 5555 would collide with this listener.
-    PORT=5555 PAYLOAD=PONG HANG=15 "${REPO_ROOT}/tools/smoke/net-smoke-httpd.sh" &
+    # It waits as long as the guest may run: a loaded host boots slower than any fixed limit.
+    PORT=5555 PAYLOAD=PONG HANG="${TIMEOUT}" "${REPO_ROOT}/tools/smoke/net-smoke-httpd.sh" &
     RESPONDER=$!
     sleep 0.3   # let the listener bind before the guest connects
 fi
