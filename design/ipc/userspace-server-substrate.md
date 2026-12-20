@@ -537,6 +537,9 @@ and, on receipt, the badge of the row it was sent on (`src/kernel/core/ipc/ipc_x
   that slot whatever the outcome, so a replayed reply is `-EBADF`; only 1 (the client's endpoint is busy) leaves it
   for a retry. A slot the call refuses outright (a dead client's stale handle) is closed too. A ver 1 header routes by `reply_endpoint_id` as in §4.4,
   except from a `CS_PRIVATE` caller (`-EINVAL`) and to a fresh endpoint (2, no such endpoint).
+- **Servers.** keyd, the elevate broker daemon and echo_server answer this way inline; the stub supervisors
+  (acpi_supervisor, audio_supervisor, pci_enumerator) share `src/user/rpc_v2`. echo_client asks the first two
+  after its echo (`SUPERVISOR RPC OK`).
 - **Fresh endpoints.** An `_init_caps` endpoint entry whose id is `EP_FRESH_ID` gets an endpoint from `EP_FRESH_LO`
   up, rooted at the minted row (endpoint row +4). Revoking the root ends it: moves queued on it are revoked,
   every other row naming it is cleared, and the id is freed (`endpoint_cap_revoke_slot`). A receiver inside

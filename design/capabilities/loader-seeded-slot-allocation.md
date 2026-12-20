@@ -43,15 +43,28 @@ Bands, claimed with `cap_slot_claim_in` over the owner's constants:
 Bands overlap one another; claims keep two band claimers from sharing a
 slot, nothing more.
 
-Fixed slots are written by number, never claimed: the driver attach
-slots, `DRV_CHAOS_CAP_*` and the boot witnesses (`forbid.tsv`
-[cap-row-literal] lists the files, and the list only shrinks).
+Fixed slots are written by number, never claimed: the xHCI and HID
+attach slots and the boot witnesses (`forbid.tsv` [cap-row-literal]
+lists the files, and the list only shrinks).
+A `tests/kernel` fixture that a boot witness runs and that clears a
+window by number borrows it: `fixture_rows_save` before its entry clear,
+`fixture_rows_restore` after its exit clear, so the live rows the window
+covers survive it.
+
+**Kernel holds.** A row the kernel claims before the boot witnesses that
+scrub rows, and keeps, is held as row and generation (`cap_hold_row`,
+`cap_hold_set`, `cap_hold_clear`), as a `ksvc` entry is. Any other write
+moves the generation and voids the hold. Whole-table claims pass over a
+held row (`_cap_hold_map`), so a row a witness scrubs stays free for the
+next `cap_hold_row`, which takes it back; a volume registry entry or mount
+that recorded the number keeps reaching it. Only a row someone wrote by
+number is given up for another. The NVMe controller and boot-disk rows
+are held.
 
 **Reservation (#2790).** `cap_slot_reserved_until` holds one row per fixed
 slot and per band, each named by the constant its owner declares: the
 rows below `CAP_WITNESS_ROW_LIMIT`, which boot witnesses write by number,
-the NVMe, xHCI, HID-keyboard and e1000e attach
-slots, `DRV_CHAOS_CAP_*`, and every band above. The whole-table
+the xHCI and HID-keyboard attach slots, and every band above. The whole-table
 `cap_slot_claim` skips them all, so it never takes a slot that a fixed
 writer or a band claimer is owed; `cap_slot_claim_in` ignores the rows,
 because a band claimer owns its band. A new fixed writer or band adds its

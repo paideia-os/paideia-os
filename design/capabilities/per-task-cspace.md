@@ -237,8 +237,9 @@ Each step passes `bash .githooks/pre-push` and leaves every image working.
    mount.pdxfs and mkfs.pdxfs 2.0.0 are `CS_PRIVATE`; the root volume is the shell's index 64. The staging rows are
    claimed per call, the root volume's row once at boot (`root_volume_row`); `CAP_WITNESS_ROW_LIMIT` keeps claims off
    the rows boot witnesses write by number, and `forbid.tsv` [cap-row-literal] lists those files (shrink-only, `s`).
-   Open: the driver attach rows (NVMe, xHCI, HID, e1000e, chaos) are still fixed and on that list;
-   acpi_supervisor, audio_supervisor and pci_enumerator still reply by ver 1 id, which no task may now.
+   The NVMe, e1000e and chaos rows are claimed; NVMe's, claimed before the witnesses that scrub rows, are kernel
+   holds (`loader-seeded-slot-allocation.md` §3.3). acpi_supervisor, audio_supervisor and pci_enumerator answer
+   v2 (`src/user/rpc_v2`). Open: the xHCI and HID attach rows are still fixed and on that list.
 
 ## Hazards
 

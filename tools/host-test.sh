@@ -29,6 +29,7 @@ if [[ "${1:-}" == --gated ]]; then
     for l in cp libpdx-elevate; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${REPO_ROOT}/tools/user/${l}"/tests/test_*.pdx; done
     want rm && suite --src "${REPO_ROOT}/tools/user/rm/src" --src "${REPO_ROOT}/tools/user/libpdx-elevate/src" "${REPO_ROOT}/tools/user/rm"/tests/test_*.pdx
     want elevate-broker && suite --src "${REPO_ROOT}/src/user/elevate_broker" "${REPO_ROOT}"/tests/user/elevate_broker/test_*.pdx
+    want rpc-v2 && suite --src "${REPO_ROOT}/src/user/rpc_v2" "${REPO_ROOT}"/tests/user/rpc_v2/test_*.pdx
     # PFS satellites: the first name owns the tests, the rest are the libraries its image links.
     for row in "${PFS_SUITES[@]}"; do
         read -ra s <<<"${row}"; want "${s[0]}" || continue

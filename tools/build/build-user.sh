@@ -72,6 +72,7 @@ classify() {
         syscall_shim.pdx|errno.pdx|string.pdx) SETS=(shell init) ;;
         libc/*) SETS=(libc) ;;
         elevate_broker/*) SETS=(elevate_broker_daemon) ;;
+        rpc_v2/*) SETS=(acpi_supervisor pci_enumerator audio_supervisor) ;;
         aml/*) SETS=(aml) ;;  # archived as libaml.a
         compositor/selftest.pdx|compositor/buffer_age.pdx|compositor/damage_kind.pdx) SETS=(compositor_selftest) ;;
         # Subsystems whose image has not landed compile but link nowhere: shell.elf must stay

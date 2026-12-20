@@ -544,7 +544,7 @@ pair rows without them.
 Boot brings up exactly one pair, qid 1 on CPU 0 (`drivers/nvme/boot_disk.pdx`), in
 spec order after attach: Set Features (Number of Queues), Create I/O CQ, Create I/O
 SQ, active namespace list, Identify Namespace, then `nvme_ns_dual_kind_mint` of the
-first active namespace at `NVME_BOOT_NS_SLOT` / `NVME_BOOT_BLK_SLOT`. That KIND_BLKDEV
+first active namespace into held rows (`_nvme_boot_ns_hold`, `_nvme_boot_blk_hold`). That KIND_BLKDEV
 is what the PDXB probe and mount consume. I/O from another CPU falls back to that pair
 (`nvme_io_pick_pair` scans round-robin), so READ, WRITE, FLUSH and TRIM each hold the
 pair's lock (row +48) from SQE build to completion: SQ tail, CQ head and phase are

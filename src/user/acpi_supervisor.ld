@@ -1,8 +1,8 @@
 /* PaideiaOS acpi_supervisor linker script (R20-M4-002 / #820).
  * Same layout as init.ld / child_hello.ld / true.ld / echo_server.ld /
  * echo_client.ld: text at 0x00400000, data at 0x00600000, bss contiguous.
- * acpi_supervisor is single-object (one .pdx file, one .elf pattern) so
- * there is nothing distinctive here beyond ENTRY(_start).
+ * acpi_supervisor links its .pdx and rpc_v2/rpc_v2.pdx; nothing here is
+ * distinctive beyond ENTRY(_start).
  */
 
 OUTPUT_FORMAT(elf64-x86-64)

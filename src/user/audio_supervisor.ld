@@ -1,8 +1,8 @@
 /* PaideiaOS audio_supervisor linker script (R33.M5-001 / #1157).
  * Same layout as acpi_supervisor.ld / pci_enumerator.ld: text at
  * 0x00400000, data at 0x00600000, .bss contiguous with .data.
- * audio_supervisor is single-object (one .pdx file, one .elf pattern) so
- * there is nothing distinctive here beyond ENTRY(_start).
+ * audio_supervisor links its .pdx and rpc_v2/rpc_v2.pdx; nothing here is
+ * distinctive beyond ENTRY(_start).
  */
 
 OUTPUT_FORMAT(elf64-x86-64)
