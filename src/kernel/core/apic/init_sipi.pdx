@@ -1,217 +1,137 @@
-// src/kernel/core/apic/init_sipi.pdx — R18-M1-001 / #760
-// LAPIC ICR: INIT-IPI and STARTUP-IPI (SIPI) primitives for AP wake
-// Issue: paideia-os/paideia-os#760
+// src/kernel/core/apic/init_sipi.pdx: the INIT and STARTUP IPIs that wake an AP (Intel SDM Vol 3A §11.6.1, §11.12.9-10).
+// The INIT-SIPI-SIPI order and its spacings are ApBoot.ap_wake_one's.
 //
-// Exports:
-//   lapic_send_init_ipi(target_apic_id: u64) — Level=Assert, Delivery=INIT (5),
-//     no shorthand + physical destination mode. Writes ICR_HI then ICR_LO,
-//     then polls delivery-status idle. Vector byte is a don't-care for INIT.
-//
-//   lapic_send_startup_ipi(target_apic_id: u64, trampoline_phys: u64) —
-//     Level=Assert, Delivery=Startup (6). Vector byte = (trampoline_phys >> 12)
-//     truncated to 8 bits. AP wakes in real mode at CS:IP = (vector << 8):0000.
-//     Trampoline MUST live in the low 1 MiB on a 4 KiB boundary.
-//
-// Intel SDM Vol 3A §10.6:
-//   ICR_LO (MMIO 0xFEE00300, 32-bit):
-//     [ 7: 0]  Vector
-//     [10: 8]  Delivery mode (000=Fixed, 100=NMI, 101=INIT, 110=Startup)
-//     [   11]  Destination mode (0=Physical, 1=Logical)
-//     [   12]  Delivery status (R/O — 0=idle, 1=send-pending)
-//     [   14]  Level              (1=Assert; must be 1 for INIT/SIPI level)
-//     [   15]  Trigger mode       (0=Edge for INIT/SIPI; INIT-DeAssert would set 1)
-//     [19:18]  Destination shorthand (00=No shorthand; use ICR_HI dest)
-//   ICR_HI (MMIO 0xFEE00310, 32-bit):
-//     [31:24]  Destination APIC ID (xAPIC 8-bit; x2APIC uses full 32-bit MSR path)
-//
-// All LAPIC MMIO writes MUST be 32-bit (mov_d) — bare `mov [rax], rcx` emits
-// REX.W 64-bit stores that spill into adjacent register slots and are silently
-// dropped or corrupted by QEMU LAPIC. This module uses the mov_d idiom
-// established by self_ipi.pdx / lapic_timer.pdx (defence against paideia-as
-// #1251-class encoder regressions).
-//
-// This module does NOT drive the INIT->SIPI->SIPI orchestration or the timing
-// (Intel spec: 10 ms after INIT; 200 us between the two SIPIs). That lives in
-// src/kernel/core/smp/ap_boot.pdx (issue #760 orchestrator). This module is
-// the LAPIC-ICR primitive layer only.
-//
-// R18 preconditions inherited from BSP boot:
-//   * apic_enable   — IA32_APIC_BASE.EN set.
-//   * apic_svr_enable — LAPIC SVR bit 8 set.
-//   * apic_tpr_init — TPR = 0.
-// Encoder: paideia-as v0.20.1+ (mov_d + mov imm64 + call/ret). No new gaps.
+// xAPIC: ICR_HI (+0x310) holds the destination in bits 31:24 and is written first; the ICR_LO (+0x300) write sends,
+// and its delivery-status bit (12) is polled to idle. x2APIC: one 64-bit write of MSR 0x830, destination in bits 63:32,
+// no delivery status. A destination the mode cannot address is refused, never truncated onto another CPU.
 
 module InitSipi = structure {
-  // xAPIC ICR MMIO offsets (LAPIC base = 0xFEE00000).
-  let LAPIC_ICR_LO_ADDR : u64 = 0xFEE00300
-  let LAPIC_ICR_HI_ADDR : u64 = 0xFEE00310
+  // The highest unicast destination per mode; the value after it is the broadcast.
+  pub let XAPIC_DEST_MAX  : u64 = 0xFE
+  pub let X2APIC_DEST_MAX : u64 = 0xFFFFFFFE
 
-  // ICR_LO composed field values (pre-shifted). Composition is:
-  //   ICR_LO = ICR_LEVEL_ASSERT
-  //          | ICR_DEST_MODE_PHYS
-  //          | ICR_DEST_SHORTHAND_NONE
-  //          | (delivery_mode << 8)
-  //          | (vector & 0xFF)
-  //   ICR_HI = (dest_apic_id & 0xFF) << 24
-  let ICR_LEVEL_ASSERT       : u64 = 0x4000   // bit 14
-  let ICR_DELIVERY_INIT      : u64 = 0x500    // 5 << 8
-  let ICR_DELIVERY_STARTUP   : u64 = 0x600    // 6 << 8
+  // Results of lapic_send_init_ipi and lapic_send_startup_ipi.
+  pub let LAPIC_IPI_SENT    : u64 = 0
+  pub let LAPIC_IPI_REFUSED : u64 = 1      // above lapic_dest_max(): nothing was written
 
-  // Delivery-status poll (bit 12). See self_ipi.pdx for rationale on the
-  // bounded budget — some TCG builds never clear the bit.
-  let ICR_DELIVERY_STATUS_BIT : u64 = 0x1000
+  // As long as Linux's apic_mem_wait_icr_idle_timeout. A bit still set then does not stop the wake: the AP's claim decides.
+  pub let LAPIC_ICR_IDLE_MS : u64 = 100
 
-  // ============================================================================
-  // lapic_send_init_ipi(target_apic_id)
-  // ============================================================================
-  // Sends Level=Assert INIT IPI to `target_apic_id` (RDI, physical dest).
-  // Writes ICR_HI (dest byte) then ICR_LO (kick). Polls delivery-status to
-  // clear (bounded 100k iterations).
-  //
-  // Callee-clobber (SysV caller-save): RAX, RCX, RDX. RDI consumed.
-  // Callee-preserve: RBX, RBP, R12-R15 (touched not at all).
-  pub let lapic_send_init_ipi : (u64) -> () !{sysreg, mem} @{boot} =
-    fn (target_apic_id: u64) -> unsafe {
-      effects: { sysreg, mem },
-      capabilities: { boot },
-      justification: "boot-mmio-mapping step 4 (design/kernel/boot-mmio-mapping.md). INIT IPI to physical destination RDI via the platform-mapped xAPIC MMIO window. Fallback path composes each ICR-register address from _xapic_mmio_va (populated at boot by platform_map_early_mmio) plus +0x300 / +0x310. Three independent re-loads (ICR_HI store, ICR_LO store, ICR_LO poll) — leaf, no callee-save. Original R22-M1-002 (#845) rationale preserved: Entry dispatch on _x2apic_active — nonzero → single wrmsr IA32_X2APIC_ICR (MSR 0x830) with dest_apic_id in [63:32] and control bits (Assert 0x4000 | INIT 0x500) in [31:0]; zero → xAPIC MMIO fallback with ICR_HI + ICR_LO writes + delivery-status poll. x2APIC wrmsr is self-serializing per SDM Vol 3A §10.12.1.1 (no delivery-status bit). RDI (apic_id, u8-masked) preserved as dest. Function does not wait 10 ms; that spacing belongs to the ap_wake orchestrator per Intel MP-init spec §B.4. Encoder: mov (rip-rel mem load) / cmp / jne / wrmsr / and / shl / shr / add r64,imm32 / mov_d — all pre-existing.",
+  pub let ICR_INIT_ASSERT    : u64 = 0x4500   // level assert, INIT, physical, no shorthand
+  pub let ICR_STARTUP_ASSERT : u64 = 0x4600   // level assert, STARTUP; the vector is the trampoline's page
+
+  // lapic_dest_max() -> the highest APIC id the active mode's ICR can address.
+  pub let lapic_dest_max : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: { mem }, capabilities: {},
+      justification: "The one place the destination limit is decided; the send path and the L1 simulation both ask it.",
       block: {
-        // R22-M1 (#845): x2APIC dispatch.
         mov rax, [rip + _x2apic_active];
         cmp rax, 0;
-        jne lapic_send_init_ipi_x2apic;
-
-        // ---- xAPIC MMIO fallback path (boot-mmio-mapping step 4) ----
-        // ICR_HI = (apic_id & 0xFF) << 24
-        mov rcx, rdi;
-        and rcx, 0xFF;
-        shl rcx, 24;
-        mov rax, [rip + _xapic_mmio_va];
-        add rax, 0x310;
-        mov_d [rax], rcx;
-
-        // ICR_LO = Assert | INIT (delivery mode 5) | vector byte 0
-        mov rcx, 0x4500;                     // 0x4000 | 0x500
-        mov rax, [rip + _xapic_mmio_va];
-        add rax, 0x300;
-        mov_d [rax], rcx;
-
-        // Bounded poll on ICR_LO bit 12 (delivery status).
-        mov rax, [rip + _xapic_mmio_va];
-        add rax, 0x300;
-        mov rdx, 100000;
-        init_ipi_wait:
-          mov ecx, [rax];
-          and rcx, 0x1000;
-          je init_ipi_wait_done;
-          sub rdx, 1;
-          jnz init_ipi_wait;
-        init_ipi_wait_done:
-          ret;
-
-      lapic_send_init_ipi_x2apic:
-        // ---- x2APIC MSR path: single wrmsr(ICR=0x830) ----
-        // Compose 64-bit ICR MSR:
-        //   [63:32] = dest_apic_id (from RDI, masked to 8 bits for wider compat)
-        //   [31:0]  = 0x4500 (Assert bit 14 | INIT delivery mode 5)
-        mov r10, rdi;
-        and r10, 0xFF;                       // dest low 8 bits
-        shl r10, 32;                         // dest << 32
-        mov r11, 0x4500;                     // Assert | INIT
-        or r10, r11;
-
-        mov rax, r10;
-        mov rdx, r10;
-        shr rdx, 32;
-        mov rcx, 0x830;
-        wrmsr;
+        jne ldm_x2apic;
+        mov rax, XAPIC_DEST_MAX;
+        ret;
+      ldm_x2apic:
+        mov rax, X2APIC_DEST_MAX;
         ret
       }
     }
 
-  // ============================================================================
-  // lapic_send_startup_ipi(target_apic_id, trampoline_phys)
-  // ============================================================================
-  // Sends Level=Assert Startup IPI (SIPI) to `target_apic_id` (RDI) with the
-  // trampoline page vector derived from `trampoline_phys` (RSI). Per Intel
-  // SDM Vol 3A §10.6.4, the AP wakes at CS:IP = (vector << 8):0000, i.e.,
-  // physical `vector << 12`. So `vector = trampoline_phys >> 12`, truncated
-  // to 8 bits — trampoline must be in the low 1 MiB on a 4 KiB boundary.
-  //
-  // Callee-clobber: RAX, RCX, RDX. RDI, RSI consumed.
-  pub let lapic_send_startup_ipi : (u64, u64) -> () !{sysreg, mem} @{boot} =
-    fn (target_apic_id: u64, trampoline_phys: u64) -> unsafe {
+  // init_sipi_send(apic_id, icr_lo) -> LAPIC_IPI_SENT or LAPIC_IPI_REFUSED.
+  let init_sipi_send : (u64, u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (apic_id: u64, icr_lo: u64) -> unsafe {
       effects: { sysreg, mem },
       capabilities: { boot },
-      justification: "boot-mmio-mapping step 4 (design/kernel/boot-mmio-mapping.md). SIPI to physical destination RDI, trampoline in RSI, via the platform-mapped xAPIC MMIO window. vector = (RSI >> 12) & 0xFF. Fallback path composes each ICR-register address from _xapic_mmio_va (populated at boot by platform_map_early_mmio) plus +0x300 / +0x310. Three independent re-loads (ICR_HI store, ICR_LO store, ICR_LO poll). R11 holds the vector byte across the ICR_HI store — R11 is caller-save but is not touched by the MMIO stores, which use rax/rcx only. Original R22-M1-002 (#845) rationale preserved: Entry dispatch on _x2apic_active — nonzero → single wrmsr IA32_X2APIC_ICR (MSR 0x830) with dest_apic_id in [63:32] and control bits (Assert 0x4000 | Startup 0x600 | vector) in [31:0]; zero → xAPIC MMIO fallback with ICR_HI + ICR_LO writes + delivery-status poll. Per Intel SDM Vol 3A §10.6.4, AP wakes at CS:IP = (vector << 8):0000. Trampoline MUST live in low 1 MiB on 4 KiB boundary — enforced by caller. Intel MP-init spec §B.4 requires TWO SIPI deliveries with ~200us spacing after INIT + 10 ms; both spacing and the double-send belong to the ap_wake orchestrator. Encoder: mov (rip-rel mem load) / cmp / jne / wrmsr / and / shl / shr / or / add r64,imm32 / mov_d — all pre-existing.",
+      justification: "x2APIC WRMSR is not serializing (SDM §11.12.3), so mfence and lfence put the trampoline and record stores before the IPI, as Linux's weak_wrmsr_fence does. The idle wait is a time limit.",
       block: {
-        // R22-M1 (#845): x2APIC dispatch.
+        push rbx;
+        push r12;
+        sub rsp, 56;                         // POLL_WAIT_REC and 8 of padding
+        mov rbx, rdi;
+        mov r12, rsi;
+        call lapic_dest_max;
+        cmp rbx, rax;
+        ja  iss_refused;
         mov rax, [rip + _x2apic_active];
         cmp rax, 0;
-        jne lapic_send_startup_ipi_x2apic;
+        jne iss_x2apic;
 
-        // ---- xAPIC MMIO fallback path (boot-mmio-mapping step 4) ----
-        // Compute vector byte from trampoline_phys (RSI).
-        mov rax, rsi;
-        shr rax, 12;
-        and rax, 0xFF;
-
-        // Save vector byte in R11 (SysV caller-save; free to use here).
-        mov r11, rax;
-
-        // ICR_HI = (apic_id & 0xFF) << 24
-        mov rcx, rdi;
-        and rcx, 0xFF;
+        mov rcx, rbx;
         shl rcx, 24;
         mov rax, [rip + _xapic_mmio_va];
         add rax, 0x310;
         mov_d [rax], rcx;
-
-        // ICR_LO = Assert | Startup (delivery mode 6) | vector
-        mov rcx, 0x4600;                     // 0x4000 | 0x600
-        or rcx, r11;
         mov rax, [rip + _xapic_mmio_va];
         add rax, 0x300;
-        mov_d [rax], rcx;
-
-        // Bounded poll on ICR_LO bit 12 (delivery status).
+        mov_d [rax], r12;
+        mov rdi, rsp;
+        mov rsi, LAPIC_ICR_IDLE_MS;
+        xor rdx, rdx;
+        call poll_wait_begin;
+      iss_idle:
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov rbx, rax;                        // verdict
         mov rax, [rip + _xapic_mmio_va];
         add rax, 0x300;
-        mov rdx, 100000;
-        sipi_wait:
-          mov ecx, [rax];
-          and rcx, 0x1000;
-          je sipi_wait_done;
-          sub rdx, 1;
-          jnz sipi_wait;
-        sipi_wait_done:
-          ret;
+        mov ecx, [rax];
+        and rcx, 0x1000;
+        je  iss_sent;
+        cmp rbx, 2;                          // POLL_WAIT_OVER
+        jne iss_idle;
+        jmp iss_sent;
 
-      lapic_send_startup_ipi_x2apic:
-        // ---- x2APIC MSR path: single wrmsr(ICR=0x830) ----
-        // Compose 64-bit ICR MSR:
-        //   [63:32] = dest_apic_id (RDI masked to 8 bits)
-        //   [31:0]  = 0x4600 (Assert | Startup) | vector byte
-        //
-        // vector = (RSI >> 12) & 0xFF
-        mov rax, rsi;
-        shr rax, 12;
-        and rax, 0xFF;
-        mov r11, rax;                        // r11 = vector byte
+      iss_x2apic:
+        mfence;
+        lfence;
+        mov rsi, rbx;
+        shl rsi, 32;
+        or  rsi, r12;
+        mov rdi, 0x300;                      // ICR, MSR 0x830
+        call x2apic_write;
+      iss_sent:
+        xor rax, rax;                        // LAPIC_IPI_SENT
+        jmp iss_out;
+      iss_refused:
+        mov rax, LAPIC_IPI_REFUSED;
+      iss_out:
+        add rsp, 56;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
 
-        mov r10, rdi;
-        and r10, 0xFF;                       // dest low 8 bits
-        shl r10, 32;                         // dest << 32
+  // lapic_send_init_ipi(apic_id) -> LAPIC_IPI_SENT or LAPIC_IPI_REFUSED.
+  pub let lapic_send_init_ipi : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (target_apic_id: u64) -> unsafe {
+      effects: { sysreg, mem },
+      capabilities: { boot },
+      justification: "INIT, level assert, edge, as in the SDM's own MP start-up example; there is no de-assert step.",
+      block: {
+        sub rsp, 8;
+        mov rsi, ICR_INIT_ASSERT;
+        call init_sipi_send;
+        add rsp, 8;
+        ret
+      }
+    }
 
-        mov rax, 0x4600;                     // Assert | Startup
-        or rax, r11;                         // | vector
-        or r10, rax;                         // combined MSR value
-
-        mov rax, r10;
-        mov rdx, r10;
-        shr rdx, 32;
-        mov rcx, 0x830;
-        wrmsr;
+  // lapic_send_startup_ipi(apic_id, trampoline_phys) -> LAPIC_IPI_SENT or LAPIC_IPI_REFUSED. The AP starts in real
+  // mode at trampoline_phys, which must be page-aligned and below 1 MiB.
+  pub let lapic_send_startup_ipi : (u64, u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (target_apic_id: u64, trampoline_phys: u64) -> unsafe {
+      effects: { sysreg, mem },
+      capabilities: { boot },
+      justification: "The vector is the trampoline's page number, so CS:IP is vector << 8 : 0.",
+      block: {
+        sub rsp, 8;
+        shr rsi, 12;
+        and rsi, 0xFF;
+        mov rax, ICR_STARTUP_ASSERT;
+        or  rsi, rax;
+        call init_sipi_send;
+        add rsp, 8;
         ret
       }
     }

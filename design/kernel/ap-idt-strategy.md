@@ -223,6 +223,8 @@ A single trampoline slot patched per AP let a late vCPU read the next AP's stack
   next AP, so APs do not share COM1 or `_gdt_new` with each other. The claim limit is
   `AP_START_LIMIT_LISTED_MS` for MADT-listed APs (they exist, so a slow one gets 10 s) and
   `AP_START_LIMIT_GUESSED_MS` for guessed ids, each of which may name no CPU.
+  An id above `InitSipi.lapic_dest_max` (the mode's `*_DEST_MAX`) is refused before any ICR write,
+  never truncated onto another CPU; `ap_bring_up_all` logs `ap unreachable` and gives the record up at once.
   `ap_boot_report` logs `ap absent` per record not ONLINE and an `ap bring-up` total;
   `witness_r87_ap_idt`'s count agrees because only a claimed AP runs `ltr`.
 - **Time source.** The waits use `PollWait`, not `tsc_ns_to_ticks`. That function returns 0 when
@@ -231,6 +233,8 @@ A single trampoline slot patched per AP let a late vCPU read the next AP's stack
 - **Tests.** `tests/kernel/smp/ap_boot_l1.pdx` covers the records, the waits on a fake clock,
   `ap_wake_one`'s IPI order and spacing, the parameter block, the APIC id decision, and the BSP's
   loop over a simulated machine (ApBoot's hardware calls are replaced at link time).
+  `tests/kernel/apic/init_sipi_l1.pdx` covers the ICR words in each mode, the refused ids and the
+  delivery-status limit.
   `tests/kernel/smp/madt_rsdt_l1.pdx` and `madt_seed_l1.pdx` cover the MADT behind an RSDT or XSDT and its filters and refusals. The trampoline's CPUID scan
   runs only on real CPUs: the `-smp 4` smokes, with `canaries.tsv` pinning its bytes.
   The panic dump prints every `_ap_progress` row from cpu 0, the miss count and each record.
