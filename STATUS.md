@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 869 files, 276,157 lines.
+Design docs: 870 files, 276,440 lines.
