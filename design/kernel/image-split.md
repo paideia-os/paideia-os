@@ -1,0 +1,143 @@
+# Splitting the test image from the product image
+
+**Status:** Open — #2828
+
+Every `kernel.elf` links and runs every witness. The product image must contain neither the witnesses nor a
+call to them, while the test image keeps today's boot output line for line, because goldens match it in order.
+Profiles (P3.3, #2825) build on the mechanism below.
+
+## 1. What `kernel_main` calls
+
+`image-split-inventory.tsv` classifies all 101 sites, in boot order: 95 witness calls, 5 inline checks and
+`pdxfs_fault_enable`, which arms a test.
+
+| class | sites | meaning |
+|---|---:|---|
+| PURE | 89 | no later production code needs it |
+| MIXED | 8 | part of it is boot initialisation that nothing else performs |
+| PRODUCTION | 4 | the rootfs seeds: all of it is needed |
+
+The class follows from state: what the call's closure writes, and whether code reachable from the other boot
+steps, the syscall table or the interrupt handlers reads it. A PURE call may still leave residue that nothing
+reads; the TSV lists it.
+
+The eight MIXED calls hold most of the kernel's initialisation:
+
+| call | production part |
+|---|---|
+| `witness_r16_vfs` | mounts `/` |
+| `witness_r16_tmpfs` | creates the tmpfs root and `/tmp`, fills the vnode operations |
+| `witness_r20b_substrate` | creates `/system` and the audit log; turns audit forwarding on |
+| `witness_r30_platform` | mounts the PDXB root, finds the boot disk, probes LPSS I2C and GPIO |
+| `fd_hygiene_witness_bringup` | fills the pipe operations |
+| `witness_r16_uart_rx` | initialises the UART receive ring and routes IRQ 4 |
+| `witness_r16_tty` | initialises the TTY and its operations |
+| `witness_r17_init_sched` | loads `/init`; sets the syscall MSRs, the APIC, the run queue and the idle task |
+
+Three PURE calls do harm that a product image must not inherit:
+
+- `witness_rpc_servers` replaces the real `_pci_devices` table with four invented devices.
+- `pdxfs_fault_enable` leaves the fault-injection syscall enabled, in release builds as well.
+- The spawn and crash-isolation witnesses leave service processes running and shift every later pid. The
+  shell goldens pin those pids.
+
+## 2. Mechanism: one boot table, one object list per image
+
+**The table.** `src/kernel/boot/steps.tsv` lists the boot sequence, one step per row: `symbol`, then `boot` or
+`test`. Row order is boot order. A generator emits, per image, a module with one array of function pointers:
+
+```
+pub let _boot_steps : [u64; N] = [&vfs_boot_mount, &witness_r16_vfs_mounted, …, 0]
+```
+
+`kernel_main_64` becomes the UART and banner prologue plus `boot_run_steps`, which calls each entry until the 0.
+The generated modules go to `build/gen/`, so `src/` never holds two definitions of `_boot_steps`.
+
+**Registering and leaving out.** A witness registers by having a `test` row. Both images take the `boot` rows;
+only the test image takes the `test` rows and links `src/kernel/boot/witness/` and `tests/kernel/`. Nothing is
+decided at run time. A product step that needs test code fails the product link with an undefined symbol, so
+the linker is the gate. A test-only call cannot survive as a dead call, because its row is gone.
+
+**The images.** `tools/build/images.tsv` holds one row per image:
+
+| image | rows | klog policy | `--gc-sections` |
+|---|---|---|---|
+| `kernel.elf` | boot, test | test | no |
+| `kernel-product.elf` | boot | release | yes |
+
+Every build links both. Objects are shared, and the second link took 0.34 s, so the product image cannot rot
+unnoticed. P3.3 adds a `t14` row and a third step class.
+
+**Walker rules.**
+
+- The cursor lives in `.bss`, not a register: the ring-3 check abandons its stack, and the #GP handler resumes
+  boot through `_ring3_resume_target`, which then points at the walker. A panic can also name the current step.
+- Steps take no arguments. Inline blocks that pass registers to each other become one named step each.
+- The generator refuses a step whose signature is not `() -> ()` or `() -> u64`, or whose effect and capability
+  rows exceed the walker's. An indirect call is invisible to `verify-effect-rows.py`.
+- The walker calls with rsp 16-byte aligned. `kernel_main`'s own calls carry baselined B1709 rows, so a moved
+  step can change its entry alignment. Fix a moved step's own B1709 row in the same commit.
+
+**What paideia-as v0.43.8 offers** (probed, no change needed):
+
+- `&fn` in a `[u64; N]` literal emits `R_X86_64_64`, also for an external symbol and beside constants.
+- `@link_section` works on such data, but not on functions (P0284).
+- `(rip + sym)` as an array element compiles to nothing, with no diagnostic. `file_ids.pdx` uses that form, so
+  its `_klog_files` table is in no image. Use `&sym`.
+
+**Rejected.** Linker-sorted registration (`@link_section(".boot.0420")`, as in Linux initcalls) spreads one order
+over 90 files as numeric keys; a reviewer could not read the boot order anywhere. Weak references leave a
+call to address 0. Stub modules leave dead calls. A run-time flag leaves the code in the image.
+
+**Release mode.** `PAIDEIA_BUILD_MODE=release` only mutes klog and forces a rebuild, since it rewrites a source
+file. It becomes the klog policy column: both policy objects are compiled and each image links one. `boot_release`
+then boots `kernel-product.elf` without a rebuild, and the variable goes away. Its golden does not change. The
+policy stays separate from the composition, because a T14 image wants no witnesses but a talking klog.
+
+## 3. `--gc-sections`
+
+Usable, per file. paideia-as emits one `.text`, `.rodata`, `.data` and `.bss` per object, so the linker drops
+whole modules, never single functions. Measured on this tree without `semterm`; the product rows link `ret`
+stubs for the witness symbols, so the production parts of MIXED witnesses are not counted yet.
+
+| image | text + rodata | `.bss` |
+|---|---:|---:|
+| test, today's link | 2,597,011 | 35.8 MB |
+| test, gc | 2,174,243 | 30.5 MB |
+| product, no gc | 1,985,219 | 20.7 MB |
+| product, gc | 1,377,427 | 15.3 MB |
+
+- **Roots.** `ENTRY(_pvh_entry)`, the `KEEP`s already in `link.ld`, and one addition: `EXTERN(kernel_main_uefi)`.
+  Nothing in the kernel calls it, so gc drops it, and `build-uefi-stub.sh` then fails to find it.
+- **Gates.** Every symbol the `kernel.elf` canaries name survives in the product image. Object rules read
+  objects, so gc does not affect them.
+- **The test image stays without gc**, so a module nobody calls still has to link.
+- `--print-gc-sections` makes `--fatal-warnings` fail the link. Take the list from a second, unchecked link.
+- Drivers reached from a static handler table stay. P3.3 needs per-profile tables for those.
+
+## 4. Slices
+
+Each is one commit. Until slice 8 only the test image exists.
+Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, plus the modes named.
+
+1. **`core/semterm` leaves the kernel.** Its 25 witnesses ran from `witness_r30_platform`, so
+   `r17/shell-shutdown.golden` loses their 25 lines. No other golden names them.
+2. **Table, generator and walker**, moving one run of calls without inline code between them: from
+   `witness_r90_xrepo_010_pdxfs_read_bytes` to `witness_r94_bounded_l3_rx`. The `uart_rx_poll` calls among them
+   become `boot` rows. Modes: `boot_r121_pipe_boundary`, `boot_net_smoke`.
+3. **Filesystem steps** out of `r16_vfs`, `r16_tmpfs`, `r20b_substrate` and `fd_hygiene`. `r16_vfs` asserts an empty
+   mount table first, so its checks split around the mount. Modes: `boot_r119_shell_fd_hygiene`,
+   `boot_r86_relative_path`.
+4. **Console steps** out of `r16_uart_rx` and `r16_tty`. Modes: `boot_r16_uart_rx`, `boot_r228_shell_tab`.
+5. **CPU, scheduler and init steps** out of `r17_init_sched`. Modes: `boot_r17_init`, `boot_smp`,
+   `boot_r69_smp_dispatch`, `cspace_probe`.
+6. **Storage steps** out of `r30_platform`, which becomes segments around them: the root mount must follow the last
+   fixture that resets the NVMe tables. Modes: `boot_r53_round_trip`, `boot_r55_write_e2e`, `keyd_seal_root`.
+7. **Seeds and inline blocks.** The four seeds move to `src/kernel/boot/rootfs/` without `witness` in their names;
+   `kernel_main`'s inline blocks become named steps; arming fault injection becomes a `test` row. Modes:
+   `boot_r14b_kpti`, `boot_r15_ring3`, `boot_r94_tcp_offbox`, `ksvc_tiers`.
+8. **The product image**: `images.tsv`, the second link with gc, a size canary, and a canary that no symbol from a
+   test object is present. `boot_release` moves to it and `PAIDEIA_BUILD_MODE` goes. New mode `boot_product`:
+   a shell session on the product image.
+9. **Shipping images use it**: `mkimage.sh` installs `kernel-product.elf`. Mode: `boot_uefi_ovmf`.
+   #2825 starts here.

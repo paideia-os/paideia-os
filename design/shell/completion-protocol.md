@@ -257,8 +257,8 @@ The issues' acceptance criteria were adapted to this repo as follows:
 
 ## 11. Deferred
 
-- **TAB elsewhere.** TAB still does nothing in the kernel semterm line editor and vi insert mode (`_vi_dispatch_key`),
-  and no syscall exposes `_cp_request`.
+- **TAB elsewhere.** TAB still does nothing in vi insert mode (`_vi_dispatch_key`), and no syscall exposes
+  `_cp_request`. The kernel semterm line editor was removed (#2828; git history).
 - **TAB before Enter.** The boot shell needs a tty mode that delivers TAB at once (a raw read, or TAB as an extra
   line terminator) to complete while the user types.
 - **Binding signatures at registration.** The command elaborator should call `_cps_bind` when it registers a command;

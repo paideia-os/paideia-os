@@ -189,7 +189,7 @@ src/kernel/           Kernel sources in .pdx (paideia-as assembly),
                       ~850 files organised by subsystem
                       (boot, core, acpi, apic, cap, cpu, driver,
                        drivers, fs, input, iommu, ipc, mm, net,
-                       pci, policy, sched, semterm, smp, syscall,
+                       pci, policy, sched, smp, syscall,
                        thread, timer, tty, uart, user, ...).
 tests/kernel/         Per-subsystem witnesses and synth harnesses;
                       ~450 .pdx files.

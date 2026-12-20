@@ -1,6 +1,6 @@
 # PaideiaOS — Semantic Shell Materialization Plan (osarch half)
 
-**Status:** Partial — landed: R119–R141 substrates under `src/kernel/core/{shell,svc,term,pds,wasi}`, mostly without a caller; open: #2815, #2842
+**Status:** Partial — landed: R119–R141 substrates under `src/kernel/core/{shell,svc,term,pds,wasi}`, mostly without a caller; open: #2815, #2842. The R41/R44 `core/semterm` scaffolds were removed (#2828; git history); the surviving shell is `src/user/shell.pdx`.
 **Date:** 2026-09-23
 **Author:** osarch (system-architecture half; a companion softarch document lands
 in parallel covering parser + type-checker + Datalog evaluator + lambda

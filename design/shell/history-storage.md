@@ -451,11 +451,9 @@ Grep confirmation at R229.M5 landing time:
 ```
 grep -rE '0x510[0-5]\b' paideia-os/{src,tools,design,tests}
   -> no packed-status hits outside this file + caps.decl +
-     history.pdx. (The TPM / wifi driver 0x510x constants and
-     the SLOG_INIT_MARK 0x510C sentinel in src/kernel/core/
-     semterm/session_log.pdx are MMIO offsets / init-marker
-     constants, not status codes; the grep uses `0x510[0-5]\b`
-     and will not match them.)
+     history.pdx. (The TPM / wifi driver 0x510x constants are
+     MMIO offsets, not status codes; the grep uses
+     `0x510[0-5]\b` and will not match them.)
 ```
 
 ## 6 Interactions
