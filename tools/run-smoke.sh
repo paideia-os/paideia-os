@@ -108,7 +108,8 @@ lint_table() {
             qemu_has "${profile}" ps2-type && { echo "modes.tsv:${n}: ps2-type proves the keyboard alone; drop uart/shell" >&2; bad=1; }
         elif qemu_has "${profile}" ps2-type; then
             [[ "${hold}" == "-" ]] || { echo "modes.tsv:${n}: ps2-type has no pipe to hold open" >&2; bad=1; }
-            qemu_has "${profile}" no-i8042 && { echo "modes.tsv:${n}: ps2-type needs the i8042 that no-i8042 removes" >&2; bad=1; }
+            qemu_has "${profile}" no-i8042 && ! qemu_has "${profile}" usb-kbd \
+                && { echo "modes.tsv:${n}: ps2-type needs a keyboard: the i8042 that no-i8042 removes, or usb-kbd" >&2; bad=1; }
             if [[ "${inject}" == "-" ]]; then
                 echo "modes.tsv:${n}: ps2-type row needs inject" >&2; bad=1
             elif ! keys_of "${inject}" >/dev/null; then

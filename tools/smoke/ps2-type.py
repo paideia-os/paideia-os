@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Type stdin's text on a QEMU guest's PS/2 keyboard through the monitor's `sendkey` (run-smoke.sh's ps2-type profile).
+"""Type stdin's text on a QEMU guest's keyboard through the monitor's `sendkey` (run-smoke.sh's ps2-type profile):
+the PS/2 one, or the USB one when no-i8042 removes it.
 
 Usage: ps2-type.py MONITOR_SOCKET SCALE < text
 Control characters are the keys that make them: \\n Enter, \\t Tab, \\x7f Backspace, \\x1b Esc, \\x01-\\x1a Ctrl-A..Z;
