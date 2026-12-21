@@ -13,7 +13,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/user` | 148 | 125,123 |
 | `src/kernel/boot` | 131 | 57,277 |
 | `src/kernel/core/fs` | 73 | 35,481 |
-| `src/kernel/core/syscall` | 96 | 26,361 |
+| `src/kernel/core/syscall` | 96 | 26,368 |
 | `src/kernel/core/ipc` | 60 | 23,343 |
 | `src/kernel/core/svc` | 17 | 19,882 |
 | `src/kernel/core/graphics` | 29 | 18,659 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1432 | 791,963 |
-| tests | 637 | 193,374 |
+| **src total** | 1432 | 791,970 |
+| tests | 638 | 193,499 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 566 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 567 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 108 (32 in the push gate) |
