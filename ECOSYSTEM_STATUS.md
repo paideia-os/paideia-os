@@ -25,12 +25,12 @@ in the gate), **shipped** (linked into a user image or seeded into `/bin`).
 | Tool | Tag | Maturity | Ships as | Summary |
 |---|---|---|---|---|
 | `cat` | v1.3.0 | tested | not shipped; the in-tree twin `src/user/cat.pdx` does | paideia-os file read/concatenate (schema-passthrough on semantic pipes). |
-| `cp` | v1.4.0 | compiles | not shipped; the in-tree twin `src/user/cp.pdx` does | paideia-os copy — byte-faithful file copy over the R56/R86 PdxFS syscall surface. v1.1 is a five-syscall real … |
+| `cp` | v1.5.0 | compiles | not shipped; the in-tree twin `src/user/cp.pdx` does | paideia-os copy — byte-faithful file copy over the R56/R86 PdxFS syscall surface. v1.1 is a five-syscall real … |
 | `doc` | v1.0.0-real | compiles | - | paideia-os documentation viewer — the man-equivalent reader for the structured `.pdxdoc` files that ship with … |
 | `mkdir` | v1.4.0 | compiles | not shipped; the in-tree twin `src/user/mkdir.pdx` does | paideia-os directory create — as of `v1.3.0` a minimum viable body that walks argv positionals and calls the r… |
 | `mkfs.pdxfs` | v2.0.0 | shipped | T1 `/bin` | paideia-os PdxFS-on-block volume formatter — writes a fresh PDXB superblock + empty WAL journal ring + zeroed … |
-| `mount.pdxfs` | v2.0.0 | shipped | T1 `/bin` | paideia-os PdxFS volume mount tool — attaches a `KIND_VOLUME` cap to a VFS mount point (`sys_mount`) and appen… |
-| `mv` | v1.9.0 | tested | not shipped; the in-tree twin `src/user/mv.pdx` does | Move (or rename) one path onto another inside a single PdxFS v1 transaction, with an audit-journal record writ… |
+| `mount.pdxfs` | v2.0.1 | shipped | T1 `/bin` | paideia-os PdxFS volume mount tool — attaches a `KIND_VOLUME` cap to a VFS mount point (`sys_mount`) and appen… |
+| `mv` | v1.10.0 | tested | not shipped; the in-tree twin `src/user/mv.pdx` does | Move (or rename) one path onto another inside a single PdxFS v1 transaction, with an audit-journal record writ… |
 | `pdxsock` | v1.3.0 | compiles | - | General TCP/UDP client + server (`netcat`-adjacent). `-l` listen mode, `-u` UDP mode, `-m` mirror (echo-back) … |
 | `rm` | v2.4.0 | tested | not shipped; the in-tree twin `src/user/rm.pdx` does | paideia-os remove with undo record + destructive-op audit + elevate for system paths. |
 | `shell` | v0.3.0 | tested | not shipped; the in-tree twin `src/user/shell.pdx` does | Interactive shell for PaideiaOS — tokenizer + dispatcher + builtins + REPL. |

@@ -1,7 +1,7 @@
 # Kernel interface module
 
-**Status:** Landed in part (#2814): module, generator, gate, `cspace_probe`, and the satellites `cat`, `rm`,
-`libpdx-elevate` and `libpdx-volume`. The others migrate in later slices.
+**Status:** Landed in part (#2814): module, generator, gate, `cspace_probe`, and the satellites `cat`, `cp`, `mv`,
+`rm`, `libpdx-elevate` and `libpdx-volume`. The others migrate in later slices.
 
 Satellites copied syscall numbers, kinds and op codes by hand, and the copies drifted without anything noticing
 (ecosystem plan D8). The interface is now one generated module that satellites name constants from.
@@ -39,5 +39,5 @@ Consumers never vendor a copy, because a copy is what D8 describes.
 ## Gate
 
 `owns.tsv [kernel-iface]` fails a file under `tools/user/` that declares a name the module exports, or any
-`SYS_*` or `SYSCALL_*` name. `kernel-iface-baseline.tsv` lists today's copies. It only shrinks: each migration deletes
+`SYS_*`, `SYSNO_*` or `SYSCALL_*` name, with at most one module prefix (`LINUX_` numbers excepted). `kernel-iface-baseline.tsv` lists today's copies. It only shrinks: each migration deletes
 its rows, and the gate fails a row whose declaration is gone.
