@@ -57,7 +57,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
 | **src total** | 1424 | 790,600 |
-| tests | 618 | 185,967 |
+| tests | 618 | 186,015 |
 
 ## Verification
 

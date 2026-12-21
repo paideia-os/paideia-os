@@ -7,9 +7,16 @@ The kernel console font (`src/kernel/core/drivers/fb_font.pdx`) is two generated
 
 `tools/gates/rules/generated.tsv` fails the build while either differs from that output.
 
-`vga8x16.bin` holds the face's 512 glyphs in its own order. `vga8x16-unicode.bin` maps a code point to a glyph through
-the face's Unicode table; code points it lacks map to its replacement glyph. The C0 controls and DEL map to their
-CP437 pictures, as those bytes drew before the console decoded UTF-8.
+`vga8x16.bin` holds the face's 512 glyphs in its own order, seven of them replaced by the overlay below.
+`vga8x16-unicode.bin` maps a code point to a glyph through the face's Unicode table; code points it lacks map to its
+replacement glyph. The C0 controls and DEL map to their CP437 pictures, as those bytes drew before the console decoded
+UTF-8.
+
+## Overlay
+
+The face lacks U+2581..U+2587, the lower block elements that pds charts draw as bar levels. `gen-console-font.sh`
+draws them; they are generated, not vendored, and `Uni2-VGA16.psf.gz` is left as it came. Each takes a slot whose
+bitmap repeats an earlier glyph's, and that slot's code points map to the earlier glyph, so they draw as before.
 
 ## Source
 
