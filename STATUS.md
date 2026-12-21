@@ -8,7 +8,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 343 | 180,097 |
+| `src/kernel/core/drivers` | 343 | 180,089 |
 | `src/kernel/core/cap` | 180 | 163,973 |
 | `src/user` | 148 | 125,221 |
 | `src/kernel/boot` | 131 | 57,283 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1427 | 791,200 |
-| tests | 621 | 187,990 |
+| **src total** | 1427 | 791,192 |
+| tests | 626 | 189,280 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 550 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 555 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 103 (32 in the push gate) |
@@ -92,7 +92,7 @@ Baselines (may only shrink):
 
 | File | Rows |
 |---|---:|
-| `stack-abi-baseline.tsv` | 1182 |
+| `stack-abi-baseline.tsv` | 1178 |
 | `stack-abi-satellites.tsv` | 64 |
 | `effect-rows-baseline.tsv` | 241 |
 | `l1-kernel-xfail.tsv` | 8 |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 874 files, 276,815 lines.
+Design docs: 874 files, 276,808 lines.

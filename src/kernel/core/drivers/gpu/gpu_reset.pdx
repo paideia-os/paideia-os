@@ -16,11 +16,9 @@
 // in one file is what stops a hang-recovery path from silently
 // converging on a hand-rolled reset sequence somewhere else.
 //
-// IT DOES NOT WAIT ON REAL HARDWARE. GDRST assert-poll-deassert
-// completes synchronously against the gpu_mmio synthetic backing
-// store. The timeout constant (200 ms per bspec §12) is recorded so a
-// later round can bind it to a live wall clock without changing the
-// call site.
+// IT DOES NOT DRIVE REAL HARDWARE. gpu_mmio is a synthetic backing
+// store, so each entry point writes the GT's acknowledgement itself;
+// the wait that follows is real and bounded by GRST_TIMEOUT_MS.
 //
 // IT DOES NOT DECIDE WHEN TO RESET. That authority lives with the
 // submission scheduler (R37.M2+), which correlates completion IDs
@@ -56,11 +54,10 @@
 // §2  TIMEOUT
 // =============================================================================
 //
-// 200 ms per bspec §12. A reset that has not de-asserted by then is
+// GRST_TIMEOUT_MS. A reset that has not de-asserted by then is
 // TIMEOUT — the caller escalates (typically a full-GPU reset after a
 // per-engine reset times out; a full-GPU reset that times out is a
-// KIND_DRIVER_DEATH cascade). Timing is dormant this milestone; the
-// synthetic seam completes reset in one call.
+// KIND_DRIVER_DEATH cascade).
 //
 // =============================================================================
 // §3  ONE WRITER OF THE STATE
@@ -100,7 +97,7 @@ module GpuReset = structure {
   pub let GRST_ENGINE_MAX    : u64 = 3
   pub let GRST_ENGINE_COUNT  : u64 = 4
 
-  // §2: bspec timeout.
+  // §2: bspec §12. i915 waits 2 ms for GDRST and 700 us for RESET_CTL, so only a GT that is gone uses it up.
   pub let GRST_TIMEOUT_MS    : u64 = 200
 
   // Failure taxonomy — 0xFFFFF690..0xFFFFF69F.
@@ -221,25 +218,20 @@ module GpuReset = structure {
   // ==========================================================================
   // grst_full_gpu_reset() -> GRST_OK | error
   //
-  // Full-GPU reset via GDRST §1. Writes GRDOM_FULL, then reads GDRST
-  // and polls until bit 0 clears (self-deasserting). While the seam
-  // is unbound the synthetic backing "clears" on the next read the
-  // sequence performs after the request.
-  //
-  // On the synth seam this is deterministic: we write GRDOM_FULL,
-  // then IMMEDIATELY write 0 to model the hardware's self-clear so
-  // the subsequent poll reads back 0. A live driver replaces both
-  // writes with the actual sequence — bspec §12 states the register
-  // is self-deasserting on the hardware side.
+  // Full-GPU reset via GDRST §1. Writes GRDOM_FULL, then polls until
+  // bit 0 clears (self-deasserting, bspec §12) or GRST_TIMEOUT_MS.
+  // The synthetic seam does not self-clear, so the second write
+  // stands in for the GT; a live driver drops it.
   // ==========================================================================
 
-  pub let grst_full_gpu_reset : () -> u64 !{mem} @{} =
+  pub let grst_full_gpu_reset : () -> u64 !{sysreg, mem} @{} =
     fn () -> unsafe {
-      effects: {mem}, capabilities: {},
-      justification: "R37.M1-003 (#1255): full-GPU reset. §1's GDRST write, self-deassert poll, then record. Every register touch goes through gmmio_write32 / gmmio_read32 so the audit gate (#1256) can see it. Labels prefixed grst_fr_.",
+      effects: {sysreg, mem}, capabilities: {},
+      justification: "Every register touch goes through gmmio so the audit gate sees it; the reset counts only once GDRST has cleared.",
       block: {
         push rbx;
         push r12;
+        sub rsp, 56;                     // POLL_WAIT_REC, 8 B pad
 
         // Precondition: MMIO must be bound.
         call gmmio_is_bound;
@@ -260,14 +252,25 @@ module GpuReset = structure {
         cmp rax, 0;
         jne grst_fr_mmio;
 
-        // Poll GDRST until bit 0 clears (single deterministic read
-        // on the synth seam; a live loop with a wall-clock timeout
-        // lands in a later round).
+        // Poll GDRST until bit 0 clears.
+        mov rdi, rsp;
+        mov rsi, GRST_TIMEOUT_MS;
+        xor rdx, rdx;
+        call poll_wait_begin;
+      grst_fr_poll:
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov r12, rax;                    // verdict
         mov rdi, 0x941C;
         call gmmio_read32;
         and rax, 1;
         cmp rax, 0;
-        jne grst_fr_timeout;
+        je  grst_fr_cleared;
+        cmp r12, 2;                      // POLL_WAIT_OVER
+        jne grst_fr_poll;
+        jmp grst_fr_timeout;
+
+      grst_fr_cleared:
 
         // Record.
         lea r10, [rip + _grst_last_full];
@@ -296,6 +299,7 @@ module GpuReset = structure {
         mov rax, 0xFFFFF69C;
 
       grst_fr_out:
+        add rsp, 56;
         pop r12;
         pop rbx;
         ret
@@ -307,20 +311,22 @@ module GpuReset = structure {
   //
   // Per-engine reset via §1's RESET_CTL (RCS/BCS/VCS/VECS). Sequence:
   //   1. Write REQUEST bit to RESET_CTL_N.
-  //   2. Model hardware setting READY (bit 16) — a live driver polls
-  //      until bit 16 is set.
-  //   3. Read back and verify READY.
+  //   2. Model hardware setting READY (bit 16); a live driver drops
+  //      this write.
+  //   3. Poll until READY is set, for GRST_TIMEOUT_MS.
   //   4. Clear the register (deassert).
   //   5. Bump per-engine counter.
   // ==========================================================================
 
-  pub let grst_engine_reset : (u64) -> u64 !{mem} @{} =
+  pub let grst_engine_reset : (u64) -> u64 !{sysreg, mem} @{} =
     fn (engine: u64) -> unsafe {
-      effects: {mem}, capabilities: {},
-      justification: "R37.M1-003 (#1255): per-engine reset for RCS/BCS/VCS/VECS. §1's REQUEST/READY handshake. Labels prefixed grst_er_.",
+      effects: {sysreg, mem}, capabilities: {},
+      justification: "An engine is reset only once RESET_CTL reports READY; one that does not within GRST_TIMEOUT_MS is left for a full-GPU reset.",
       block: {
         push rbx;
         push r12;
+        push r13;
+        sub rsp, 48;                     // POLL_WAIT_REC
 
         mov rbx, rdi;                    // engine
 
@@ -352,13 +358,26 @@ module GpuReset = structure {
         cmp rax, 0;
         jne grst_er_mmio;
 
-        // Verify READY set.
+        // Poll until READY is set.
+        mov rdi, rsp;
+        mov rsi, GRST_TIMEOUT_MS;
+        xor rdx, rdx;
+        call poll_wait_begin;
+      grst_er_poll:
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov r13, rax;                    // verdict
         mov rdi, r12;
         call gmmio_read32;
-        mov r11, 0x10000;
+        mov r11, 0x10000;                // GRST_RC_READY
         and rax, r11;
-        cmp rax, r11;
-        jne grst_er_timeout;
+        cmp rax, 0;
+        jne grst_er_ready;
+        cmp r13, 2;                      // POLL_WAIT_OVER
+        jne grst_er_poll;
+        jmp grst_er_timeout;
+
+      grst_er_ready:
 
         // Deassert.
         mov rdi, r12;
@@ -399,6 +418,8 @@ module GpuReset = structure {
         mov rax, 0xFFFFF69C;
 
       grst_er_out:
+        add rsp, 48;
+        pop r13;
         pop r12;
         pop rbx;
         ret

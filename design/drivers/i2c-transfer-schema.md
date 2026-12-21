@@ -170,7 +170,7 @@ trace position, and that `IC_TAR` holds the **capability's** address.
 | `+6` | u16 | `wr_len` |
 | `+8` | u16 | `rd_len` |
 | `+10` | u16 | `_reserved` — **MUST BE ZERO** |
-| `+12` | u32 | `budget` — bounded-wait iteration budget; 0 = channel default |
+| `+12` | u32 | `budget` — limit in ms for the whole transfer; 0 = `I2C_XFER_MS` |
 | `+16` | u64 | `buf_offset` — offset into the session's shared buffer |
 
 **No address field**, in any revision. The two must-be-zero fields exist
@@ -308,8 +308,8 @@ I²C hangs are ordinary: a peripheral stretches SCL past anyone's
 patience, a part is absent, a part NACKs mid-message, a driver dies
 holding the bus.
 
-Every wait counts iterations against the caller's budget and returns a
-**distinct** code:
+A transfer has one deadline, `budget` ms (0 = `I2C_XFER_MS`), shared by all
+its waits; each returns a **distinct** code:
 
 | code | wait |
 |---|---|
@@ -325,16 +325,9 @@ which is why it is not folded into the others. The two enable codes are
 operation failing for the identical reason, and a third pair would
 fragment the taxonomy without adding a fact.
 
-Same fuel-budget discipline as the interpreter R30.M1 built, for the
-same reason: an unbounded loop over an external input is a hang, and a
-hang at boot is indistinguishable from a dead machine.
-
-**The budget is an iteration count, not a wall-clock deadline.** Two
-load-bearing reasons: it is exactly reproducible, so the witness can
-drive a timeout on purpose and assert the code; and it does not depend
-on TSC calibration, which at the point in boot where controllers come up
-may not have run — a deadline from an uncalibrated TSC is either
-instantaneous or infinite.
+An unbounded loop over an external input is a hang, and a hang at boot is
+indistinguishable from a dead machine. The deadline is the TSC through
+`poll_wait`, which needs no armed timer and works with interrupts off.
 
 `I2C_XFER_MAX_LEN = 256` caps each direction. An unbounded length has
 unbounded duration however tightly each individual wait is bounded, so
@@ -495,7 +488,7 @@ one compare distinguishes an outcome from a refusal.
 3. A request with a non-zero `flags` or `_reserved` is rejected by the
    decoder. This is what keeps §3's "no address field, in any revision"
    enforceable.
-4. `budget == 0` means the channel default (`4096`), never "unbounded".
+4. `budget == 0` means the channel default (`I2C_XFER_MS`), never "unbounded".
 5. `op == SMBUS` is the only opcode for which `smbus_proto` and
    `smbus_command` may be non-zero.
 6. Every reply's `slave_cap` equals its request's. The engine never
