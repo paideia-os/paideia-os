@@ -24,7 +24,7 @@ in the gate), **shipped** (linked into a user image or seeded into `/bin`).
 
 | Tool | Tag | Maturity | Ships as | Summary |
 |---|---|---|---|---|
-| `cat` | v1.3.0 | tested | not shipped; the in-tree twin `src/user/cat.pdx` does | paideia-os file read/concatenate (schema-passthrough on semantic pipes). |
+| `cat` | v1.4.0 | shipped | T2 (init writes /bin) | paideia-os file read/concatenate (schema-passthrough on semantic pipes). |
 | `cp` | v1.5.0 | compiles | not shipped; the in-tree twin `src/user/cp.pdx` does | paideia-os copy — byte-faithful file copy over the R56/R86 PdxFS syscall surface. v1.1 is a five-syscall real … |
 | `doc` | v1.0.0-real | compiles | - | paideia-os documentation viewer — the man-equivalent reader for the structured `.pdxdoc` files that ship with … |
 | `mkdir` | v1.4.0 | compiles | not shipped; the in-tree twin `src/user/mkdir.pdx` does | paideia-os directory create — as of `v1.3.0` a minimum viable body that walks argv positionals and calls the r… |
@@ -36,7 +36,7 @@ in the gate), **shipped** (linked into a user image or seeded into `/bin`).
 | `shell` | v0.4.0 | tested | not shipped; the in-tree twin `src/user/shell.pdx` does | Interactive shell for PaideiaOS — tokenizer + dispatcher + builtins + REPL. |
 | `umount.pdxfs` | v1.7.0 | shipped | T1 `/bin` | paideia-os PdxFS volume unmount tool — resolves a mount-id or mount-point to a mount-table row, drives the WAL… |
 
-In-tree user programs (`src/user/*.pdx` with a link script): `shell`, `child_hello`, `true`, `compositor_selftest`, `cat`, `ps`, `echo_server`, `echo_client`, `acpi_supervisor`, `pci_enumerator`, `audio_supervisor`, `elevate_broker_daemon`, `keyd`, `ls`, `pdx_produce`, `pdx_consume`, `kprobe`, `init`, `rm`, `mv`, `cp`, `mkdir`, `touch`, `dmesg`, `run`, `sh_dispatch`, `cspace_probe`.
+In-tree user programs (`src/user/*.pdx` with a link script): `shell`, `child_hello`, `true`, `compositor_selftest`, `ps`, `echo_server`, `echo_client`, `acpi_supervisor`, `pci_enumerator`, `audio_supervisor`, `elevate_broker_daemon`, `keyd`, `ls`, `pdx_produce`, `pdx_consume`, `kprobe`, `init`, `rm`, `mv`, `cp`, `mkdir`, `touch`, `dmesg`, `run`, `sh_dispatch`, `cspace_probe`.
 
 ## Table 3 — Dependency matrix (tool → libraries whose public names it uses)
 

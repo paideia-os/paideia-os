@@ -98,9 +98,30 @@ def seeds():
     """Image tiers per tools/gates/verify-user-images.py: T0 embedded, T1 seeded into /bin, T2 written by init."""
     seeded = set(re.findall(r"_(\w+)_bin_start", (ROOT / "src/kernel/boot/rootfs/bin_seeds.pdx").read_text()))
     init = set(re.findall(r"_init_(\w+)_bin", (ROOT / "tools/build/init_userbin_embed.S").read_text()))
+    return seeded, init, list(image_rows())
+
+
+def tier(img, seeded, init):
+    key = img.replace(".", "_").replace("-", "_")
+    return "T2 (init writes /bin)" if key in init else "T1 (kernel seeds /bin)" if key in seeded else "T0 (embedded, boot-spawned)" if img in ("init", "true", "child_hello") else "built, not shipped"
+
+
+def image_rows():
+    """build-user.sh IMAGES: image -> the object sets and steps its row links."""
     block = re.search(r"IMAGES=\((.*?)\n\)", (ROOT / "tools/build/build-user.sh").read_text(), re.S).group(1)
-    images = re.findall(r'^\s*"(\S+)\s', block, re.M)
-    return seeded, init, images
+    return {m.group(1): m.group(2).split(",") for m in re.finditer(r'^\s*"(\S+)\s+\S+\s+(\S+)', block, re.M)}
+
+
+def sat_sets():
+    """tools/build/user-sat-sets.tsv: set -> the satellite it compiles."""
+    rows = [l.split("\t") for l in (ROOT / "tools/build/user-sat-sets.tsv").read_text().splitlines() if l.strip() and not l.startswith("#")]
+    return {r[0]: r[1] for r in rows}
+
+
+def sat_images():
+    """Images build-user.sh links from the same-named satellite's modules rather than from src/user."""
+    sets = sat_sets()
+    return {img for img, also in image_rows().items() if any(sets.get(x) == img for x in also)}
 
 
 def build_sh_list(name):
@@ -205,9 +226,7 @@ def status():
     w("| Image | Tier |")
     w("|---|---|")
     for img in images:
-        key = img.replace(".", "_").replace("-", "_")
-        tier = "T2 (init writes /bin)" if key in init else "T1 (kernel seeds /bin)" if key in seeded else "T0 (embedded, boot-spawned)" if img in ("init", "true", "child_hello") else "built, not shipped"
-        w(f"| `{img}` | {tier} |")
+        w(f"| `{img}` | {tier(img, seeded, init)} |")
     w("")
     w("## Satellites")
     w("")
@@ -236,7 +255,8 @@ def ecosystem():
     tools = sorted(s for s in subs if not s.split("/")[-1].startswith("libpdx-"))
     seeded, init, images = seeds()
     gated = host_test_gated()
-    sets = {l.split("\t")[1] for l in (ROOT / "tools/build/user-sat-sets.tsv").read_text().splitlines() if l.strip() and not l.startswith("#")}
+    sets = set(sat_sets().values())
+    linked = sat_images()
     uses = consumers(libs, tools)
     w("# PaideiaOS ecosystem status")
     w("")
@@ -269,13 +289,15 @@ def ecosystem():
         key = name.replace(".", "_")
         if name in apps:
             ship = "T1 `/bin`"
+        elif name in linked:
+            ship = tier(name, seeded, init)
         elif name in images:
             ship = f"not shipped; the in-tree twin `src/user/{name}.pdx` does"
         else:
             ship = "-"
-        w(f"| `{name}` | {sat_tag(t)} | {maturity(t, name in apps, gated)} | {ship} | {readme_summary(t)} |")
+        w(f"| `{name}` | {sat_tag(t)} | {maturity(t, name in apps or name in linked, gated)} | {ship} | {readme_summary(t)} |")
     w("")
-    w("In-tree user programs (`src/user/*.pdx` with a link script): " + ", ".join(f"`{i}`" for i in images) + ".")
+    w("In-tree user programs (`src/user/*.pdx` with a link script): " + ", ".join(f"`{i}`" for i in images if i not in linked) + ".")
     w("")
     w("## Table 3 — Dependency matrix (tool → libraries whose public names it uses)")
     w("")

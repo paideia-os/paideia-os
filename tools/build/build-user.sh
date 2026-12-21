@@ -22,7 +22,7 @@ IMAGES=(
     "child_hello            child_hello.ld            -                      canary=child-hello"
     "true                   true.ld                   -                      -"
     "compositor_selftest    compositor_selftest.ld    -                      -"
-    "cat                    cat.ld                    -                      -"
+    "cat                    cat.ld                    cat-sat,kernel-iface,gc -"
     "ps                     ps.ld                     -                      -"
     "echo_server            echo_server.ld            -                      -"
     "echo_client            echo_client.ld            -                      -"

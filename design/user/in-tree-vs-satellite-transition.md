@@ -1,6 +1,6 @@
 # In-tree vs. Satellite Transition — /bin Ownership Cutover
 
-Status: Design (fixes paideia-os#2458)
+Status: Partial — cat ships from its satellite (#2816, §9); cp, mv, mkdir, rm open under #2816
 Origin: ECOSYSTEM_STATUS.md 2026-09-12 (fifth refresh), §Delta hazard #33
 Scope: `src/user/{cat,cp,mkdir,mv,rm}.pdx` and `src/user/{dispatch,tokenizer}.pdx`
        vs. `tools/user/{cat,cp,mkdir,mv,rm,shell}/`
@@ -194,3 +194,25 @@ diff); (4) Phase C retire once all five are green for ≥ 1 loop iteration;
 * **Retired in-tree file disposition.** Recommend history-only; the
   satellite CHANGELOG carries the extraction lineage, and a stale in-tree
   copy invites accidental edits.
+
+## 9. Cutover by smoke parity (P1.4, #2816)
+
+Supersedes §4's manifest (Phase B) and §5's equivalence boot. A satellite tool ships through
+`tools/build/user-sat-sets.tsv`: build-user.sh compiles the listed modules and links them under the image's
+`src/user/<tool>.ld` (all user scripts share one layout), with `kernel-iface,gc`. `init.elf` and the
+kernel still embed `build/user/<tool>.elf`, so both seed paths are unchanged. A twin is deleted once the
+satellite passes every smoke line the twin produced; the shell modes `boot_r86_relative_path`,
+`boot_r119_shell_fd_hygiene` and `boot_r228_shell_tab` are in the push gate first.
+
+Survey (2026-12-21, satellite heads; strings are what goldens match):
+
+| Tool | In-tree twin | Satellite | Smoke lines from the tool | Satellite needs | Work |
+|---|---|---|---|---|---|
+| cat | operands or stdin; short writes resumed, a write error exits 1; `cat: <p>: not found`, exit 0 | 1.3.0: same pump, `--version`, errno-mapped diagnostics, exit 1 on any failure; write errors ignored, no short-write resume | r119 (pipes, 4 KiB+ through `\|`), keyd_enc_*, pdxb_vfs_bridge_root, pdxb_names_phase1/2 file bodies; phase2 five ENOENT lines | short-write resume, stop on write error, null argv (1.4.0); phase2 golden takes `No such file or directory` | done |
+| mkdir | operands; argc 1 → `/tmp/newdir`; `mkdir ok -- path=<p>` / `MKDIR FAIL` (debug_puts), continues | `_start`, no libraries, literal sysnos; `--json`; cwd join; silent on success; `mkdir: create failed`, stops, exits -errno | r65 `MKDIR FAIL`, `mkdir ok -- path=/home/operator`; names_phase1/2 `mkdir ok -- path=…`; kernel `sys mkdir ok` lines | the two strings, continue after a failure, KernelIface names | small |
+| cp | `cp a b`; `cp ok -- from=… to=… bytes=N`; `CP * FAIL`, exit 1–4 | no `_start` (`cp_main`); libpdx-argv; dir destination; silent on success; fd-2 errors, exit -errno | ksvc_tiers `cp ok -- from=/bin/keyd to=/tmp/keyd` | `_start`, the `cp ok` line with its byte count, libpdx-argv set | medium |
+| mv | `mv a b`, overwrites; `mv ok -- from=… to=…` / `MV RENAME FAIL` | `_start`; `-f -i -v --dry-run`; refuses an existing destination without `-f`; every move needs the root TXN and the audit broker | names_phase1 three `mv ok` lines; phase2 `moved-over` needs the overwrite | the `mv ok` line, overwrite by default, audit/kernel-iface/runtime sets; TXN and audit under pdxb unproven | medium–large |
+| rm | operands, `-d` → rmdir; `rm ok -- path=<p>` / `RM UNLINK FAIL`, exit 1 | no `_start` (`rm_main`); `-r -f -v --wipe --dry-run`, rejects `-d`; prints an M2 stub line; failure silent, exit 0 | names_phase1 `rm ok` ×2, `RM UNLINK FAIL` ×2; phase2 `rm ok` | `_start`, `-d`, both strings, exit 1 on failure, four library sets + runtime | large |
+
+Order for the remaining slices: mkdir, cp, mv, rm. Every user `.ld` is byte-identical apart from comments;
+once the twins are gone they can collapse into one script.

@@ -1,13 +1,5 @@
-/* PaideiaOS /bin/cat linker script (R57.M4-002 paideia-os #1798).
- * Identical to true.ld / child_hello.ld: text at 0x00400000, data at
- * 0x00600000, bss contiguous with .data. cat is single-object, so there
- * is nothing distinctive here beyond ENTRY(_start).
- *
- * The 4 KiB cat_buf (uninit @align(8)) lives in .bss. Immutable string
- * parts (cat_err_prefix, cat_err_suffix) live in .rodata and are folded
- * into the text PT_LOAD by the ALIGN(8) .rodata clause below. Non-empty
- * .data is empty for this binary; the R31.M2-1595 (#1595) contiguity
- * rule between .data and .bss is preserved verbatim.
+/* /bin/cat: the cat satellite's objects (tools/build/user-sat-sets.tsv `cat-sat`), in the user-image layout.
+ * Text at 0x00400000, data at 0x00600000, .bss contiguous with .data (R31.M2-1595).
  */
 
 OUTPUT_FORMAT(elf64-x86-64)
