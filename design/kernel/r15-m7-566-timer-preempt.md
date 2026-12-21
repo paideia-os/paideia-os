@@ -124,7 +124,7 @@ is at most a handful of instructions and never triggers preemption at
 this budget.  When the TSS.RSP0 follow-up lands, the default drops back
 to a real preemption slice (~10 ticks).
 
-The budget stays at 1M while ring-3 preemption faults (#2918).
+Superseded (#2888): `SCHED_BUDGET_DEFAULT` is now the scheduler.md §3.2 quantum in ticks; `task_pool.pdx` states it.
 
 ### 3.2 Timer ISR body (`handle_timer`)
 
@@ -284,6 +284,10 @@ at 1M pending a separate follow-up (see §7 of the #744 design doc) that
 lowers the default and adds a runtime preempt witness — the plumbing here
 is now unblocked but the AC hedge is deliberately kept for one more
 release cycle.
+
+The user CR3 follows the task as TSS.RSP0 does: `_isr_return` reloads a ring-3 frame's CR3 from the current TCB's
+user PML4, as the syscall exit does. The entry stubs' single `_user_cr3_save` is read back only for a return with no
+task (the pre-init ring-3 witness): a switch inside the ISR lets another task's entry overwrite it (#2918).
 
 ### 3.7 IST stacks
 

@@ -305,7 +305,8 @@ preserving alternation.
 
 ## 8. AC preservation
 
-The budget stays at 1M while ring-3 preemption faults (#2918).
+Superseded (#2888): every task now gets the scheduler.md §3.2 quantum (`SCHED_BUDGET_DEFAULT`, `task_pool.pdx`), and
+klog clears its gate before restoring IF, which closes the §5 drop window for every task, not only the witness's.
 
 `SCHED_BUDGET_DEFAULT` remains 1 000 000 (`task_pool.pdx:91`,
 `exceptions.pdx:202` — both reset paths). Every real task
