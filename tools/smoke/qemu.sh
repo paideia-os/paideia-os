@@ -101,6 +101,7 @@ qemu_cmd() {
         QEMU_CMD+=(-cpu max)
     fi
     qemu_has "${profiles}" smp && QEMU_CMD+=(-smp 4)
+    qemu_has "${profiles}" smp8 && QEMU_CMD+=(-smp 8)
     qemu_has "${profiles}" nvme-blank && QEMU_CMD+=(
         -drive "file=${QEMU_NVME_IMG},if=none,id=nvme0,format=raw"
         -device "nvme,drive=nvme0,serial=deadbeef")

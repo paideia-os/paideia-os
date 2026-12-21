@@ -25,7 +25,7 @@ BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,product,release,uefi,iommu,x2apic,seq,exits,q35,"
+KNOWN_PROFILES=",smp,smp8,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,product,release,uefi,iommu,x2apic,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 

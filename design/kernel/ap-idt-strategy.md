@@ -2,14 +2,14 @@
 
 ## Decision
 
-**Shared IDT, shared GDT, per-CPU TSS.** Every logical CPU (BSP + up to 3
-APs, `Percpu.MAX_CPUS = 4`) loads its *own* IDTR and GDTR via its own
+**Shared IDT, shared GDT, per-CPU TSS.** Every logical CPU (the BSP and up to
+`ApLaunch.AP_BOOT_MAX` APs, `Percpu.MAX_CPUS` in all) loads its *own* IDTR and GDTR via its own
 `lidt`/`lgdt`, but both point at the *same* underlying tables in memory
 (`Idt._idt_storage` / `Idt._idt_descriptor`, `Gdt._gdt_new` /
 `Gdt._gdt_ptr`). Only the Task Register (TR) — and the TSS it points at —
 is genuinely per-CPU: each AP gets its own 104-byte TSS (`ApTss._ap_tss`,
-3 slots for cpu_idx 1..3) and its own three IST stacks, installed via a
-new GDT descriptor slot per AP (slots 8..13, selectors 0x40/0x50/0x60).
+one per AP record) and its own three IST stacks, installed via a
+GDT descriptor pair per AP (slots 8 + 2k, selector 0x40 + 0x10k for cpu_idx k + 1; `Gdt.GDT_SLOTS`).
 
 Rationale:
 
@@ -55,7 +55,7 @@ descriptor, ltr) → lidt → fingerprint. Reversing the last two would
 reopen exactly the triple-fault class the pre-R87 `cli`-only design
 accepted as "no IDT loaded, so no gate to speak of."
 
-Storage cost: 3 APs × 3 ISTs × 16 KiB = 144 KiB of `.bss`, plus 3 × 104 B
+Storage cost: 3 ISTs × `AP_STACK_BYTES` per AP record (48 KiB each), plus a 104 B
 TSS = negligible. Not shared with the BSP's own `Ist._ist1/2/3_stack` —
 sharing would reintroduce the exact NMI-mid-write race per-CPU IST
 stacks exist to avoid.
@@ -156,9 +156,9 @@ faulting on a null IDT limit) without touching the live scheduler.
 
 ## What this round lands (#1965/#1966)
 
-1. `Gdt._gdt_new` grows from 8 to 14 qwords (limit 0x3F → 0x6F); slots
-   8..13 are 3 new TSS descriptors (selectors 0x40/0x50/0x60, one per
-   AP), zero-initialized at BSP boot and populated lazily by each AP.
+1. `Gdt._gdt_new` grows from 8 qwords to `Gdt.GDT_SLOTS`; the slot pairs from 8
+   are TSS descriptors, one per AP record, zero-initialized at BSP boot and
+   populated lazily by each AP.
 2. New module `core/smp/ap_tss.pdx`: per-AP TSS storage, per-AP IST1/2/3
    stacks, `ap_stack_top`-style accessors, `ap_tss_install(cpu_idx)`
    (zero + RSP0 + IST1..3 + IOMAP + GDT descriptor + `ltr` + CB+64
@@ -171,7 +171,7 @@ faulting on a null IDT limit) without touching the live scheduler.
    park loop.
 4. BSP-side witness `witness_r87_ap_idt` (`boot/witness/r87_ap_idt.pdx`),
    called from `kernel_main` once `ap_bring_up_all` returns:
-   reads back the 3 AP TSS descriptors' access bytes from `_gdt_new`
+   reads back every AP TSS descriptor's access byte from `_gdt_new`
    directly (busy bit `0xB9` proves `ltr` executed) and emits a single
    BSP-observable rollup fingerprint, `ap idt verify ok --
    cpus_ready=<N>`. This sidesteps relying on serial-interleaved
@@ -218,6 +218,7 @@ A single trampoline slot patched per AP let a late vCPU read the next AP's stack
   (SeaBIOS, `qemu -kernel`), the RSDT. A found MADT is authoritative even when it lists no AP,
   so `-smp 1` wakes nothing. A MADT under 44 bytes, over 1 MiB or failing its checksum is not used, and a
   LAPIC entry of id 0xFF (the xAPIC broadcast id) is no CPU. Only without a MADT is the guessed list [1,2,3] used.
+  The first `AP_BOOT_MAX` distinct ids get records; `ap_bring_up_all` logs `ap unwoken` with the count of the rest.
 - **Serial, bounded wake.** Per record: INIT, `AP_INIT_WAIT_MS`, SIPI, `AP_SIPI_WAIT_US`, SIPI
   (SDM Vol 3A 8.4.4.1); wait for the claim, then up to `AP_ONLINE_LIMIT_MS` for ONLINE, before the
   next AP, so APs do not share COM1 or `_gdt_new` with each other. The claim limit is
@@ -237,7 +238,8 @@ A single trampoline slot patched per AP let a late vCPU read the next AP's stack
   delivery-status limit.
   `tests/kernel/smp/madt_rsdt_l1.pdx` and `madt_seed_l1.pdx` cover the MADT behind an RSDT or XSDT and its filters and refusals. The trampoline's CPUID scan
   runs only on real CPUs: the `-smp 4` smokes, with `canaries.tsv` pinning its bytes.
-  The panic dump prints every `_ap_progress` row from cpu 0, the miss count and each record.
+  The panic dump prints cpu 0's `_ap_progress` row and every marked one, the miss count and each planned record.
+  `boot_smp8` boots more CPUs than the old four-CPU tables held.
 
 ## Encoder check (paideia-as, current tree)
 

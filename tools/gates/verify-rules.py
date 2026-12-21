@@ -767,9 +767,9 @@ def k_asm(ctx):
                 for s in shifts:
                     if int(s) != c:
                         ctx.fail(group, f"{fn} shifts by {s}, not {name}({c})", where)
-            elif check == "annotated" and len(args) == 2:
-                src, name = args
-                c, text = ctx.tree.const([src], name), ctx.tree._must(src)
+            elif check == "annotated" and len(args) in (2, 3):
+                src, name, decl = args[0], args[1], args[2] if len(args) == 3 else args[0]
+                c, text = ctx.tree.const([decl], name), ctx.tree._must(src)
                 rx = r"^[^/\n]*?,\s*(0x[0-9A-Fa-f]+|\d+)\s*;\s*//\s*" + re.escape(name) + r"\b"
                 imms = [(line_at(text, m.start())[0], num(m.group(1))) for m in re.finditer(rx, text, re.M)]
                 if not imms:
