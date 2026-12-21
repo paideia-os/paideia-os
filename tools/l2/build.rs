@@ -45,6 +45,15 @@ fn main() {
         }
         archive(&out, lib, &objs);
     }
+    // libpdx-volume reads kernel numbers from KernelIface. Weak: the kernel files below define the same
+    // KIND_*/CAP_GRANT_*/H_* names, with the same values (the module is generated from them).
+    let kif = root.join("tools/user/kernel-iface/src/kernel_iface.pdx");
+    println!("cargo:rerun-if-changed={}", kif.display());
+    let kif_obj = out.join("kernel_iface.o");
+    compile(&pas, &kif, &kif_obj);
+    let st = Command::new("objcopy").arg("--weaken").arg(&kif_obj).status().unwrap();
+    assert!(st.success(), "objcopy --weaken failed for kernel_iface.o");
+    archive(&out, "kernel-iface", &[kif_obj]);
     let mut objs = Vec::new();
     for rel in KERNEL_SRCS {
         let p = root.join(rel);

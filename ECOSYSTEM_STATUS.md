@@ -18,7 +18,7 @@ in the gate), **shipped** (linked into a user image or seeded into `/bin`).
 | `libpdx-pds-parser` | in tree | shipped | `shell` | paideia-os shared library: parser-tier wrappers over the kernel-side `libpdx-unicode-tables` substrate. The .p… |
 | `libpdx-pipeline-rt` | in tree | tested | - | - |
 | `libpdx-unicode-tables` | in tree | shipped | - | paideia-os shared library: user-space UTF-8 / UTF-16 / grapheme-cluster / normalization primitives for the she… |
-| `libpdx-volume` | v1.8.0 | shipped | `mkfs.pdxfs`, `mount.pdxfs`, `umount.pdxfs` | paideia-os shared library: `KIND_VOLUME` client helpers, the PDXB on-disk superblock codec, and the `KIND_PDXF… |
+| `libpdx-volume` | v1.9.0 | shipped | `mkfs.pdxfs`, `mount.pdxfs`, `umount.pdxfs` | paideia-os shared library: `KIND_VOLUME` client helpers, the PDXB on-disk superblock codec, and the `KIND_PDXF… |
 
 ## Table 2 — Tools
 
@@ -33,7 +33,7 @@ in the gate), **shipped** (linked into a user image or seeded into `/bin`).
 | `mv` | v1.10.0 | tested | not shipped; the in-tree twin `src/user/mv.pdx` does | Move (or rename) one path onto another inside a single PdxFS v1 transaction, with an audit-journal record writ… |
 | `pdxsock` | v1.3.0 | compiles | - | General TCP/UDP client + server (`netcat`-adjacent). `-l` listen mode, `-u` UDP mode, `-m` mirror (echo-back) … |
 | `rm` | v2.4.0 | tested | not shipped; the in-tree twin `src/user/rm.pdx` does | paideia-os remove with undo record + destructive-op audit + elevate for system paths. |
-| `shell` | v0.3.0 | tested | not shipped; the in-tree twin `src/user/shell.pdx` does | Interactive shell for PaideiaOS — tokenizer + dispatcher + builtins + REPL. |
+| `shell` | v0.4.0 | tested | not shipped; the in-tree twin `src/user/shell.pdx` does | Interactive shell for PaideiaOS — tokenizer + dispatcher + builtins + REPL. |
 | `umount.pdxfs` | v1.7.0 | shipped | T1 `/bin` | paideia-os PdxFS volume unmount tool — resolves a mount-id or mount-point to a mount-table row, drives the WAL… |
 
 In-tree user programs (`src/user/*.pdx` with a link script): `shell`, `child_hello`, `true`, `compositor_selftest`, `cat`, `ps`, `echo_server`, `echo_client`, `acpi_supervisor`, `pci_enumerator`, `audio_supervisor`, `elevate_broker_daemon`, `keyd`, `ls`, `pdx_produce`, `pdx_consume`, `kprobe`, `init`, `rm`, `mv`, `cp`, `mkdir`, `touch`, `dmesg`, `run`, `sh_dispatch`, `cspace_probe`.

@@ -13,6 +13,10 @@ standard `sys_cap_invoke` path via a new dispatch arm in
 
 ## Two KIND_A11Y_NODE ordinals — this is intentional, not a collision
 
+Since #2917 the userspace file declares no tag of its own: `KIND_A11Y_NODE` is the kernel's `0x1E6`, which
+userspace names through `KernelIface` (`design/user/kernel-iface.md`). Its `0x1E2` copy was never read. Below,
+`0x1E2` names the userspace schema.
+
 This repo now has **two** things named "KIND_A11Y_NODE", and they are
 deliberately different citizens:
 

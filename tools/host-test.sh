@@ -24,7 +24,7 @@ if [[ "${1:-}" == --gated ]]; then
     # Suites write to distinct build/host-test/<name> dirs, so they run concurrently.
     suite() { local log; log="$(mktemp)"; logs+=("${log}"); "$0" "$@" >"${log}" 2>&1 & pids+=($!); }
     NAMES=$#; ARGS="$*"
-    # A satellite suite links the kernel interface its sources name; one with src/kernel has the kernel's own.
+    # A satellite suite links the kernel interface its sources name (weak beside src/kernel: see below).
     KIF=(--src "${REPO_ROOT}/tools/user/kernel-iface/src")
     for l in "${L1_LIBS[@]}"; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${KIF[@]}" "${REPO_ROOT}/tools/user/${l}"/tests/*.pdx; done
     # rm, cp and libpdx-elevate: only tests/test_*.pdx are host tests; the rest are boot witnesses.
@@ -46,7 +46,7 @@ if [[ "${1:-}" == --gated ]]; then
         --src "${REPO_ROOT}/src/user/input_server" "${REPO_ROOT}"/tests/kernel/compositor/test_*.pdx
     # The host formatter against the library it links and the kernel validators that must accept its images.
     want mkfs-pdxb && suite --any-row --name mkfs-pdxb --src "${REPO_ROOT}/src/tools/mkfs-pdxb" \
-        --src "${REPO_ROOT}/tools/user/libpdx-volume/src" --src "${REPO_ROOT}/src/kernel" "${REPO_ROOT}"/tests/tools/mkfs_pdxb/*.pdx
+        --src "${REPO_ROOT}/tools/user/libpdx-volume/src" "${KIF[@]}" --src "${REPO_ROOT}/src/kernel" "${REPO_ROOT}"/tests/tools/mkfs_pdxb/*.pdx
     # The UEFI stub's firmware-free half. --any-row is off: nothing here may touch the machine.
     want uefi-boot && suite --name uefi-boot --src "${REPO_ROOT}/src/boot" "${REPO_ROOT}"/tests/boot/*_l1.pdx
     # Every kernel witness, linked against the whole kernel archive; the xfail file is a ratchet.
@@ -100,6 +100,12 @@ for src in "${srcs[@]}"; do
       | PAIDEIA_AS="${PAIDEIA_AS}" BUILD_DIR="${out}/src/$(tag "${src}")" \
         xargs -0 -r -P "$(nproc)" -I{} "${REPO_ROOT}/tools/lib/compile-one.sh" "{}" "${src}" >/dev/null
 done
+# Beside src/kernel the module is weak: the kernel defines every name it mirrors, but not the syscall numbers
+# (dispatch arms, not symbols), so the module is still pulled in and its copies defer to the kernel's.
+kif_o="${out}/src/kernel-iface/kernel_iface.o"
+if [[ " ${srcs[*]} " == *" $(cd "${REPO_ROOT}/src/kernel" && pwd) "* && -f "${kif_o}" && "$(nm "${kif_o}")" == *" R "* ]]; then
+    objcopy --weaken "${kif_o}"
+fi
 # An object whose source was deleted or moved would otherwise stay in the archive beside its successor.
 pruned=0
 for src in "${srcs[@]}"; do

@@ -10,7 +10,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 |---|---:|---:|
 | `src/kernel/core/drivers` | 345 | 180,241 |
 | `src/kernel/core/cap` | 180 | 163,967 |
-| `src/user` | 148 | 125,221 |
+| `src/user` | 148 | 125,123 |
 | `src/kernel/boot` | 131 | 57,277 |
 | `src/kernel/core/fs` | 73 | 35,481 |
 | `src/kernel/core/syscall` | 96 | 26,361 |
@@ -56,7 +56,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1432 | 792,061 |
+| **src total** | 1432 | 791,963 |
 | tests | 637 | 193,374 |
 
 ## Verification
@@ -96,7 +96,7 @@ Baselines (may only shrink):
 | `stack-abi-baseline.tsv` | 1176 |
 | `stack-abi-satellites.tsv` | 64 |
 | `effect-rows-baseline.tsv` | 241 |
-| `kernel-iface-baseline.tsv` | 18 |
+| `kernel-iface-baseline.tsv` | 0 |
 | `l1-kernel-xfail.tsv` | 8 |
 
 ## User images
@@ -141,14 +141,14 @@ Baselines (may only shrink):
 | `libpdx-argv` | v1.2.0 | 1.2.0 | 6,795 | 12 |
 | `libpdx-audit` | v1.2.0 | 1.2.0 | 2,879 | 5 |
 | `libpdx-elevate` | v5.1.0 | 5.1.0 | 8,882 | 21 |
-| `libpdx-volume` | v1.8.0 | 1.8.0 | 6,861 | 15 |
+| `libpdx-volume` | v1.9.0 | 1.9.0 | 6,860 | 15 |
 | `mkdir` | v1.4.0 | 1.4.0 | 809 | 1 |
 | `mkfs.pdxfs` | v2.0.0 | 2.0.0 | 4,386 | 7 |
 | `mount.pdxfs` | v2.0.1 | 2.0.1 | 5,517 | 5 |
 | `mv` | v1.10.0 | 1.10.0 | 4,159 | 3 |
 | `pdxsock` | v1.3.0 | 1.3.0 | 3,064 | 5 |
 | `rm` | v2.4.0 | 2.4.0 | 3,751 | 12 |
-| `shell` | v0.3.0 | 0.3.0 | 16,540 | 17 |
+| `shell` | v0.4.0 | 0.4.0 | 16,291 | 17 |
 | `umount.pdxfs` | v1.7.0 | 1.7.0 | 1,941 | 6 |
 | `libpdx-pds-parser` (in tree) | - | 1.56.0 | 77,858 | 13 |
 | `libpdx-unicode-tables` (in tree) | - | 1.7.0 | 6,515 | 7 |
@@ -156,4 +156,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 876 files, 276,968 lines.
+Design docs: 876 files, 276,978 lines.

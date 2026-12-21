@@ -30,7 +30,7 @@ IMAGES=(
     "pci_enumerator         pci_enumerator.ld         -                      -"
     "audio_supervisor       audio_supervisor.ld       -                      -"
     "elevate_broker_daemon  elevate_broker_daemon.ld  -                      -"
-    "keyd                   keyd.ld                   keyd-crypto,keyd_entropy.S,runtime -"
+    "keyd                   keyd.ld                   keyd-crypto,kernel-iface,keyd_entropy.S,runtime -"
     "ls                     ls.ld                     libc                   -"
     "pdx_produce            pdx_produce.ld            -                      -"
     "pdx_consume            pdx_consume.ld            -                      -"

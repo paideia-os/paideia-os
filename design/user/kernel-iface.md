@@ -1,7 +1,7 @@
 # Kernel interface module
 
-**Status:** Landed in part (#2814): module, generator, gate, `cspace_probe`, and the satellites `cat`, `cp`, `mv`,
-`rm`, `libpdx-elevate` and `libpdx-volume`. The others migrate in later slices.
+**Status:** Landed (#2814): module, generator, gate, `cspace_probe`, and every satellite; no declared copy is left
+in `tools/user` or `src/user`. `src/user` still writes syscall numbers as literals (see Gate).
 
 Satellites copied syscall numbers, kinds and op codes by hand, and the copies drifted without anything noticing
 (ecosystem plan D8). The interface is now one generated module that satellites name constants from.
@@ -27,9 +27,11 @@ commit and a submodule bump before the gate could see it.
 Consumers never vendor a copy, because a copy is what D8 describes.
 - In tree, an image links the `kernel-iface` object set (`tools/build/user-sat-sets.tsv`); `/bin/cspace_probe` is the first.
   `tools/build.sh` links `kernel_iface.o` once beside the satellite libraries, so a tool that links them names
-  the interface through them.
+  the interface through them. `keyd` links the set beside `keyd-crypto`, and the host `mkfs-pdxb` lists the module
+  in its `links` file.
 - `verify-user-satellites.sh` compiles the module with the satellites, and every satellite host-test suite links it.
-  A suite that also links `src/kernel` gets the names from the kernel objects instead, since both define them.
+  A suite that also links `src/kernel` links it weak: the kernel defines every name it mirrors, but has no symbol for
+  a syscall number, so the module still supplies those.
 - A satellite that links an image in its own `tools/build.sh` compiles the module from `$PAIDEIA_KERNEL_IFACE`,
   else from the paideia-os checkout that holds it as a submodule, else from where it finds paideia-as.
   A library does not link, so its build needs no lookup.
@@ -38,6 +40,10 @@ Consumers never vendor a copy, because a copy is what D8 describes.
 
 ## Gate
 
-`owns.tsv [kernel-iface]` fails a file under `tools/user/` that declares a name the module exports, or any
-`SYS_*`, `SYSNO_*` or `SYSCALL_*` name, with at most one module prefix (`LINUX_` numbers excepted). `kernel-iface-baseline.tsv` lists today's copies. It only shrinks: each migration deletes
-its rows, and the gate fails a row whose declaration is gone.
+`owns.tsv [kernel-iface]` fails a file under `tools/user/` or `src/user/` that declares a name the module exports, or any
+`SYS_*`, `SYSNO_*` or `SYSCALL_*` name, with at most one module prefix (`LINUX_` numbers excepted).
+`kernel-iface-baseline.tsv`, the copies still allowed, is empty and only shrinks.
+
+The rule sees declarations, not literals. `src/user` programs still write syscall numbers as literals, and the
+`[libc/shim]` canaries pin those bytes, so moving them to names also needs new canaries and `gc` on the images that
+link the shim.
