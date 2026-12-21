@@ -48,7 +48,7 @@ sudo dd if=build/mvp/T14G4.img of=/dev/sdX bs=4M conv=fsync status=progress && s
 sudo head -c "$(stat -c %s build/mvp/T14G4.img)" /dev/sdX | sha256sum   # compare with T14G4.img.sha256
 ```
 
-## 2. Capture serial
+## 2. Capture the boot log
 
 ```sh
 bash tools/hw/capture-t14-boot.sh [--device /dev/ttyUSB0] [--timeout 120]
@@ -56,11 +56,17 @@ bash tools/hw/capture-t14-boot.sh [--device /dev/ttyUSB0] [--timeout 120]
 
 1. Wait until the script tells you to power on.
 2. Insert the stick and power on the T14. Press F12 and choose the USB entry.
-3. The log is written to `build/mvp/T14G4-capture-<UTC>.log`, with every line timestamped.
+3. The log is written to `tests/hw/T14G4-capture-<UTC>.log`, with every line timestamped.
 4. The script scores the log against `tests/expected-t14-fidelity.golden`.
 
 To score an existing log again, run `--replay <log>`. If no bytes arrive, check the BIOS setup, the TX/RX
 wiring and `--device`.
+
+Without a serial adapter, capture the netconsole instead (design/kernel/netconsole.md): cable this host to the
+T14's Ethernet port, give this host the address 10.0.2.2/24 on that port, and add `--net` (UDP port 6666).
+The kernel must have found the NIC: `netconsole off reason=` in the log means it did not, and only the
+framebuffer console shows the boot.
+Before DHCP the kernel sends from 10.0.0.2: allow it on that port (`sysctl net.ipv4.conf.<if>.rp_filter=0`).
 
 ## 3. Capture fixtures
 

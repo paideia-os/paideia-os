@@ -26,9 +26,12 @@ ABSENT_TSV="${REPO_ROOT}/tools/smoke/absent.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,smp8,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,usb-storage,nvme-blank,ahci-blank,intel-hda,tpm-crb,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,product,release,uefi,iommu,x2apic,seq,exits,q35,"
+KNOWN_PROFILES=",smp,smp8,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,netconsole,vga-std,vga-virtio,usb-kbd,usb-storage,nvme-blank,ahci-blank,intel-hda,tpm-crb,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,product,release,uefi,iommu,x2apic,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
+
+# The kernel's netconsole target port: _netcon_dst_port in src/kernel/core/net/netcon.pdx.
+NETCON_PORT=6666
 
 # Prints MODE's row from TABLE (default modes.tsv).
 mode_row() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m' "${2:-${MODES_TSV}}"; }
@@ -72,6 +75,9 @@ lint_table() {
         fi
         if qemu_has "${profile}" net-silent && { qemu_has "${profile}" responder || { ! qemu_has "${profile}" net && ! qemu_has "${profile}" dev; }; }; then
             echo "modes.tsv:${n}: net-silent replaces the network of the net or dev profile, which a responder needs" >&2; bad=1
+        fi
+        if qemu_has "${profile}" netconsole && { ! qemu_has "${profile}" nic-e1000e || qemu_has "${profile}" net-silent; }; then
+            echo "modes.tsv:${n}: netconsole needs nic-e1000e (the only NIC the kernel sends it on) and a network that delivers" >&2; bad=1
         fi
         f=0
         for p in nvme-blank pdxb pdxb-fresh pdxb-enc; do qemu_has "${profile}" "${p}" && f=$((f + 1)); done
@@ -210,6 +216,8 @@ lint_self_test() {
         $'boot_x\tnic-e1000e\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tnet-silent\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tnet,net-silent,responder\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tnet,netconsole\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tnet,nic-e1000e,net-silent,netconsole\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tnvme-blank,pdxb\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tq35,pdxb-fresh,pdxb-enc\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tseq\t-\tboot_min no_such_mode\t-\t-'
@@ -282,17 +290,17 @@ check_ordered() {
         [[ -z "${line}" ]] && continue
         if [[ "${line}" =~ ^CPU_ID_[0-9a-f][0-9a-f]_HELLO$ ]]; then
             [[ "${LOG_CONTENT}" == *"${line}"* ]] && continue
-            [[ -n "${quiet}" ]] || echo "smoke: unordered fingerprint line ${n} ('${line}') NOT found anywhere in serial log (${label}; log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
+            [[ -n "${quiet}" ]] || echo "smoke: unordered fingerprint line ${n} ('${line}') NOT found anywhere in ${CHECK_WHAT} (${label}; log size: $(stat -c%s "${CHECK_LOG}" 2>/dev/null || echo 0))" >&2
             return 1
         fi
         rest="${LOG_CONTENT:off}"
         if [[ "${line}" == "~"* ]]; then
             [[ "${rest}" == *"${line#\~}"* ]] && continue
-            [[ -n "${quiet}" ]] || echo "smoke: unordered fingerprint line ${n} ('${line#\~}') NOT found in serial log after position ${off} (${label}; log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
+            [[ -n "${quiet}" ]] || echo "smoke: unordered fingerprint line ${n} ('${line#\~}') NOT found in ${CHECK_WHAT} after position ${off} (${label}; log size: $(stat -c%s "${CHECK_LOG}" 2>/dev/null || echo 0))" >&2
             return 1
         fi
         if [[ "${rest}" != *"${line}"* ]]; then
-            [[ -n "${quiet}" ]] || echo "smoke: fingerprint line ${n} ('${line}') NOT found in serial log after position ${off} (${label}; log size: $(stat -c%s "${LOG}" 2>/dev/null || echo 0))" >&2
+            [[ -n "${quiet}" ]] || echo "smoke: fingerprint line ${n} ('${line}') NOT found in ${CHECK_WHAT} after position ${off} (${label}; log size: $(stat -c%s "${CHECK_LOG}" 2>/dev/null || echo 0))" >&2
             return 1
         fi
         prefix="${rest%%"${line}"*}"
@@ -304,7 +312,7 @@ check_ordered() {
 # log_satisfied [quiet]: the whole check column holds for the current LOG.
 log_satisfied() {
     local g
-    LOG_CONTENT="$(cat "${LOG}" 2>/dev/null)"
+    LOG_CONTENT="$(cat "${CHECK_LOG}" 2>/dev/null)"
     CHECKED_LINES=0
     for g in ${CHECK}; do
         check_ordered "${1:-}" "tests/${g}" < "${REPO_ROOT}/tests/${g}" || return 1
@@ -386,7 +394,7 @@ run_watched() {
     if (( EARLY_STOP )); then
         (
             while kill -0 "${qpid}" 2>/dev/null; do
-                size=$(stat -c%s "${LOG}" 2>/dev/null || echo 0)
+                size=$(stat -c%s "${CHECK_LOG}" 2>/dev/null || echo 0)
                 if [[ "${size}" != "${last}" ]]; then
                     last=${size}
                     if log_satisfied quiet; then
@@ -475,6 +483,9 @@ TIMEOUT=$((TIMEOUT * ${SMOKE_TIMEOUT_SCALE:-1}))
 SMOKE_LOG_DIR="${SMOKE_LOG_DIR:-${REPO_ROOT}/build/smoke}"
 LOG="${SMOKE_LOG_DIR}/${MODE}.log"
 EARLY_FLAG="${LOG}.early"
+# The goldens of a netconsole mode are checked against the receiver's capture instead of the serial log.
+CHECK_LOG="${LOG}" CHECK_WHAT="serial log"
+if has netconsole; then CHECK_LOG="${LOG}.netcon" CHECK_WHAT="netconsole capture"; fi
 QEMU_KERNEL="${REPO_ROOT}/build/kernel.elf"
 # The image without test rows (tools/build/images.tsv); its klog policy is release.
 if has product || has release; then QEMU_KERNEL="${REPO_ROOT}/build/kernel-product.elf"; fi
@@ -556,6 +567,7 @@ if (( PRINT )); then
     for v in "${BLANKS[@]}"; do echo "setup:   dd 16 MiB of zeros into ${!v}"; done
     has tpm-crb && echo "setup:   swtpm socket --tpm2 --tpmstate dir=<mktemp -d> --ctrl type=unixio,path=${QEMU_TPM_SOCK} --terminate"
     has responder && echo "setup:   PORT=5555 PAYLOAD=PONG HANG=${TIMEOUT} tools/smoke/net-smoke-httpd.sh"
+    has netconsole && echo "setup:   tools/hw/netconsole-recv.py --port ${NETCON_PORT} --out ${CHECK_LOG} (the checks read it)"
     has uefi && echo "setup:   tools/image/mkimage.sh ${ESP_ARGS[*]} (when ${QEMU_ESP} is missing or older than the kernel or the stub)"
     if has uart || has shell; then
         printf 'inject:  %q wait_for=%q delay=%s hold=%s\n' "${INJECT}" "${WAIT_FOR}" "${DELAY}" "${HOLD}"
@@ -572,6 +584,10 @@ fi
 # --- prerequisites and build --------------------------------------------------------------
 if ! command -v qemu-system-x86_64 >/dev/null 2>&1; then
     echo "smoke: qemu-system-x86_64 not found; skipping" >&2
+    exit 77
+fi
+if has netconsole && ! command -v python3 >/dev/null 2>&1; then
+    echo "smoke: ${MODE} skipped (the netconsole receiver needs python3)" >&2
     exit 77
 fi
 if has responder && ! command -v python3 >/dev/null 2>&1 && ! command -v nc >/dev/null 2>&1; then
@@ -610,7 +626,7 @@ fi
 
 # --- setup --------------------------------------------------------------------------------
 mkdir -p "${SMOKE_LOG_DIR}"
-rm -f "${LOG}" "${EARLY_FLAG}"
+rm -f "${LOG}" "${CHECK_LOG}" "${EARLY_FLAG}"
 
 if (( ${#MKFS_ARGS[@]} )); then
     mkdir -p -- "$(dirname -- "${QEMU_DISK_IMG}")"
@@ -660,7 +676,7 @@ if ! qemu_cmd "${PROFILE}" "${SERIAL}"; then
     exit 2
 fi
 
-RESPONDER="" READER="" WRITER="" TYPER="" SWTPM="" TPM_DIR=""
+RESPONDER="" RECEIVER="" READER="" WRITER="" TYPER="" SWTPM="" TPM_DIR=""
 # QEMU connects to swtpm's socket at start-up and fails without it; --terminate ends swtpm when QEMU goes.
 if has tpm-crb; then
     TPM_DIR="$(mktemp -d -t paideia-swtpm-XXXXXX)"
@@ -685,6 +701,18 @@ if has responder; then
     for _ in $(seq 200); do [[ -f "${RESPONDER_READY}" ]] || ! kill -0 "${RESPONDER}" 2>/dev/null && break; sleep 0.05; done
     [[ -f "${RESPONDER_READY}" ]] || { echo "smoke: responder never listened on 5555" >&2; kill "${RESPONDER}" 2>/dev/null; exit 1; }
     echo "smoke: qemu start at $(date +%s.%N | cut -c1-14)" >&2
+fi
+# The guest sends to 10.0.2.2, which SLIRP delivers to host loopback; a datagram sent before the bind is lost.
+if has netconsole; then
+    NETCON_READY="${LOG}.netcon-ready"; rm -f "${NETCON_READY}"
+    python3 -I "${REPO_ROOT}/tools/hw/netconsole-recv.py" --port "${NETCON_PORT}" --out "${CHECK_LOG}" \
+        --ready "${NETCON_READY}" --duration $((TIMEOUT + 20)) 2>"${LOG}.netcon-err" &
+    RECEIVER=$!
+    trap 'kill "${RECEIVER}" 2>/dev/null' EXIT
+    for _ in $(seq 200); do [[ -f "${NETCON_READY}" ]] || ! kill -0 "${RECEIVER}" 2>/dev/null && break; sleep 0.05; done
+    if [[ ! -f "${NETCON_READY}" ]]; then
+        echo "smoke: netconsole receiver never bound ${NETCON_PORT} (${LOG}.netcon-err)" >&2; kill "${RECEIVER}" 2>/dev/null; exit 1
+    fi
 fi
 # QEMU opens each FIFO end only once a peer holds the other, so reader and writer start first.
 if has uart || has shell; then
@@ -711,8 +739,9 @@ QEMU_RC=$?
 
 # QEMU held the only write end of the serial FIFO, so the reader is at EOF; let it drain the tail.
 for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -n "${READER}" ]] && kill -0 "${READER}" 2>/dev/null || break; sleep 0.1; done
-for pid in ${WRITER} ${READER} ${RESPONDER} ${TYPER} ${SWTPM}; do kill "${pid}" 2>/dev/null; done
-for pid in ${WRITER} ${READER} ${RESPONDER} ${TYPER} ${SWTPM}; do wait "${pid}" 2>/dev/null; done
+for pid in ${WRITER} ${READER} ${RESPONDER} ${RECEIVER} ${TYPER} ${SWTPM}; do kill "${pid}" 2>/dev/null; done
+for pid in ${WRITER} ${READER} ${RESPONDER} ${RECEIVER} ${TYPER} ${SWTPM}; do wait "${pid}" 2>/dev/null; done
+[[ -n "${RECEIVER}" ]] && sed -n 's/^/smoke: /p' "${LOG}.netcon-err" | tail -n 3 >&2
 [[ -n "${FIFO:-}" ]] && rm -f "${FIFO}.in" "${FIFO}.out"
 [[ -n "${QEMU_MONITOR:-}" ]] && rm -f "${QEMU_MONITOR}"
 [[ -n "${TPM_DIR}" ]] && rm -rf "${TPM_DIR}" "${QEMU_TPM_SOCK}"

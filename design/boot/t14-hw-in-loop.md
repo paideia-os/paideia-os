@@ -47,7 +47,7 @@ attachment path** (§3).  Given that wiring, `dd` the mkimage.sh output
 onto a USB stick, cold-power the T14 with F12 held to force the boot
 menu, pick the USB entry, and let
 `tools/hw/capture-t14-boot.sh` timestamp every serial line into
-`build/mvp/T14G4-capture-<UTC>.log`.  The harness then runs the same
+`tests/hw/T14G4-capture-<UTC>.log`.  The harness then runs the same
 ordered-substring golden compare that
 `tools/hw/run-qemu-t14fidelity.sh` uses in QEMU.  A PASS on real HW
 promotes the six-line contract from "boots under emulated firmware"
@@ -56,7 +56,7 @@ to "boots under Insyde BIOS + physical Raptor Point-U PCH".
 The whole flow is scripted at the operator layer (no ad-hoc `screen`
 or `tio` invocations) so the capture is reproducible across operators
 and preserved as a real-HW fixture at
-`build/mvp/T14G4-capture-<UTC>.log`.  Post-mortem re-scoring uses
+`tests/hw/T14G4-capture-<UTC>.log`.  Post-mortem re-scoring uses
 `--replay` (§6) so a golden update does not require another physical
 boot.
 
@@ -301,7 +301,7 @@ bash tools/hw/capture-t14-boot.sh --device /dev/ttyUSB1 --timeout 180
 The harness prints:
 
 ```
-[capture-t14-boot] listening on /dev/ttyUSB0 for 120s, log build/mvp/T14G4-capture-<UTC>.log
+[capture-t14-boot] listening on /dev/ttyUSB0 for 120s, log tests/hw/T14G4-capture-<UTC>.log
 *** Cold-power the T14 now; press F12 at the Lenovo splash and pick the USB stick.
 ```
 
@@ -321,7 +321,7 @@ On the T14:
 5. Serial lines go to the log only, each prefixed with its UTC
    arrival time (`[2026-09-08T17:12:34.512Z] <line>`); the terminal
    stays quiet until the window closes.  To watch them arrive, run
-   `tail -f build/mvp/T14G4-capture-<UTC>.log` in a second terminal.
+   `tail -f tests/hw/T14G4-capture-<UTC>.log` in a second terminal.
 
 ### 5.4 Wait for the harness verdict
 
@@ -346,13 +346,13 @@ chain gave up.  Other exit codes are listed in the script's header.
 
 ## 6. Replaying an existing capture
 
-Every capture leaves `build/mvp/T14G4-capture-<UTC>.log` on disk.
+Every capture leaves `tests/hw/T14G4-capture-<UTC>.log` on disk.
 `build/` is gitignored; to keep a capture in the corpus, copy it into
 `tests/hw-fixtures/`.  After a golden update, re-score without booting the
 T14:
 
 ```
-bash tools/hw/capture-t14-boot.sh --replay build/mvp/T14G4-capture-<UTC>.log
+bash tools/hw/capture-t14-boot.sh --replay tests/hw/T14G4-capture-<UTC>.log
 ```
 
 `--replay` bypasses the tty setup entirely; only `python3` is
