@@ -243,9 +243,9 @@ The mute lives in two primitives: `uart_puts` and `klog_ring_drain_to_uart`, whi
 consumes the ring without sending it, so a later flush (power-off) cannot replay boot history.
 Boot witnesses that write raw bytes to COM1 (the beacon, tty echo, the TUI canvas) skip in release.
 
-The mode passes `PAIDEIA_BUILD_MODE=release` to `tools/build.sh`,
-so the file `src/kernel/core/config/build_mode.pdx` is regenerated
-with `_kernel_build_mode = 1` before assembly.
+The mode boots a copy of the test `build/kernel.elf` with `_kernel_build_mode` set
+(`tools/smoke/kernel-mode.py`). The qword is the only byte a release build changes,
+so `build/` stays a test build for the modes booting beside or after it.
 
 Wired into `.githooks/pre-push` as an opt-in gate under
 `PAIDEIA_R49_RELEASE=1`; promotes to the default matrix after 5/5

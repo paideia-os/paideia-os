@@ -105,8 +105,8 @@ over 90 files as numeric keys; a reviewer could not read the boot order anywhere
 call to address 0. Stub modules leave dead calls. A run-time flag leaves the code in the image.
 
 **Release mode.** `PAIDEIA_BUILD_MODE=release` only mutes klog and forces a rebuild, since it rewrites a source
-file. It becomes the klog policy column: both policy objects are compiled and each image links one. `boot_release`
-then boots `kernel-product.elf` without a rebuild, and the variable goes away. Its golden does not change. The
+file. It becomes the klog policy column: both policy objects are compiled and each image links one. `boot_release`,
+which now boots a copy of the test kernel with that one qword set, then boots `kernel-product.elf`, and the variable goes away. Its golden does not change. The
 policy stays separate from the composition, because a T14 image wants no witnesses but a talking klog.
 
 ## 3. `--gc-sections`

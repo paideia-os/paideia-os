@@ -139,6 +139,7 @@ __PRE_GATE_LABEL[build-user]="tools/build/build-user.sh failed"
 __PRE_GATE_LABEL[effect-rows]="asm call outside the caller's effect/capability rows"
 __PRE_GATE_LABEL[smoke-lint]="tools/smoke/modes.tsv does not lint (build/smoke-lint.log)"
 __PRE_GATE_LABEL[boot-steps]="tools/lib/gen-boot-steps.sh accepts a step it must refuse"
+__PRE_GATE_LABEL[kernel-mode]="tools/run-smoke.sh boots a kernel of the wrong build mode (tests/tools/test-kernel-mode.py)"
 __PRE_GATE_LABEL[aml]="AML interpreter behaviour (build/aml.log)"
 
 declare -A __PRE_GATE_PID
@@ -148,6 +149,7 @@ python3 -I "${REPO_ROOT}/tools/gates/verify-fingerprint-coverage.py" & __PRE_GAT
 python3 -I "${REPO_ROOT}/tools/gates/verify-call-clobber.py" --cache "${BUILD_DIR}/.call-clobber.pickle" "${REPO_ROOT}/src" "${REPO_ROOT}/tests/kernel" & __PRE_GATE_PID[call-clobber]=$!
 python3 -I "${REPO_ROOT}/tools/gates/verify-effect-rows.py" "${REPO_ROOT}" --cache "${BUILD_DIR}/.effect-rows.pickle" & __PRE_GATE_PID[effect-rows]=$!
 python3 -I "${REPO_ROOT}/tests/tools/test-gen-boot-steps.py" & __PRE_GATE_PID[boot-steps]=$!
+python3 -I "${REPO_ROOT}/tests/tools/test-kernel-mode.py" & __PRE_GATE_PID[kernel-mode]=$!
 # The lint self-test re-lints the table once per planted row; it runs when the lint or the table changed.
 smoke_lint=(--lint)
 [[ ! -f "${STAMP}" || -n "$(find "${REPO_ROOT}/tools/run-smoke.sh" "${REPO_ROOT}/tools/smoke" -newer "${STAMP}" -print -quit)" ]] \
