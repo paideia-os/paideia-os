@@ -89,17 +89,19 @@ pub let platform_mmio_map : (u64, u64, u64) -> u64 !{mem, sysreg} @{boot}
     // (pa_base, size, cache_type) -> kernel_va (or 0 on failure)
 ```
 
-`cache_type` is an enum-like `u64`: `MMIO_UC=0`, `MMIO_WC=1`. Body follows
-fb_map's structure exactly: 5-push prologue; loop over [pa, pa+size) in
-4-KiB steps; per page call `aspace_map(_kernel_pml4_pa, va_cursor,
-pa_cursor, flags_for(cache_type))`. If `aspace_map` returns `MAP_HUGE`, the
-range collides with the boot huge-page identity map — for a fixed roster of
-q35 addresses this is expected (they *are* already mapped, just at the
-identity VA, R/W, WB); the wrapper's response is to `return pa_base` (i.e.,
-tell the caller "the identity VA is a valid alias — use the PA verbatim")
-rather than fail. This one branch is what preserves compatibility for every
-existing driver whose base constants (`0xFED00000`, `0xFEE00000`,
-`0xFEC00000`) already work under QEMU q35 today.
+`cache_type` is `MMIO_UC=0`; any other value is refused. Framebuffers are mapped write-combining by
+`fb_map_lfb` (`src/kernel/core/drivers/fb_map.pdx`), and both go through `mmio_map_typed`, which maps
+[pa, pa+size) page by page into PML4[321]. There is no identity-VA fallback.
+
+**The identity map keeps no second memory type.** The boot identity map covers [0, 4 GiB) write-back,
+and AHCI, virtio and ACPI still reach their memory through it. The SDM leaves a page mapped with two memory types
+undefined (vol. 3, 11.12.4), so before mapping a range `mmio_map_typed` gives its identity pages the same type
+(`identity_retype`): it splits the 1 GiB and 2 MiB pages around the range with their type unchanged, flushes the
+TLB, retypes, then flushes the TLB and the caches (`wbinvd`), since the TLB may briefly hold both the large and the
+small translation and the caches lines of the old type. A range above 4 GiB has no identity alias. These flushes
+reach only the calling CPU, so `mmio_map_typed` refuses once any AP is online; every device is mapped before
+`smp_bringup_aps`. `tests/kernel/mm/fb_wc_alias_l1.pdx` walks the page tables and fails on any mapping of a
+framebuffer page that is not WC.
 
 **A companion `platform_map_early_mmio` (in `src/kernel/boot/mmio_init.pdx`)**
 walks a static manifest of firmware-fixed windows and pre-populates the
@@ -137,19 +139,15 @@ Order matters — each step compiles and boots before the next lands.
 
 1. **Land `platform_mmio_map`** as a new module `src/kernel/core/mm/mmio_map.pdx`,
    modelled on `fb_map_lfb`. Reserve `MMIO_VA_BASE = 0xFFFF_A800_0000_0000`
-   (PML4[321]) and a `_mmio_va_next` bump-cursor `.bss` slot. Add a
-   `MAP_HUGE`-branch that returns `pa_base` unchanged (identity-VA fallback
-   for the boot huge-page window). No callers yet; module is dead code at
-   this step. Build turns green with zero behavior change.
+   (PML4[321]) and a `_mmio_va_next` bump-cursor `.bss` slot. No callers
+   yet; module is dead code at this step. Build turns green with zero
+   behavior change.
 
 2. **Add `platform_map_early_mmio`** in `src/kernel/boot/mmio_init.pdx` with
    the static three-row manifest above (HPET/xAPIC/IOAPIC). Call it from
    `kernel_main_64` immediately after `pat_init_this_cpu`
-   (`kernel_main.pdx` L138) and before the fb-console block at L157. On
-   PVH/`-kernel` boots the three static rows collide with the boot huge-page
-   map and take the "return pa_base" fast path — no behavior change; on
-   UEFI/T14, the ranges are mapped genuinely into PML4[321]. The MCFG row is
-   deferred to step 5.
+   (`kernel_main.pdx` L138) and before the fb-console block at L157. The
+   ranges are mapped into PML4[321]. The MCFG row is deferred to step 5.
 
 3. **Convert HPET first** (`src/kernel/core/time/hpet.pdx`): replace the
    hard-coded `0xFED00000` at L51 and elsewhere with a load from a new

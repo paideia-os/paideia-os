@@ -33,7 +33,9 @@ _pvh_entry:
     movl %eax, pml4 + 0
     movl $0,   pml4 + 4
 
-    # PDPT[0..3] = 1 GiB pages: PS | RW | P at 0/1/2/3 GiB
+    # PDPT[0..3] = 1 GiB pages: PS | RW | P at 0/1/2/3 GiB, write-back. AHCI, virtio and ACPI still reach their memory
+    # here, so it stays; a device range the kernel maps UC or WC is first retyped here to match (identity_retype in
+    # core/mm/mmio_map.pdx), since the SDM leaves a page mapped with two memory types undefined.
     movl $0x00000083, pdpt + 0
     movl $0,          pdpt + 4
     movl $0x40000083, pdpt + 8

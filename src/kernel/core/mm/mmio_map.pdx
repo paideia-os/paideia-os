@@ -1,292 +1,370 @@
-// src/kernel/core/mm/mmio_map.pdx — boot-mmio-mapping step 1
-//
-// platform_mmio_map(pa_base, size, cache_type) -> kernel_va
-//
-// Generalization of fb_map_lfb (src/kernel/core/drivers/fb_map.pdx L159 ff.)
-// for device MMIO windows. Reserves PML4[321] = 0xFFFF_A800_0000_0000 as the
-// device-MMIO higher-half window (adjacent to the framebuffer window at
-// PML4[320] and disjoint from the R25+ physmap window at PML4[384+]).
-//
-// Design memo: design/kernel/boot-mmio-mapping.md
-//
-// ==============================================================================
-// Purpose
-// ==============================================================================
-//
-// The boot identity map installed by src/kernel/boot/boot_stub.S covers [0, 4 GiB) with
-// four 1-GiB huge pages. Every driver that touches MMIO in that window today
-// works only by the accident of the huge-page overlap; anything above 4 GiB
-// (routine on real hardware) is unmapped. This primitive lets a driver ask
-// the mapper for a kernel VA for an arbitrary [pa, pa+size) range, with the
-// right PAT-derived cacheability.
-//
-// The MAP_HUGE branch handles the identity-map overlap gracefully: when
-// aspace_map descends into a boot 1-GiB huge page it returns MAP_HUGE
-// (0xFFFFFFFD) rather than clobbering the huge-page mapping. In that case
-// the caller can use the identity VA (which is exactly pa_base) — this
-// keeps existing drivers whose base constants already land inside the boot
-// identity window (HPET/APIC/IOAPIC on QEMU q35) working with no code change
-// until they are converted to the higher-half VA the mapper hands back on
-// real hardware.
-//
-// ==============================================================================
-// VA-window selection: 0xFFFF_A800_0000_0000 (PML4[321])
-// ==============================================================================
-//
-//   0xFFFF_A800_0000_0000 >> 39 & 0x1FF = 0x141 = 321
-//
-// PML4 layout snapshot (see src/kernel/core/drivers/fb_map.pdx L36 ff.):
-//   PML4[256]        KERNEL_VMA_BASE alias (kernel image + heap + IST)
-//   PML4[257..320)   unused
-//   PML4[320]        framebuffer (FB_MAP_VA_BASE) — reserved by R23.M1
-//   PML4[321]        device MMIO (this module) — reserved here
-//   PML4[322..384)   unused
-//   PML4[384+]       reserved for R25+ physmap window
-//
-// PML4[321] is unclaimed by any current or planned kernel VA consumer.
-//
-// ==============================================================================
-// PAT selector encoding
-// ==============================================================================
-//
-// PAT slot index = (PAT<<2 | PCD<<1 | PWT), 3 bits per PTE. See
-// src/kernel/core/mm/pat.pdx for the IA32_PAT programming. Slot layout
-// post-pat_init_this_cpu:
-//   slot 0 = WB   slot 1 = WT   slot 2 = UC-  slot 3 = UC
-//   slot 4 = WC   slot 5 = WT   slot 6 = UC-  slot 7 = UC
-//
-// This module exposes two cache types:
-//   MMIO_UC = 0 -> flags = 0x8000_0000_0000_0012
-//                   NX (bit 63) | PCD (bit 4) | RW (bit 1)
-//                   PAT index = (PAT<<2 | PCD<<1 | PWT) = (0<<2 | 1<<1 | 0) = 2
-//                   -> slot 2 = UC- (uncacheable, MTRR-overridable). Practical
-//                      MMIO semantics on every target: strict UC ordering.
-//   MMIO_WC = 1 -> flags = 0x8000_0000_0000_0082
-//                   NX (bit 63) | PAT (bit 7) | RW (bit 1)
-//                   PAT index = (1<<2 | 0<<1 | 0) = 4 -> slot 4 = WC
-//                   (matches fb_map_lfb's WC selector, see fb_map.pdx L139).
-//
-// PRESENT (bit 0) is added by aspace_map itself (see aspace_map.pdx line
-// where `or rax, 1` runs before storing the leaf PTE).
-//
-// ==============================================================================
-// Register discipline
-// ==============================================================================
-//
-// aspace_map takes 4 args (RDI, RSI, RDX, RCX) and clobbers RAX + caller-save
-// regs. State that survives across the call lives in callee-save registers.
-//
-// 5-push prologue (rbx, r12, r13, r14, r15) — from entry rsp%16==8, five
-// pushes land rsp%16 == 0 so nested aspace_map calls see the required 16-byte
-// alignment.  Mirrors fb_map_lfb's discipline exactly.
-//
-//   rbx = pa_cursor      (advances by 4096 per page mapped)
-//   r12 = va_cursor      (advances by 4096 per page mapped)
-//   r13 = remaining      (bytes left to map)
-//   r14 = flags          (immutable across the loop)
-//   r15 = start_va       (saved for return; immutable across the loop)
-//
-// The "first iteration" detector for the MAP_HUGE fallback is
-// (r12 == r15) — va_cursor still equals start_va because no page has yet
-// been advanced. This is why start_va is saved in r15 rather than derived
-// from r12 at the end.
-//
-// ==============================================================================
-// Return contract
-// ==============================================================================
-//
-//   size == 0                      -> return start_va (nothing mapped)
-//   aspace_map returns MAP_HUGE
-//     on the first iteration       -> return pa_base (identity-VA fallback)
-//   aspace_map returns any other
-//     non-zero (MAP_OOM, MAP_OVERLAP,
-//     MAP_HUGE mid-way)            -> return 0
-//   success (all pages mapped)     -> return start_va and publish
-//                                     _mmio_va_next += size
-//
-// Counters (_mmio_map_stats):
-//   [0] hits           bumped once per successful non-identity map
-//   [1] huge_fallback  bumped once per identity-VA fallback
-//   [2] aspace_fail    bumped once per aspace_map non-MAP_HUGE failure
-//   [3] total_bytes    accumulated bytes mapped in higher-half window
-//
-// ==============================================================================
-// Instruction floor
-// ==============================================================================
-//
-// - mov r64, imm64        (movabs; kpti.pdx / fb_map precedent)
-// - mov r64, imm32        (paideia-as v0.11.0 baseline)
-// - mov r64, [rip + sym]  (RIP-rel load; kpti.pdx / fb_map precedent)
-// - lea r64, [rip + sym]  (R11 encoder)
-// - cmp / je / jne / jbe / jmp (R11 flow control)
-// - add / sub r64, imm32  (R11 arith)
-// - call rel32            (R11 encoder)
+// Device mappings (design/kernel/boot-mmio-mapping.md). platform_mmio_map maps device registers UC- and fb_map_lfb
+// (core/drivers/fb_map.pdx) maps every framebuffer WC, both through mmio_map_typed into the window at MMIO_VA_BASE.
+// The boot identity map also covers [0, 4 GiB) write-back, and the SDM leaves a page mapped with two memory types
+// undefined (vol. 3, 11.12.4), so mmio_map_typed first gives the range's identity pages its own type.
 
 module MmioMap = structure {
 
-  // Cache-type enum.
-  pub let MMIO_UC : u64 = 0
-  pub let MMIO_WC : u64 = 1
+  pub let MMIO_UC : u64 = 0                          // platform_mmio_map's one cache type
+  pub let MMIO_VA_BASE : u64 = 0xFFFFA80000000000    // PML4[321]
+  pub let IDENTITY_SPLIT_ONLY : u64 = 8              // identity_retype: split around the range, keep every type
 
-  // Higher-half VA base for device MMIO — PML4[321]. See selection rationale
-  // above.
-  pub let MMIO_VA_BASE : u64 = 0xFFFFA80000000000
-
-  pub let MMIO_MAP_PAGE_BYTES : u64 = 4096
-
-  // Bump-cursor for the MMIO VA window. Zero-initialized; lazy-initialized
-  // to MMIO_VA_BASE on first entry so the .data footprint stays clean and
-  // the initialization point is observable in a single place.
+  // Zero until the first map, which starts it at MMIO_VA_BASE.
   let mut _mmio_va_next : u64 = 0
 
-  // Observability counters. See "Counters" comment above for the layout.
-  let mut _mmio_map_stats : [u64; 4] = [0; 4]
+  // [0] maps, [1] failed maps, [2] bytes mapped.
+  let mut _mmio_map_stats : [u64; 3] = [0; 3]
 
-  // ==========================================================================
-  // platform_mmio_map(pa_base, size, cache_type) -> kernel_va
-  // ==========================================================================
-  //
-  // Iterate the physical range in 4 KiB chunks; call aspace_map per page
-  // against the kernel PML4. On MAP_HUGE on the first iteration, return
-  // pa_base as an identity-VA fallback (the boot huge-page identity map
-  // already covers this range writably; the caller can dereference pa_base
-  // directly). Any other non-zero return from aspace_map is treated as a
-  // hard failure and the wrapper returns 0.
-  //
-  // Prereqs (caller-enforced):
-  //   - pat_init_this_cpu already ran on this CPU.
-  //   - _kernel_pml4_pa is populated (post-boot; always true).
-  //   - pa_base is 4 KiB-aligned.
-  // ==========================================================================
+  // platform_mmio_map(pa_base, size, cache_type) -> kernel VA, or 0. pa_base is page-aligned.
   pub let platform_mmio_map : (u64, u64, u64) -> u64 !{mem, sysreg} @{boot} =
     fn (pa_base: u64) (size: u64) (cache_type: u64) -> unsafe {
       effects: { mem, sysreg },
       capabilities: { boot },
-      justification: "Maps device MMIO [pa_base, pa_base+size) page by page into the MMIO_VA_BASE window with the PAT flags cache_type selects (design/kernel/boot-mmio-mapping.md). MAP_HUGE on the first page returns pa_base, which the boot identity map already covers; other aspace_map failures return 0.",
+      justification: "Device registers are UC-. Write-combining is for framebuffers, which fb_map_lfb maps, so any other cache_type is refused rather than given a second WC path.",
+      block: {
+        cmp rdx, 0;                               // MMIO_UC
+        jne pmm_refuse;
+        mov rdx, 2;                               // PAT_IDX_UC_MINUS
+        sub rsp, 8;
+        call mmio_map_typed;
+        add rsp, 8;
+        ret;
+      pmm_refuse:
+        xor rax, rax;
+        ret
+      }
+    }
+
+  // mmio_map_typed(pa, size, pat) -> kernel VA, or 0: maps [pa, pa+size) page by page with memory type pat (PAT_IDX_*)
+  // after retyping its identity alias. Only platform_mmio_map and fb_map_lfb call it (confine.tsv), before any AP is up.
+  pub let mmio_map_typed : (u64, u64, u64) -> u64 !{mem, sysreg} @{boot} =
+    fn (pa: u64) (size: u64) (pat: u64) -> unsafe {
+      effects: { mem, sysreg },
+      capabilities: { boot },
+      justification: "Splitting and retyping are flushed separately: between them the TLB may hold a large and a small translation of one page, which must not differ in type. The flushes reach only this CPU, so it refuses once an AP is up. rbx = PA, r12 = VA, r13 = bytes left, r14 = pat then PTE flags, r15 = first VA.",
       block: {
         push rbx;
         push r12;
         push r13;
         push r14;
         push r15;
+        mov rbx, rdi;
+        mov r13, rsi;
+        mov r14, rdx;
+        mov rax, [rip + _cpu_online_mask];
+        shr rax, 1;                               // bit 0 is the BSP
+        cmp rax, 0;
+        jne mmt_fail;
 
-        // ------------------------------------------------------------------
-        // Prologue: lazily initialize _mmio_va_next, snapshot start_va,
-        // select flags word.
-        // ------------------------------------------------------------------
+        mov rdi, [rip + _kernel_pml4_pa];
+        mov rsi, rbx;
+        mov rdx, r13;
+        mov rcx, 8;                               // IDENTITY_SPLIT_ONLY
+        call identity_retype;
+        mov rcx, 0xFFFFFFFE;                      // MAP_OOM
+        cmp rax, rcx;
+        je  mmt_fail;
+        cmp rax, 0;
+        je  mmt_retype;
+        call tlb_flush_local;
+      mmt_retype:
+        mov rdi, [rip + _kernel_pml4_pa];
+        mov rsi, rbx;
+        mov rdx, r13;
+        mov rcx, r14;
+        call identity_retype;                     // pass 1 made every split, so no MAP_OOM here
+        cmp rax, 0;
+        je  mmt_flags;
+        call tlb_flush_local;
+        call cache_flush_local;                   // after the TLB flush, so no old translation refills a line
 
-        // Snapshot _mmio_va_next; if 0, initialize to MMIO_VA_BASE.
+      mmt_flags:
+        mov rax, r14;                             // NX | RW | PWT (bit 3), PCD (bit 4), PAT (bit 7) of pat
+        and rax, 3;
+        shl rax, 3;
+        and r14, 4;
+        shl r14, 5;
+        or  r14, rax;
+        mov rax, 0x8000000000000002;
+        or  r14, rax;
+
         mov r15, [rip + _mmio_va_next];
         cmp r15, 0;
-        jne mmio_pm_va_ok;
+        jne mmt_va_ok;
         mov r15, 0xFFFFA80000000000;              // MMIO_VA_BASE
-      mmio_pm_va_ok:
+      mmt_va_ok:
+        mov r12, r15;
 
-        // Initialize cursors.
-        mov rbx, rdi;                             // pa_cursor = pa_base
-        mov r12, r15;                             // va_cursor = start_va
-        mov r13, rsi;                             // remaining = size
-
-        // Select flags word from cache_type (rdx).
-        //   MMIO_UC (0) -> 0x8000_0000_0000_0012  (NX | PCD | RW)
-        //   MMIO_WC (1) -> 0x8000_0000_0000_0082  (NX | PAT | RW)
-        mov r14, 0x8000000000000012;              // default UC
-        cmp rdx, 1;
-        jne mmio_pm_flags_ok;
-        mov r14, 0x8000000000000082;              // WC
-      mmio_pm_flags_ok:
-
-      mmio_pm_loop:
-        // Terminator: remaining <= 0.
+      mmt_loop:
         cmp r13, 0;
-        jbe mmio_pm_done;
-
-        // Map one page.
-        //   rdi = _kernel_pml4_pa
-        //   rsi = va_cursor
-        //   rdx = pa_cursor + KERNEL_VMA_BASE (aspace_map's #652 leaf-PTE
-        //         kludge unconditionally subtracts KERNEL_VMA_BASE from
-        //         paddr, treating it as a phys_alloc-returned kernel VA;
-        //         pre-adding it yields the genuine hardware PA in the PTE)
-        //   rcx = flags
+        je  mmt_done;
         mov rdi, [rip + _kernel_pml4_pa];
         mov rsi, r12;
-        mov rdx, rbx;
-        mov rax, 0xFFFF800000000000;              // KERNEL_VMA_BASE
-        add rdx, rax;
+        mov rdx, 0xFFFF800000000000;              // aspace_map takes KERNEL_VMA_BASE + PA
+        add rdx, rbx;
         mov rcx, r14;
         call aspace_map;
-
-        // 0 -> success, advance and loop.
         cmp rax, 0;
-        je mmio_pm_advance;
-
-        // Non-zero: classify MAP_HUGE vs other failure.
-        mov rcx, 0xFFFFFFFD;                      // MAP_HUGE
-        cmp rax, rcx;
-        jne mmio_pm_fail;
-
-        // MAP_HUGE. Only accept on the first iteration (va_cursor still
-        // equals start_va — no page has advanced). Mid-way MAP_HUGE means
-        // a range straddles a huge-page boundary partway in, which is not
-        // a shape any firmware-fixed window produces; treat as failure.
-        cmp r12, r15;
-        jne mmio_pm_fail;
-
-        // Bump huge_fallback counter: _mmio_map_stats[1] += 1.
-        lea rcx, [rip + _mmio_map_stats];
-        mov rax, [rcx + 8];
-        add rax, 1;
-        mov [rcx + 8], rax;
-
-        // Return pa_base (identity-VA fallback). rbx still equals pa_base
-        // because we have not advanced.
-        mov rax, rbx;
-        jmp mmio_pm_epilogue;
-
-      mmio_pm_advance:
+        jne mmt_fail;
         add rbx, 4096;
         add r12, 4096;
         cmp r13, 4096;                            // a partial last page is mapped whole
-        jbe mmio_pm_done;
+        jbe mmt_done;
         sub r13, 4096;
-        jmp mmio_pm_loop;
+        jmp mmt_loop;
 
-      mmio_pm_done:
-        // Publish new va_next (r12 = next-available VA).
+      mmt_done:
         mov [rip + _mmio_va_next], r12;
-
-        // hits++: _mmio_map_stats[0] += 1.
         lea rcx, [rip + _mmio_map_stats];
         mov rax, [rcx + 0];
         add rax, 1;
         mov [rcx + 0], rax;
-
-        // total_bytes += (r12 - r15).
         mov rax, r12;
         sub rax, r15;
-        mov rdx, [rcx + 24];
+        mov rdx, [rcx + 16];
         add rdx, rax;
-        mov [rcx + 24], rdx;
-
-        // Return start_va.
+        mov [rcx + 16], rdx;
         mov rax, r15;
-        jmp mmio_pm_epilogue;
+        jmp mmt_out;
 
-      mmio_pm_fail:
-        // aspace_fail++: _mmio_map_stats[2] += 1.
+      mmt_fail:
         lea rcx, [rip + _mmio_map_stats];
-        mov rax, [rcx + 16];
+        mov rax, [rcx + 8];
         add rax, 1;
-        mov [rcx + 16], rax;
+        mov [rcx + 8], rax;
         xor rax, rax;
-        // Fall through to epilogue.
 
-      mmio_pm_epilogue:
+      mmt_out:
         pop r15;
         pop r14;
         pop r13;
         pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // identity_retype(root, pa, size, pat) -> identity entries changed, or MAP_OOM (0xFFFFFFFE).
+  // Gives every page of [pa, pa+size) that root's PML4[0] identity-maps the type pat (PAT_IDX_*, or
+  // IDENTITY_SPLIT_ONLY), splitting 1 GiB and 2 MiB pages so nothing outside the range changes. PML4[256] aliases
+  // the same PDPT. Pages above the identity map are skipped. The caller flushes the TLB.
+  pub let identity_retype : (u64, u64, u64, u64) -> u64 !{mem} @{} =
+    fn (root: u64) (pa: u64) (size: u64) (pat: u64) -> unsafe {
+      effects: { mem },
+      capabilities: {},
+      justification: "A split copies the large page's frame and flags into all 512 new entries, so it changes no translation by itself. Tables are reached at KERNEL_VMA_BASE + PA, as aspace_map reaches them. rbx = PDPT, r12 = cursor, r13 = end, r14/r15 = small/large cache bits, rbp = count.",
+      block: {
+        push rbx;
+        push rbp;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        sub rsp, 24;                              // [rsp] the entry being split; [rsp+8], [rsp+16] small, large keep masks
+        xor rbp, rbp;
+        cmp rdi, 0;
+        je  idr_done;
+        mov rax, [rdi];                           // PML4[0]
+        mov r10, rax;
+        and r10, 1;
+        cmp r10, 0;
+        je  idr_done;
+        mov r10, 0x000FFFFFFFFFF000;
+        and rax, r10;
+        mov r10, 0xFFFF800000000000;              // KERNEL_VMA_BASE
+        add rax, r10;
+        mov rbx, rax;
+
+        mov r12, rsi;
+        shr r12, 12;
+        shl r12, 12;
+        mov r13, rsi;
+        add r13, rdx;
+        add r13, 4095;
+        shr r13, 12;
+        shl r13, 12;
+
+        // A level's cache bits are PWT (3), PCD (4) and PAT (7 in a 4 KiB entry, 12 in a large one).
+        mov rax, 0xFFFFFFFFFFFFFFFF;
+        mov [rsp + 8], rax;
+        mov [rsp + 16], rax;
+        xor r14, r14;
+        xor r15, r15;
+        cmp rcx, 8;                               // IDENTITY_SPLIT_ONLY
+        jae idr_loop;
+        mov r14, rcx;
+        and r14, 3;
+        shl r14, 3;
+        mov r15, r14;
+        mov rax, rcx;
+        and rax, 4;
+        shl rax, 5;
+        or  r14, rax;
+        shl rax, 5;
+        or  r15, rax;
+        mov rax, 0xFFFFFFFFFFFFFF67;              // ~(PWT | PCD | PAT7)
+        mov [rsp + 8], rax;
+        mov rax, 0xFFFFFFFFFFFFEFE7;              // ~(PWT | PCD | PAT12)
+        mov [rsp + 16], rax;
+
+      idr_loop:
+        cmp r12, r13;
+        jae idr_done;
+        mov rax, r12;
+        shr rax, 30;
+        cmp rax, 512;
+        jae idr_done;                             // past PML4[0]
+        lea rdi, [rbx + rax*8];
+        mov rax, [rdi];
+        mov rcx, rax;
+        and rcx, 1;
+        cmp rcx, 0;
+        je  idr_next_1g;
+        mov rcx, rax;
+        and rcx, 0x80;                            // PS
+        cmp rcx, 0;
+        je  idr_pd;
+        mov rcx, r12;
+        and rcx, 0x3FFFFFFF;
+        cmp rcx, 0;
+        jne idr_split_1g;
+        mov rcx, r13;
+        sub rcx, r12;
+        cmp rcx, 0x40000000;
+        jb  idr_split_1g;
+        mov rcx, [rsp + 16];
+        and rcx, rax;
+        or  rcx, r15;
+        add r12, 0x40000000;
+        jmp idr_store;
+      idr_next_1g:
+        shr r12, 30;
+        add r12, 1;
+        shl r12, 30;
+        jmp idr_loop;
+      idr_split_1g:
+        mov [rsp + 0], rdi;
+        mov rdi, 0;
+        call phys_alloc;
+        cmp rax, 0;
+        je  idr_oom;
+        mov rdi, [rsp + 0];
+        mov rdx, [rdi];
+        mov r8, 0x8000000000001FFF;               // NX, PAT, PS and the low flags carry over
+        and r8, rdx;
+        mov r9, 0x000FFFFFC0000000;
+        and r9, rdx;
+        or  r9, r8;
+        mov r10, 0x200000;
+        jmp idr_fill;
+
+      idr_pd:
+        mov r10, 0x000FFFFFFFFFF000;
+        and rax, r10;
+        mov r10, 0xFFFF800000000000;              // KERNEL_VMA_BASE
+        add rax, r10;
+        mov rcx, r12;
+        shr rcx, 21;
+        and rcx, 0x1FF;
+        lea rdi, [rax + rcx*8];
+        mov rax, [rdi];
+        mov rcx, rax;
+        and rcx, 1;
+        cmp rcx, 0;
+        je  idr_next_2m;
+        mov rcx, rax;
+        and rcx, 0x80;                            // PS
+        cmp rcx, 0;
+        je  idr_pt;
+        mov rcx, r12;
+        and rcx, 0x1FFFFF;
+        cmp rcx, 0;
+        jne idr_split_2m;
+        mov rcx, r13;
+        sub rcx, r12;
+        cmp rcx, 0x200000;
+        jb  idr_split_2m;
+        mov rcx, [rsp + 16];
+        and rcx, rax;
+        or  rcx, r15;
+        add r12, 0x200000;
+        jmp idr_store;
+      idr_next_2m:
+        shr r12, 21;
+        add r12, 1;
+        shl r12, 21;
+        jmp idr_loop;
+      idr_split_2m:
+        mov [rsp + 0], rdi;
+        mov rdi, 0;
+        call phys_alloc;
+        cmp rax, 0;
+        je  idr_oom;
+        mov rdi, [rsp + 0];
+        mov rdx, [rdi];
+        mov r8, 0x800000000000017F;               // NX and the low flags, less PS
+        and r8, rdx;
+        mov r9, rdx;
+        shr r9, 5;
+        and r9, 0x80;                             // PAT moves from bit 12 to bit 7
+        or  r8, r9;
+        mov r9, 0x000FFFFFFFE00000;
+        and r9, rdx;
+        or  r9, r8;
+        mov r10, 0x1000;
+
+      idr_fill:
+        xor rcx, rcx;
+      idr_fill_next:
+        mov [rax + rcx*8], r9;
+        add r9, r10;
+        add rcx, 1;
+        cmp rcx, 512;
+        jb  idr_fill_next;
+        mov r8, 0xFFFF800000000000;               // KERNEL_VMA_BASE
+        sub rax, r8;
+        and rdx, 7;                               // P, RW, US
+        or  rax, rdx;
+        mov [rdi], rax;
+        add rbp, 1;
+        jmp idr_loop;
+
+      idr_pt:
+        mov r10, 0x000FFFFFFFFFF000;
+        and rax, r10;
+        mov r10, 0xFFFF800000000000;              // KERNEL_VMA_BASE
+        add rax, r10;
+        mov rcx, r12;
+        shr rcx, 12;
+        and rcx, 0x1FF;
+        lea rdi, [rax + rcx*8];
+        mov rax, [rdi];
+        add r12, 0x1000;
+        mov rcx, rax;
+        and rcx, 1;
+        cmp rcx, 0;
+        je  idr_loop;
+        mov rcx, [rsp + 8];
+        and rcx, rax;
+        or  rcx, r14;
+
+      idr_store:
+        cmp rcx, rax;
+        je  idr_loop;
+        mov [rdi], rcx;
+        add rbp, 1;
+        jmp idr_loop;
+
+      idr_oom:
+        mov rbp, 0xFFFFFFFE;                      // MAP_OOM
+      idr_done:
+        mov rax, rbp;
+        add rsp, 24;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbp;
         pop rbx;
         ret
       }
