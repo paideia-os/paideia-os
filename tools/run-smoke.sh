@@ -7,10 +7,10 @@
 #   --with-disk  add the pdxb and q35 profiles (persistent PDXB image at DISK_IMAGE_PATH)
 #   --wipe       re-mkfs the PDXB image before booting
 #   --print-cmd  print build, setup, timeout, checks and the QEMU command; run nothing
-#   --lint       validate modes.tsv and blocked.tsv; --self-test also proves each rule rejects a planted row
+#   --lint       validate modes.tsv, blocked.tsv and absent.tsv; --self-test also proves each rule rejects a planted row
 #
 # A mode listed in tools/smoke/blocked.tsv waits on an open issue: it exits 77 without booting
-# unless SMOKE_RUN_BLOCKED=1.
+# unless SMOKE_RUN_BLOCKED=1. Text tools/smoke/absent.tsv forbids for a mode fails it wherever it occurs in the log.
 # Environment: SMOKE_SKIP_BUILD=1 (caller built), SMOKE_FULL_TIMEOUT=1 (no early stop),
 #   SMOKE_TIMEOUT_SCALE (1), SMOKE_MEM_MB (256), SMOKE_LOG_DIR (build/smoke), DISK_IMAGE_PATH,
 #   PDXB_IMAGE_SIZE_MIB (128), RELEASE_LINE_BUDGET (40), SMOKE_INJECT_EARLY=1 (uart/shell: inject at
@@ -22,6 +22,7 @@ set -uo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 MODES_TSV="${REPO_ROOT}/tools/smoke/modes.tsv"
 BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
+ABSENT_TSV="${REPO_ROOT}/tools/smoke/absent.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
@@ -37,6 +38,9 @@ keys_of() { printf '%b' "$1" | python3 -I "${REPO_ROOT}/tools/smoke/ps2-type.py"
 
 # Prints "issue<TAB>reason" when blocked.tsv blocks MODE.
 blocked_row() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m {print $2 "\t" $3}' "${BLOCKED_TSV}"; }
+
+# Prints the texts absent.tsv forbids in MODE's log, one per line.
+absent_texts() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m {print $2}' "${ABSENT_TSV}"; }
 
 # lint_table FILE: one message per broken row on stderr; returns 1 if any.
 lint_table() {
@@ -148,6 +152,37 @@ lint_blocked() {
     return "${bad}"
 }
 
+# lint_absent FILE [MODES]: each row forbids one text in the log of one non-seq mode of MODES that no golden of
+# that mode requires.
+lint_absent() {
+    local file="$1" modes="${2:-${MODES_TSV}}" bad=0 n=0 line mode text row g key
+    local -A seen=()
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        n=$((n + 1))
+        [[ -z "${line}" || "${line}" == \#* ]] && continue
+        if [[ "$(awk -F'\t' '{print NF}' <<< "${line}")" -ne 2 || "${line}" == *$'\t' || "${line}" == $'\t'* ]]; then
+            echo "absent.tsv:${n}: want two non-empty tab-separated columns" >&2; bad=1; continue
+        fi
+        IFS=$'\t' read -r mode text <<< "${line}"
+        row="$(mode_row "${mode}" "${modes}")"
+        if [[ -z "${row}" ]]; then
+            echo "absent.tsv:${n}: ${mode} is not a mode" >&2; bad=1
+        elif [[ "$(cut -f2 <<< "${row}")" == seq ]]; then
+            echo "absent.tsv:${n}: forbid the text in the children of seq row ${mode}, not the row" >&2; bad=1
+        else
+            for g in $(cut -f4 <<< "${row}"); do
+                if grep -Fq -- "${text}" "${REPO_ROOT}/tests/${g}" 2>/dev/null; then
+                    echo "absent.tsv:${n}: tests/${g} requires the text this row forbids in ${mode}" >&2; bad=1
+                fi
+            done
+        fi
+        key="${mode}"$'\t'"${text}"
+        [[ -z "${seen["${key}"]:-}" ]] || { echo "absent.tsv:${n}: duplicate row" >&2; bad=1; }
+        seen["${key}"]=1
+    done < "${file}"
+    return "${bad}"
+}
+
 # Each planted row breaks one lint rule; lint must reject every one and accept the real tables.
 lint_self_test() {
     local tmp row fails=0 seq_mode
@@ -196,8 +231,18 @@ lint_self_test() {
         "${seq_mode}"$'\t#1\treason'
         $'boot_min\t#1\treason\nboot_min\t#2\treason'
     )
-    if ! lint_table "${MODES_TSV}" || ! lint_blocked "${BLOCKED_TSV}"; then
-        echo "lint self-test: FAIL (the real modes.tsv or blocked.tsv does not lint clean)" >&2; fails=1
+    local required
+    required="$(grep -m1 -v '^[[:space:]]*$' "${REPO_ROOT}/tests/$(mode_row boot_min | cut -f4 | cut -d' ' -f1)")"
+    local -a planted_absent=(
+        $'no_such_mode\tX'
+        'boot_min'
+        $'boot_min\t'
+        "${seq_mode}"$'\tX'
+        $'boot_min\tX\nboot_min\tX'
+        "boot_min"$'\t'"${required#\~}"
+    )
+    if ! lint_table "${MODES_TSV}" || ! lint_blocked "${BLOCKED_TSV}" || ! lint_absent "${ABSENT_TSV}"; then
+        echo "lint self-test: FAIL (the real modes.tsv, blocked.tsv or absent.tsv does not lint clean)" >&2; fails=1
     fi
     for row in "${planted[@]}"; do
         { cat "${MODES_TSV}"; printf '%s\n' "${row}"; } > "${tmp}"
@@ -211,8 +256,14 @@ lint_self_test() {
             echo "lint self-test: FAIL (accepted planted blocked.tsv row: ${row//$'\t'/ | })" >&2; fails=1
         fi
     done
+    for row in "${planted_absent[@]}"; do
+        { cat "${ABSENT_TSV}"; printf '%s\n' "${row}"; } > "${tmp}"
+        if lint_absent "${tmp}" 2>/dev/null; then
+            echo "lint self-test: FAIL (accepted planted absent.tsv row: ${row//$'\t'/ | })" >&2; fails=1
+        fi
+    done
     rm -f "${tmp}"
-    (( fails == 0 )) && echo "lint self-test: PASS ($(( ${#planted[@]} + ${#planted_blocked[@]} )) planted rows rejected; modes.tsv and blocked.tsv clean)"
+    (( fails == 0 )) && echo "lint self-test: PASS ($(( ${#planted[@]} + ${#planted_blocked[@]} + ${#planted_absent[@]} )) planted rows rejected; modes.tsv, blocked.tsv and absent.tsv clean)"
     return "${fails}"
 }
 
@@ -275,6 +326,20 @@ release_checks() {
         return 1
     fi
     echo "smoke: release-mode gates passed (lines=${lines}, budget=${budget}, no round tags or klog lines)"
+}
+
+# absent_checks: none of the texts absent.tsv forbids for this mode occurs in LOG.
+absent_checks() {
+    local text bad=0
+    while IFS= read -r text; do
+        if grep -aFq -- "${text}" "${LOG}"; then
+            echo "smoke: ${MODE} log contains '${text}', which tools/smoke/absent.tsv forbids" >&2
+            grep -aFnm 3 -- "${text}" "${LOG}" >&2
+            bad=1
+        fi
+    done <<< "${ABSENT}"
+    (( bad )) || echo "smoke: absent-text check passed ($(wc -l <<< "${ABSENT}") texts)"
+    return "${bad}"
 }
 
 # Writer half of the uart FIFO: wait for the readiness marker, then inject and hold the pipe open.
@@ -350,7 +415,8 @@ while [[ $# -gt 0 ]]; do
                                       for (i = 1; i <= n && s == ""; i++) if (c[i] in b) s = "blocked " b[c[i]] }
                                   printf "%-34s %-20s %-4s %s\n", $1, $2, $3, s }' "${BLOCKED_TSV}" "${MODES_TSV}"
                 exit 0 ;;
-        --lint) if [[ "${2:-}" == "--self-test" ]]; then lint_self_test; else lint_table "${MODES_TSV}" && lint_blocked "${BLOCKED_TSV}"; fi
+        --lint) if [[ "${2:-}" == "--self-test" ]]; then lint_self_test
+                else lint_table "${MODES_TSV}" && lint_blocked "${BLOCKED_TSV}" && lint_absent "${ABSENT_TSV}"; fi
                 exit $? ;;
         -h|--help) usage; exit 0 ;;
         -*) echo "smoke: unknown flag $1" >&2; usage >&2; exit 2 ;;
@@ -412,11 +478,13 @@ QEMU_MEM_MB="${SMOKE_MEM_MB:-256}"
 
 BUILD_STEP=build
 [[ -n "${SMOKE_SKIP_BUILD:-}" ]] && BUILD_STEP=skip
+ABSENT="$(absent_texts "${MODE}")"
 
 # The verdict needs the whole run when the disk must see a clean umount, the release
-# line budget must see the full log, or QEMU must exit by itself.
+# line budget or an absent text must see the full log, or QEMU must exit by itself.
 EARLY_STOP=1
-if [[ "${SMOKE_FULL_TIMEOUT:-0}" == "1" ]] || has release || has pdxb || has pdxb-fresh || has exits; then EARLY_STOP=0; fi
+if [[ "${SMOKE_FULL_TIMEOUT:-0}" == "1" ]] || has release || has pdxb || has pdxb-fresh || has exits \
+    || [[ -n "${ABSENT}" ]]; then EARLY_STOP=0; fi
 
 SERIAL="file:${LOG}"
 if has uart || has shell; then
@@ -472,6 +540,7 @@ if (( PRINT )); then
     echo "timeout: ${TIMEOUT}"
     echo "early:   $( (( EARLY_STOP )) && echo on || echo off)"
     echo "check:   ${CHECK}"
+    if [[ -n "${ABSENT}" ]]; then while IFS= read -r t; do echo "absent:  ${t}"; done <<< "${ABSENT}"; fi
     (( ${#MKFS_ARGS[@]} )) && echo "setup:   PDXB_IMAGE_SIZE_MIB=${PDXB_IMAGE_SIZE_MIB:-128} tools/image/mkfs-pdxb.sh ${MKFS_ARGS[*]}"
     has nvme-blank && echo "setup:   dd 16 MiB of zeros into ${QEMU_NVME_IMG}"
     has responder && echo "setup:   PORT=5555 PAYLOAD=PONG HANG=${TIMEOUT} tools/smoke/net-smoke-httpd.sh"
@@ -636,5 +705,6 @@ if (( QEMU_RC != 0 && QEMU_RC != 124 )); then
 fi
 log_satisfied || exit 1
 echo "smoke: fingerprint check passed (all ${CHECKED_LINES} lines found in order)"
+if [[ -n "${ABSENT}" ]]; then absent_checks || exit 1; fi
 if has release; then release_checks || exit 1; fi
 exit 0

@@ -21,7 +21,7 @@ Secure-Boot / PKCS#7 Certificate-Table path. This document describes the
 | ES-D2 | Signature bytes are **all-zero** at R28 (dev-bypass) | Mirrors the R25.M5 PdxFS-lite superblock verify convention: proves the pipeline shape without the crypto substrate. Verifier accepts all-zero as "signed (dev-bypass)"; a non-zero sig field under R25.M5 fails verify (real crypto not yet scaffolded to consume it). |
 | ES-D3 | Verification runs **kernel-side, post-handoff** (`src/kernel/boot/verify_self.pdx`) | The stub is a 3-kilobyte merged translation unit under active flux; growing it with verify + UART logic would multiply the surface area of that file. The kernel already has UART and the boot_env_t handoff carries `image_base` / `image_size` — the verify code drops in naturally after `uefi_physmap_seed_alloc`. |
 | ES-D4 | Section RVAs are **fixed** (`VERIFY_SELF_PDXSGN_RVA` and its two siblings) — the verifier hardcodes them | Avoids a PE section-table walker in the kernel. They leave the stub room to grow; `sign-efi.sh` refuses a stub that reaches the first of them. |
-| ES-D5 | Enforcement is **log-only** at R28 (`VERIFY_SELF_ENFORCE = 0`) | R28 lands the pipeline; R33 flips enforcement on when the KEK-enrollment ceremony is complete. An unsigned image at R28 boots normally with a warning line; at R33 it will halt with a panic. |
+| ES-D5 | Enforcement is **log-only** at R28 (`VERIFY_SELF_ENFORCE = 0`) | R28 lands the pipeline; R33 flips enforcement on when the KEK-enrollment ceremony is complete. An unsigned image at R28 boots normally with a warning line, which the product image mutes; at R33 it is refused. |
 
 ---
 
@@ -183,8 +183,8 @@ in shape to `kernel_main_uefi`'s own banner print (16550D §3.4 THRE-poll
 
 ### R33 (Secure Boot enrollment + enforcement)
 - KEK / db enrollment ceremony (see `design/security/secure-boot.md` §3).
-- `VERIFY_SELF_ENFORCE` flips to `1`; unsigned image on the ESP causes
-  the kernel to halt at verify_self_unsigned with a red-line panic.
+- `VERIFY_SELF_ENFORCE` flips to `1`; an unsigned image on the ESP is refused:
+  `verify_self_unsigned_report` prints the refusal in both images and `kernel_main_uefi` halts.
 - PKCS#7 Certificate-Table wrap lands in parallel for UEFI Secure-Boot
   eligibility (see `pe-secure-boot-signing.md` §3).
 

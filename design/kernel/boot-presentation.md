@@ -50,7 +50,7 @@ Two klog policies, one per kernel image:
 
 - **RELEASE** (the klog policy of `kernel-product.elf`). `tools/build.sh`
   sets the `_kernel_build_mode` constant to 1 in that image's generated
-  `build/gen/kernel-product/klog_policy.pdx`. Two emit primitives gate
+  `build/gen/kernel-product/klog_policy.pdx`. Three emit primitives gate
   on that constant:
   - `klog_emit_core` still populates its ring buffer (so in-kernel
     dmesg + audit-bridge history stay complete) but skips the
@@ -58,6 +58,9 @@ Two klog policies, one per kernel image:
   - `uart_puts` fast-returns before touching the port. Every raw
     boot_stub fixture emit (`banner_msg`, `KPTI OK`, `SMP BRINGUP
     DONE`, …) is muted.
+  - `verify_self_puts`, which the UEFI path writes through before klog
+    exists, drops its progress lines. A refusal goes through
+    `verify_self_write` and reaches COM1 in both images.
   Whatever the `Present` module explicitly emits via `uart_putc`
   bypasses both gates and reaches the wire. That is the entire
   release-visible surface.
@@ -238,13 +241,14 @@ test rows and with the RELEASE policy, under QEMU and asserts:
 3. **No round / milestone identifiers** — `grep -E '\b(R[0-9]+|M[0-9]+-[0-9]+)\b'` returns nothing.
 4. **No klog lines** — no line starts with the klog timestamp column `[    s.uuuuuu] `.
 
-The mute lives in two primitives: `uart_puts` and `klog_ring_drain_to_uart`, which in release
+The mute lives in three primitives: `uart_puts`, `verify_self_puts` and `klog_ring_drain_to_uart`, which in release
 consumes the ring without sending it, so a later flush (power-off) cannot replay boot history.
 Boot witnesses that write raw bytes to COM1 (the beacon, tty echo, the TUI canvas) skip in release.
 
 Every build links both images, so no mode rebuilds or patches one. `boot_product`
 boots the same image through a shell session (`tests/product/shell-session.golden`);
-ring-3 output is not muted (§2).
+ring-3 output is not muted (§2). `boot_uefi_product` boots it under OVMF; its
+`tools/smoke/absent.tsv` rows fail the mode if a UEFI-path diagnostic reaches the log.
 
 Wired into `.githooks/pre-push` as an opt-in gate under
 `PAIDEIA_R49_RELEASE=1`; promotes to the default matrix after 5/5
