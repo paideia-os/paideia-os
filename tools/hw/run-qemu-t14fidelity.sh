@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Boots build/mvp/T14G4.img under OVMF on a QEMU machine shaped like the ThinkPad T14 G4 (q35, VT-d,
 # xHCI with the image as a USB stick and a USB keyboard, NVMe, HDA) and scores the serial log
-# against tests/expected-t14-fidelity.golden. Pre-flight for the hardware run in tools/hw/README.md:
-# the same golden, so a QEMU pass with a hardware failure isolates a real-hardware regression.
+# against tests/expected-t14-fidelity.golden, whose lines only the test kernel prints (tools/hw/README.md §1).
+# Pre-flight for the hardware run: the same golden, so a QEMU pass with a hardware failure isolates a
+# real-hardware regression.
 #
 # Usage: run-qemu-t14fidelity.sh [--wipe] [extra QEMU args...]   (--wipe recreates the NVMe image)
 # Env:   PAIDEIA_OVMF / PAIDEIA_OVMF_VARS (firmware; default: distro paths), PAIDEIA_T14_IMG,
@@ -25,14 +26,14 @@ WIPE=0 PASSTHROUGH=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --wipe)    WIPE=1; shift ;;
-        -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)         PASSTHROUGH+=("$1"); shift ;;
     esac
 done
 
 say() { echo "[t14-fidelity] $*"; }
 command -v qemu-system-x86_64 >/dev/null 2>&1 || { say "FAIL: qemu-system-x86_64 not installed" >&2; exit 2; }
-[[ -f "${IMG_PATH}" ]] || { say "FAIL: no image at ${IMG_PATH}; run: bash tools/image/mkimage.sh build --no-firmware" >&2; exit 2; }
+[[ -f "${IMG_PATH}" ]] || { say "FAIL: no image at ${IMG_PATH}; run: bash tools/image/mkimage.sh build --no-firmware --kernel=build/kernel.elf" >&2; exit 2; }
 [[ -f "${GOLDEN_PATH}" ]] || { say "FAIL: golden missing at ${GOLDEN_PATH}" >&2; exit 2; }
 
 mkdir -p "${BUILD_DIR}"

@@ -1,6 +1,6 @@
 # Splitting the test image from the product image
 
-**Status:** Open — #2828
+**Status:** Landed — #2828
 
 Every `kernel.elf` links and runs every witness. The product image must contain neither the witnesses nor a
 call to them, while the test image keeps today's boot output line for line, because goldens match it in order.
@@ -161,5 +161,7 @@ Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, p
    longer skips the ring-3 check. Modes: `boot_r14b_kpti`, `boot_r15_ring3`, `boot_r94_tcp_offbox`, `ksvc_tiers`.
 8. **The product image** (done): `tools/build/images.tsv`, the second link with gc and its canaries. `boot_release`
    boots it, `PAIDEIA_BUILD_MODE` is gone, and `boot_product` runs a shell session on it from a clean `cap_table`.
-9. **Shipping images use it**: `mkimage.sh` installs `kernel-product.elf`. Mode: `boot_uefi_ovmf`.
-   #2825 starts here.
+9. **Shipping images use it** (done): `mkimage.sh build` installs `kernel-product.elf`, `esp` keeps the test image,
+   and `--kernel` picks either. `boot_uefi_ovmf`'s golden needs lines only the test image prints, so
+   `boot_uefi_product` boots the product from its own ESP through `boot_product`'s session.
+   Modes: `boot_uefi_ovmf`, `boot_uefi_product`. #2825 starts here.

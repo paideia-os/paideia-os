@@ -38,7 +38,8 @@ hardening (R29–R40) or deferred (R41+).
 
 Before running the demo:
 
-1. **Image built.** `bash tools/image/mkimage.sh build --fw-dir=<dir>` completes clean and
+1. **Image built.** `bash tools/image/mkimage.sh build --fw-dir=<dir> --kernel=build/kernel.elf` (the test image: the
+   checks below read its klog lines) completes clean and
    produces `build/mvp/T14G4.img` (96 MiB). Verify:
    ```
    ls -la build/mvp/T14G4.img

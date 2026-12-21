@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 # T14 G4 Hardware-in-Loop Boot Capture
 
-**Status:** Partial — landed: `tools/hw/capture-t14-boot.sh` and its golden (158195c3); no T14 has been captured, and the stub does not load `kernel.elf`; open: #2831 (capture), #2858 (`kernel.elf`)
+**Status:** Partial — landed: `tools/hw/capture-t14-boot.sh` and its golden (158195c3); no T14 has been captured; open: #2831 (capture)
 **Scope:** Operator recipe for booting the `tools/image/mkimage.sh` USB image
 on a physical Lenovo ThinkPad T14 Gen 4 (Intel Raptor Lake-U), capturing
 serial output over a USB-TTL adapter, and asserting the boot chain
@@ -199,8 +199,8 @@ serial adapters plugged in, the T14 dock's adapter may appear at
 ## 4. Writing the USB stick
 
 The image is `build/mvp/T14G4.img` after
-`bash tools/image/mkimage.sh build --fw-dir=<path>` (or `--no-firmware` for
-a firmware-less dev-loop image).
+`bash tools/image/mkimage.sh build --fw-dir=<path> --kernel=build/kernel.elf` (or `--no-firmware` for
+a firmware-less dev-loop image). The golden needs the test image (`tools/hw/README.md` §1).
 
 ### 4.1 Identify the target block device (SAFETY-CRITICAL)
 
@@ -405,15 +405,14 @@ Lenovo splash is suppressed (some operators disable it), the F12
 window is even shorter — set boot order in SETUP per §7 instead.
 
 **`UEFI EBS OK` appears but `UEFI BRIDGE OK` does not.**  This
-is a paideia bug, not a wiring or BIOS issue, and every boot hits it
-today: the stub does not load `kernel.elf`
-([`esp-layout.md`](esp-layout.md) §1).
+is a paideia bug, not a wiring or BIOS issue: the kernel stopped between
+the stub's handoff and `kernel_main_64` (`src/kernel/kernel_main_uefi.pdx`).
 
 **`SHELL START` never appears; everything else does.**  Init
 successfully mounted the rootfs but shell fork/exec dropped a
 signal, or the rootfs `/bin/sh` binary is stale (image was built
 against a shell that no longer boots).  Re-run
-`bash tools/image/mkimage.sh build --fw-dir=<path>` on the dev box, re-dd
+`bash tools/image/mkimage.sh build --fw-dir=<path> --kernel=build/kernel.elf` on the dev box, re-dd
 the stick, retry.
 
 **FB CONSOLE OK missing.**  GOP LFB attach failed — Iris Xe GOP

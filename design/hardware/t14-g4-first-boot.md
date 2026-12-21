@@ -98,10 +98,9 @@ The tool should render nothing yet (T14 not booting). Do not close it.
 2. Cold-power the T14 G4 (fully off, then press power).
 3. When the ThinkPad logo appears, tap **F12** (Startup Boot Menu).
    Select the USB HDD entry matching the paideia stick.
-4. Firmware handoff → `\EFI\BOOT\BOOTX64.EFI` → `PAIDEIA.EFI` stub →
-   `kernel_main_uefi` starts writing to COM1. (The ESP carries
-   `/EFI/PAIDEIA/kernel.elf`, but the stub does not load it yet; see
-   `design/boot/esp-layout.md`.)
+4. Firmware handoff → `\EFI\BOOT\BOOTX64.EFI` → `PAIDEIA.EFI` stub, which loads
+   `/EFI/PAIDEIA/kernel.elf` (`design/boot/esp-layout.md` §8) → `kernel_main_uefi`
+   starts writing to COM1. `tools/hw/README.md` §1 says which kernel image the stick carries.
 
 If BIOS boot-order was correctly set in §3, F12 is unnecessary; the
 USB stick boots by default. F12 is the paranoia path for one-off
@@ -111,7 +110,7 @@ overrides.
 
 ## 6. Expected serial output
 
-Serial capture should render the following in order (representative,
+With the test image (`--kernel=build/kernel.elf`; the product image prints only the Present lines), serial capture should render the following in order (representative,
 not exhaustive — round-to-round the exact line set drifts as new
 substrate lands; the anchor markers below are the ones this doc
 promises):

@@ -73,7 +73,7 @@ opens; `build-uefi-stub.sh` and `mkimage.sh` both read it:
 /EFI/BOOT/BOOTX64.EFI               <- paideia bootloader (uefi_stub.pdx PE emit)
 /EFI/PAIDEIA/
     PAIDEIA.EFI                      <- second copy of the bootloader
-    kernel.elf                       <- paideia-os kernel (§8)
+    kernel.elf                       <- paideia-os kernel (§8); mkimage.sh --kernel says which image
     rootfs.pdxb                      <- rootfs volume, PDXB (§4.1)
 /paideia/firmware/
     microcode/

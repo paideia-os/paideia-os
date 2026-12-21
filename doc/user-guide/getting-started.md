@@ -510,8 +510,13 @@ sudo pacman -S edk2-ovmf       # Arch
 **Expected:** the stub loads `kernel.elf` from the ESP, hands over, and the kernel boots to the shell
 prompt. The lines are in `tests/expected-r19-ovmf.golden`; `design/boot/esp-layout.md` describes the loader.
 
-The pre-push hook (`.githooks/pre-push`) runs it on every push. A host without the
-OVMF firmware skips it, and `PAIDEIA_UEFI_OVMF=0` turns it off.
+That ESP carries the test image. `bash tools/run-smoke.sh boot_uefi_product` boots the image that ships,
+`build/kernel-product.elf`, from an ESP of its own, through a shell session to power-off. A USB stick made with
+`tools/image/mkimage.sh build` carries the product image too; `tools/hw/README.md` §1 says when to install
+the test image instead.
+
+The pre-push hook (`.githooks/pre-push`) runs both on every push. A host without the
+OVMF firmware skips them, and `PAIDEIA_UEFI_OVMF=0` turns them off.
 
 ---
 

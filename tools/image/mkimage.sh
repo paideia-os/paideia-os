@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds the UEFI boot images. Run by hand, by tools/run-smoke.sh (uefi profile) and per tools/hw/README.md.
 #   esp     build/uefi/paideia-esp.img: signed stub, kernel and a small PDXB rootfs volume
-#           (mkfs-pdxb.sh), for the OVMF boot smoke.
+#           (mkfs-pdxb.sh), for the OVMF boot smokes.
 #   build   build/mvp/T14G4.img (+ .gz, .sha256): the image flashed for real hardware
-#           (tools/hw/README.md). Adds the firmware manifest and its blobs.
+#           (tools/hw/README.md). Adds the firmware manifest and its blobs. It ships, so its kernel is the
+#           product image (design/kernel/image-split.md).
 #   verify  re-checks a built T14G4.img: ESP paths present, manifest header and blob fingerprints.
 # Layout: design/boot/esp-layout.md. Manifest format: src/kernel/core/fw/loader.pdx.
 set -euo pipefail
@@ -16,6 +17,7 @@ Usage: tools/image/mkimage.sh <esp|build|verify> [options]
                        build requires it or --no-firmware.
   --no-firmware        Zero-entry manifest, no blobs (QEMU only, not for hardware).
   --skip-builds        Use build/ as is; do not run build.sh and build-uefi-stub.sh.
+  --kernel=<elf>       Kernel the stub loads (default: esp build/kernel.elf, build build/kernel-product.elf).
   --rootfs-size=<mb>   PDXB rootfs size (default: esp 8, build 32).
   --img-size=<mb>      Image size (default: esp 64, build 96).
   --out=<path>         Image path (default build/uefi/paideia-esp.img or build/mvp/T14G4.img).
@@ -30,7 +32,6 @@ USAGE
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 BUILD_DIR="${REPO_ROOT}/build"
-KERNEL_ELF="${BUILD_DIR}/kernel.elf"
 STUB_EFI="${BUILD_DIR}/uefi/uefi_stub.efi"
 MKFS_PDXB="${BUILD_DIR}/tools/mkfs-pdxb"
 
@@ -42,13 +43,15 @@ case "${CMD}" in
   *) echo "mkimage: unknown subcommand: ${CMD}" >&2; usage >&2; exit 1 ;;
 esac
 
-FW_DIR="" NO_FIRMWARE=0 SKIP_BUILDS=0 ROOTFS_SIZE_MB="" IMG_SIZE_MB="" IMG="" OUT_DIR="" VERBOSE=0
+FW_DIR="" NO_FIRMWARE=0 SKIP_BUILDS=0 ROOTFS_SIZE_MB="" IMG_SIZE_MB="" IMG="" OUT_DIR="" VERBOSE=0 KERNEL_ELF=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fw-dir=*)      FW_DIR="${1#*=}"; shift ;;
     --fw-dir)        FW_DIR="${2:?}"; shift 2 ;;
     --no-firmware)   NO_FIRMWARE=1; shift ;;
     --skip-builds)   SKIP_BUILDS=1; shift ;;
+    --kernel=*)      KERNEL_ELF="${1#*=}"; shift ;;
+    --kernel)        KERNEL_ELF="${2:?}"; shift 2 ;;
     --rootfs-size=*) ROOTFS_SIZE_MB="${1#*=}"; shift ;;
     --rootfs-size)   ROOTFS_SIZE_MB="${2:?}"; shift 2 ;;
     --img-size=*)    IMG_SIZE_MB="${1#*=}"; shift ;;
@@ -95,7 +98,7 @@ need() {
   done
 }
 
-# Brings kernel.elf (which also builds build/user) and the UEFI stub up to date.
+# Brings the kernel images (build.sh links every row of tools/build/images.tsv) and the UEFI stub up to date.
 build_components() {
   if [[ ${SKIP_BUILDS} -eq 1 ]]; then return 0; fi
   log "building kernel and UEFI stub"
@@ -143,7 +146,7 @@ make_rootfs() {
 # which fixes the FAT layout.
 author_esp() {
   local img="$1" size="$2"; shift 2
-  log "authoring ${img} (${size} MiB FAT32)"
+  log "authoring ${img} (${size} MiB FAT32, kernel ${KERNEL_ELF})"
   mkdir -p "$(dirname "${img}")"
   rm -f "${img}"
   truncate -s "${size}M" "${img}"
@@ -203,6 +206,7 @@ PY
 cmd_esp() {
   need mformat mmd mcopy truncate file python3 objcopy sha256sum
   IMG="${IMG:-${UEFI_DIR}/paideia-esp.img}"
+  KERNEL_ELF="${KERNEL_ELF:-${BUILD_DIR}/kernel.elf}"
   build_components
   require_files "${KERNEL_ELF}" "${STUB_EFI}"
   make_rootfs "${UEFI_DIR}" "${ROOTFS_SIZE_MB:-8}"
@@ -220,6 +224,7 @@ cmd_build() {
   [[ -n "${FW_DIR}" || ${NO_FIRMWARE} -eq 1 ]] || { echo "mkimage: build needs --fw-dir=<dir> (or --no-firmware for QEMU)" >&2; exit 1; }
   need mformat mmd mcopy truncate file python3 objcopy sha256sum gzip
   IMG="${IMG:-${MVP_DIR}/T14G4.img}"
+  KERNEL_ELF="${KERNEL_ELF:-${BUILD_DIR}/kernel-product.elf}"
   discover_firmware
   build_components
   require_files "${KERNEL_ELF}" "${STUB_EFI}"

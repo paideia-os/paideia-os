@@ -84,8 +84,8 @@ lint_table() {
         if qemu_has "${profile}" x2apic && (qemu_has "${profile}" cpu-max || qemu_has "${profile}" dev); then
             echo "modes.tsv:${n}: x2apic picks -cpu host; drop cpu-max and dev" >&2; bad=1
         fi
-        if (qemu_has "${profile}" product || qemu_has "${profile}" release) && qemu_has "${profile}" uefi; then
-            echo "modes.tsv:${n}: product and release boot kernel-product.elf, but the uefi ESP holds build/kernel.elf" >&2; bad=1
+        if qemu_has "${profile}" release && qemu_has "${profile}" uefi; then
+            echo "modes.tsv:${n}: release budgets every line of the log, and under uefi the firmware and the stub print first" >&2; bad=1
         fi
         if qemu_has "${profile}" seq; then
             [[ "${profile}" == seq && "${timeout}${inject}${hold}" == "---" ]] \
@@ -185,7 +185,6 @@ lint_self_test() {
         $'boot_x\tps2-type,no-i8042\t5\tr8/expected-boot-min.txt\techo\\n\t-'
         $'boot_x\tiommu\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\trelease,uefi\t10\trelease/expected-release-boot.txt\t-\t-'
-        $'boot_x\tproduct,uefi\t10\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tuefi,x2apic,cpu-max\t5\tr8/expected-boot-min.txt\t-\t-'
     )
     seq_mode="$(awk -F'\t' '!/^#/ && $2 == "seq" {print $1; exit}' "${MODES_TSV}")"
@@ -280,9 +279,11 @@ release_checks() {
 
 # Writer half of the uart FIFO: wait for the readiness marker, then inject and hold the pipe open.
 inject_bytes() {
-    local t0=${SECONDS}
+    local t0=${SECONDS} limit=$((8 * ${SMOKE_TIMEOUT_SCALE:-1}))
+    # Bytes that arrive while OVMF owns the UART are the firmware's, so a uefi row waits as long as it runs.
+    has uefi && limit=${TIMEOUT}
     if [[ -n "${WAIT_FOR}" ]]; then
-        while (( SECONDS - t0 < 8 * ${SMOKE_TIMEOUT_SCALE:-1} )); do
+        while (( SECONDS - t0 < limit )); do
             [[ -s "${LOG}" ]] && grep -q "${WAIT_FOR}" "${LOG}" 2>/dev/null && break
             sleep 0.1
         done
@@ -449,8 +450,12 @@ if has pdxb || has pdxb-fresh || has pdxb-enc; then
 fi
 has nvme-blank && QEMU_NVME_IMG="<mktemp paideia-pdxfs-smoke-XXXXXX.img>"
 if has uefi; then
-    QEMU_ESP="${REPO_ROOT}/build/uefi/paideia-esp.img"
-    OVMF_VARS_COPY="${REPO_ROOT}/build/uefi/OVMF_VARS-run.fd"
+    # One ESP per kernel image, so modes of different images never overwrite each other's.
+    ESP_DIR="${REPO_ROOT}/build/uefi"
+    [[ "${QEMU_KERNEL}" == */kernel.elf ]] || ESP_DIR+="/$(basename "${QEMU_KERNEL}" .elf)"
+    QEMU_ESP="${ESP_DIR}/paideia-esp.img"
+    OVMF_VARS_COPY="${ESP_DIR}/OVMF_VARS-run.fd"
+    ESP_ARGS=(esp --skip-builds --kernel="${QEMU_KERNEL}" --out-dir="${ESP_DIR}")
     QEMU_DRY_RUN=1 qemu_ovmf_args "${OVMF_VARS_COPY}"
     case $? in
         77) echo "smoke: ${MODE} skipped (no OVMF; apt install ovmf, or set PAIDEIA_OVMF)"; exit 77 ;;
@@ -470,7 +475,7 @@ if (( PRINT )); then
     (( ${#MKFS_ARGS[@]} )) && echo "setup:   PDXB_IMAGE_SIZE_MIB=${PDXB_IMAGE_SIZE_MIB:-128} tools/image/mkfs-pdxb.sh ${MKFS_ARGS[*]}"
     has nvme-blank && echo "setup:   dd 16 MiB of zeros into ${QEMU_NVME_IMG}"
     has responder && echo "setup:   PORT=5555 PAYLOAD=PONG HANG=${TIMEOUT} tools/smoke/net-smoke-httpd.sh"
-    has uefi && echo "setup:   tools/image/mkimage.sh esp --skip-builds (when ${QEMU_ESP} is missing or older than kernel.elf or the stub)"
+    has uefi && echo "setup:   tools/image/mkimage.sh ${ESP_ARGS[*]} (when ${QEMU_ESP} is missing or older than the kernel or the stub)"
     if has uart || has shell; then
         printf 'inject:  %q wait_for=%q delay=%s hold=%s\n' "${INJECT}" "${WAIT_FOR}" "${DELAY}" "${HOLD}"
     fi
@@ -545,7 +550,7 @@ if has nvme-blank; then
         exit 1
     fi
 fi
-# The ESP holds copies of kernel.elf and the stub; rebuild it whenever either is newer.
+# The ESP holds copies of QEMU_KERNEL and the stub; rebuild it whenever either is newer.
 if has uefi; then
     stub="${REPO_ROOT}/build/uefi/uefi_stub.efi"
     if [[ ! -f "${stub}" ]] && ! bash "${REPO_ROOT}/tools/build/build-uefi-stub.sh" >"${LOG}.esp" 2>&1; then
@@ -553,7 +558,7 @@ if has uefi; then
         exit 2
     fi
     if [[ ! -f "${QEMU_ESP}" || "${QEMU_ESP}" -ot "${QEMU_KERNEL}" || "${QEMU_ESP}" -ot "${stub}" ]]; then
-        bash "${REPO_ROOT}/tools/image/mkimage.sh" esp --skip-builds >"${LOG}.esp" 2>&1
+        bash "${REPO_ROOT}/tools/image/mkimage.sh" "${ESP_ARGS[@]}" >"${LOG}.esp" 2>&1
         rc=$?
         if (( rc == 2 )); then
             echo "smoke: ${MODE} skipped ($(tail -n1 "${LOG}.esp"))"

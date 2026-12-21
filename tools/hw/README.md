@@ -27,10 +27,13 @@ Press F1 at power-on to enter setup. Press F10 to save.
 ## 1. Build and flash
 
 ```sh
-bash tools/image/mkimage.sh build --fw-dir=<dir>   # build/mvp/T14G4.img (+ .gz, .sha256)
+bash tools/image/mkimage.sh build --fw-dir=<dir> --kernel=build/kernel.elf   # build/mvp/T14G4.img (+ .gz, .sha256)
 bash tools/image/mkimage.sh verify
 bash tools/hw/run-qemu-t14fidelity.sh              # QEMU pre-flight: same golden as the hardware run
 ```
+
+The golden and the smokes in §4 read klog lines, which only the test image prints, so these steps put
+`build/kernel.elf` on the stick. Without `--kernel`, `build` installs the product image, the one that ships.
 
 `<dir>` holds `microcode/*.bin`, `gpu/guc_*.bin` and `gpu/huc_*.bin` from linux-firmware. Sourcing is
 described in [`design/boot/esp-layout.md`](../../design/boot/esp-layout.md) §6. `--no-firmware` builds an
