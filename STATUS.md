@@ -22,19 +22,19 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/klog` | 16 | 9,700 |
 | `src/kernel/core/shell` | 9 | 7,199 |
 | `src/kernel/core/sched` | 34 | 6,648 |
-| `src/kernel/core/acpi` | 13 | 6,193 |
+| `src/kernel/core/acpi` | 13 | 6,191 |
 | `src/kernel/core/pds` | 8 | 6,157 |
 | `src/kernel/core/mm` | 37 | 5,744 |
 | `src/kernel/core/pci` | 10 | 4,936 |
 | `src/kernel/core/term` | 5 | 4,862 |
-| `src/kernel/core/iommu` | 9 | 4,517 |
+| `src/kernel/core/iommu` | 9 | 4,518 |
 | `src/kernel/core/user` | 18 | 4,142 |
 | `src/kernel/core/wasi` | 4 | 3,999 |
 | `src/kernel/core/perf` | 5 | 3,731 |
-| `src/kernel/core/apic` | 16 | 3,187 |
+| `src/kernel/core/apic` | 16 | 3,253 |
 | `src/kernel/core/int` | 9 | 2,940 |
 | `src/kernel/core/loader` | 4 | 2,915 |
-| `src/kernel/core/smp` | 12 | 2,657 |
+| `src/kernel/core/smp` | 12 | 2,658 |
 | `src/tools` | 5 | 1,973 |
 | `src/kernel/core/cpu` | 6 | 1,769 |
 | `src/kernel/core/tty` | 8 | 1,547 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1424 | 790,600 |
-| tests | 618 | 186,015 |
+| **src total** | 1424 | 790,666 |
+| tests | 619 | 186,604 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 547 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 548 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 103 (32 in the push gate) |
@@ -77,7 +77,7 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 |---|---:|
 | `pins.tsv` | 501 |
 | `require.tsv` | 32 |
-| `confine.tsv` | 52 |
+| `confine.tsv` | 53 |
 | `forbid.tsv` | 35 |
 | `bounds.tsv` | 78 |
 | `asm.tsv` | 31 |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 872 files, 276,702 lines.
+Design docs: 873 files, 276,732 lines.

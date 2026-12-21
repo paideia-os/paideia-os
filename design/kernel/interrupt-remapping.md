@@ -14,9 +14,9 @@ cannot be turned on everywhere, through no table at all. Field layouts are the `
    queue and finished with a wait descriptor. The register interface is not used: units that remap always have QI.
    Non-coherent units (ECAP.C=0) get a `clflush` of the entry before the invalidation.
 2. **All units or none.** `msix_ir_bringup_all` checks every DRHD before touching any: each must have IR and QI,
-   every MADT IOAPIC must sit in some unit's scope and have a kernel mapping (`ioapic_window`), and x2APIC CPUs
-   need EIM on every unit, as in Linux. Any failure leaves every unit off, logs one
-   `IRQ REMAP OFF <why>` line, and interrupts keep the compatibility format.
+   every MADT IOAPIC must sit in some unit's scope and have a kernel mapping (`ioapic_window`,
+   design/kernel/ioapic-routing.md), and x2APIC CPUs need EIM on every unit, as in Linux. Any failure leaves
+   every unit off, logs one `IRQ REMAP OFF <why>` line, and interrupts keep the compatibility format.
 3. **IOAPIC.** `irq_ioapic_route` is the only writer of a routed entry. Under remapping it fills an entry from the
    redirection entry's own vector, destination, delivery mode, trigger and destination mode, with the source id
    from the DMAR IOAPIC scope, and writes the remappable form. The vector stays the same in both, so a level EOI
@@ -65,11 +65,9 @@ on in firmware's place. QEMU's firmware never turns translation on, so the smoke
 
 ## Open
 
-- Real silicon only: IOAPIC source-id checking (QEMU's TCG IOAPIC sends no requester id), CFI blocking,
+- Real silicon only: IOAPIC source-id checking (QEMU's TCG IOAPIC sends no requester id), a second IOAPIC, CFI blocking,
   the T14's integrated-graphics unit, firmware-left translation (decision 7) and PMRs.
 - Before `vtd_unit_dma_hold` the unit still walks firmware's tables, which the kernel may already have reused;
   only the loader could reserve them. CAP.RWBF (write-buffer flush) is not issued.
-- Only the default IOAPIC has a kernel mapping, so a board with a second one keeps remapping off.
 - Requester-id aliasing behind PCIe-to-PCI bridges is not handled; the source id is the function's own BDF, in the
   interrupt table and in `vtd_boot_table`.
-- `ioapic_program_redir` uses the GSI as the pin; a second IOAPIC with a non-zero GSI base is wrong (pre-existing).

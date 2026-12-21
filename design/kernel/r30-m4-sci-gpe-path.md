@@ -41,7 +41,7 @@ interrupt.
 | `src/kernel/core/acpi/sci_isr.pdx` | `sci_isr_body`, and nothing else |
 | `src/kernel/core/acpi/gpe_ack.pdx` | `gpe_enable` / `gpe_disable` / `gpe_clear_status` / `gpe_ack` — the supervisor side |
 | `src/kernel/core/acpi/sci_route.pdx` | `SCI_INT` → (GSI, polarity, trigger) → IOAPIC RTE |
-| `src/kernel/core/apic/ioapic_route.pdx` | Gained `ioapic_base_for_gsi`, extracted from `ioapic_route_irq_via_madt` so the SCI path and the ISA path cannot disagree about IOAPIC ownership |
+| `src/kernel/core/apic/ioapic_route.pdx` | Gained `ioapic_base_for_gsi`, extracted from `ioapic_route_irq_via_madt` so the SCI path and the ISA path cannot disagree about IOAPIC ownership; now `ioapic_locate` (design/kernel/ioapic-routing.md) |
 | `tests/kernel/acpi/gpe_synth.pdx` | Boot witness, sub-tests A..K |
 | `src/kernel/core/cap/kind_acpi_event.pdx` | **#1068.** `KIND_ACPI_EVENT` (tag `0x151`), derived over `KIND_HW_INTERRUPT` — §11 |
 | `src/kernel/core/acpi/evt_stream.pdx` | **#1069.** The subscriber stream: bounded ring, source discrimination, routing pump, acknowledgement — §§12–13 |
