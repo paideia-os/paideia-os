@@ -26,7 +26,10 @@ cannot be turned on everywhere, through no table at all. Field layouts are the `
    routed masked, takes no entry until it is routed or `ioapic_set_mask`ed unmasked; one it has it keeps.
 4. **MSI and MSI-X.** `irq_msi_route` builds every message: `msi_enable`, `msix_program_entry` (and through it
    `msix_assign_at`, the xHCI and e1000e MSI-X paths, `nvme_msix_arm`). Under remapping the address carries the
-   handle and SHV=0, and the data is 0.
+   handle and SHV=0, and the data is 0. An MSI-X table is written only through its mapping (`msix_table_map`, made
+   before the APs start). `msix_open` turns MSI-X on under Function Mask with every entry masked, so an entry firmware
+   left live stays quiet until the driver routes it. A driver whose route fails turns MSI-X off again and frees the
+   vector. NVMe prepares again before each CC.EN, because a PCI-level reset clears MSI-X Enable.
 5. **Order.** Remapping turns on with CFI set, before any driver arms MSI or MSI-X and with interrupts off.
    Existing IOAPIC entries are converted, then CFI is cleared, so from then on a compatibility-format interrupt
    is blocked and reported. With EIME CFI has no effect, and QEMU's units do not implement it (CFIS never
@@ -59,6 +62,17 @@ cannot be turned on everywhere, through no table at all. Field layouts are the `
 10. **Teardown.** `irq_msi_unroute` and `irq_ioapic_unroute` give a source's entry back (`vtd_ir_release`): P
     cleared, the index invalidated on every unit, the handle free. The caller masks the MSI first; the IOAPIC pin
     is left masked in compatibility format before its handle is freed, so no later unmask reaches the next owner.
+11. **Requester ids.** An entry checks the id an MSI reaches the root complex with. `pci_requester` derives it from
+    the bridges that enumeration recorded above the function (`PCI_REC_UP`, `_SEC`, `_PORT`), as Linux's
+    `pci_for_each_dma_alias` does. The devfn is the whole function number, so ARI functions are covered.
+    - A PCIe-to-PCI bridge rewrites the id to (its secondary bus, 0).
+    - A conventional bridge, or a PCI-to-PCIe bridge, rewrites it to its own id.
+    - The rewrite nearest the root wins.
+
+    A secondary-bus alias gets SVT 10 over the buses from the alias to the function. A PCI-X bridge may forward
+    the function's own id instead, and SQ masks only function bits, so no single id covers both. Any other id gets
+    SVT 01 with SQ 0, on the alias or on the function's own id (`vtd_irte_high`). Handles stay keyed by the own
+    id: functions behind one bridge check the same id but never share an entry.
 
 GCMD is write-only. Each write is built from GSTS masked with `VTD_GCMD_PERSIST` (the one-shot bits cleared) and
 changes one bit, then GSTS is polled for it.
@@ -80,14 +94,28 @@ Cases 32-37 cover decisions 6, 9 and 10: a second CPU reaching the table mid-rou
 invalidation) finds both locks held; entries given back are reused, not present and invalidated; fault records
 past the first page are mapped and drained; the fault event names x2APIC id 0x1234.
 
+`requester_id_l1` covers decision 11. It routes `msi_enable` over a fake config space for these functions:
+- a plain function;
+- ARI function 12;
+- a function behind a PCIe-to-PCI bridge, and one behind a conventional bridge;
+- a function behind both;
+- two functions sharing one bridge;
+- a topology the enumerator records itself.
+
+`msix_callers_l1` covers the MSI-X half of decision 4 against a table the test maps elsewhere. Every case except
+the failed-route ones fails on the old code.
+
 ## Open
 
 - Real silicon only: IOAPIC source-id checking (QEMU's TCG IOAPIC sends no requester id), a second IOAPIC, CFI blocking,
   the T14's integrated-graphics unit, firmware-left translation (decision 7) and PMRs.
 - Before `vtd_unit_dma_hold` the unit still walks firmware's tables, which the kernel may already have reused;
   only the loader could reserve them. CAP.RWBF (write-buffer flush) is not issued.
-- Requester-id aliasing behind PCIe-to-PCI bridges is not handled; the source id is the function's own BDF, in the
-  interrupt table and in `vtd_boot_table`.
+- `vtd_boot_table` passes through each function's own id only, not the alias its DMA carries (decision 11).
+  Device-specific DMA-alias quirks are not modelled.
+- Enumeration skips a slot whose function 0 is absent, so an ARI function placed past a gap goes unrecorded.
+- Nothing issues an FLR yet. Whatever does must restore Command and the BARs before `nvme_ctrl_bring_up`, which
+  restores only MSI-X.
 - No driver tears an MSI route down yet: `int_cap_revoke` (design/drivers/kind-interrupt.md, §1.5) is to call
   `irq_msi_unroute` once it lands.
 - The IOAPIC's IOREGSEL/IOWIN pair has no lock, so two CPUs writing one IOAPIC at once can interleave.
