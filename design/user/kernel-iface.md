@@ -1,6 +1,7 @@
 # Kernel interface module
 
-**Status:** Landed in part (#2814, slice 1): module, generator, gate and one in-tree consumer. Satellites migrate in later slices.
+**Status:** Landed in part (#2814): module, generator, gate, `cspace_probe`, and the satellites `cat`, `rm`,
+`libpdx-elevate` and `libpdx-volume`. The others migrate in later slices.
 
 Satellites copied syscall numbers, kinds and op codes by hand, and the copies drifted without anything noticing
 (ecosystem plan D8). The interface is now one generated module that satellites name constants from.
@@ -25,9 +26,15 @@ commit and a submodule bump before the gate could see it.
 
 Consumers never vendor a copy, because a copy is what D8 describes.
 - In tree, an image links the `kernel-iface` object set (`tools/build/user-sat-sets.tsv`); `/bin/cspace_probe` is the first.
-- `verify-user-satellites.sh` compiles the module with the satellites.
-- A satellite built in its own repository already resolves paideia-as from a paideia-os checkout. It compiles the
-  module from that same checkout. Its `tools/build.sh` gains this lookup when it migrates.
+  `tools/build.sh` links `kernel_iface.o` once beside the satellite libraries, so a tool that links them names
+  the interface through them.
+- `verify-user-satellites.sh` compiles the module with the satellites, and every satellite host-test suite links it.
+  A suite that also links `src/kernel` gets the names from the kernel objects instead, since both define them.
+- A satellite that links an image in its own `tools/build.sh` compiles the module from `$PAIDEIA_KERNEL_IFACE`,
+  else from the paideia-os checkout that holds it as a submodule, else from where it finds paideia-as.
+  A library does not link, so its build needs no lookup.
+- A satellite that links a library which names the module cannot keep its own copy of a name the module exports:
+  the two definitions collide at link. Such a satellite migrates with the library.
 
 ## Gate
 

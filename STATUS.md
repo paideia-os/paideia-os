@@ -96,7 +96,7 @@ Baselines (may only shrink):
 | `stack-abi-baseline.tsv` | 1176 |
 | `stack-abi-satellites.tsv` | 64 |
 | `effect-rows-baseline.tsv` | 241 |
-| `kernel-iface-baseline.tsv` | 54 |
+| `kernel-iface-baseline.tsv` | 38 |
 | `l1-kernel-xfail.tsv` | 8 |
 
 ## User images
@@ -135,19 +135,19 @@ Baselines (may only shrink):
 
 | Submodule | Tag | CHANGELOG top | `src` lines | test files |
 |---|---|---|---:|---:|
-| `cat` | v1.2.2 | 1.2.2 | 4,737 | 6 |
+| `cat` | v1.3.0 | 1.3.0 | 4,732 | 6 |
 | `cp` | v1.4.0 | 1.4.0 | 2,070 | 2 |
 | `doc` | v1.0.0-real | 1.0.0 | 5,974 | 7 |
 | `libpdx-argv` | v1.2.0 | 1.2.0 | 6,795 | 12 |
 | `libpdx-audit` | v1.2.0 | 1.2.0 | 2,879 | 5 |
-| `libpdx-elevate` | v5.0.0 | 5.0.0 | 8,885 | 21 |
-| `libpdx-volume` | v1.7.0 | 1.7.0 | 6,881 | 15 |
+| `libpdx-elevate` | v5.1.0 | 5.1.0 | 8,882 | 21 |
+| `libpdx-volume` | v1.8.0 | 1.8.0 | 6,861 | 15 |
 | `mkdir` | v1.4.0 | 1.4.0 | 809 | 1 |
 | `mkfs.pdxfs` | v2.0.0 | 2.0.0 | 4,386 | 7 |
 | `mount.pdxfs` | v2.0.0 | 2.0.0 | 5,524 | 5 |
 | `mv` | v1.9.0 | 1.9.0 | 4,197 | 3 |
 | `pdxsock` | v1.3.0 | 1.3.0 | 3,064 | 5 |
-| `rm` | v2.3.0 | 2.3.0 | 3,776 | 12 |
+| `rm` | v2.4.0 | 2.4.0 | 3,751 | 12 |
 | `shell` | v0.3.0 | 0.3.0 | 16,540 | 17 |
 | `umount.pdxfs` | v1.7.0 | 1.7.0 | 1,941 | 6 |
 | `libpdx-pds-parser` (in tree) | - | 1.56.0 | 77,858 | 13 |
@@ -156,4 +156,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 875 files, 276,881 lines.
+Design docs: 875 files, 276,888 lines.

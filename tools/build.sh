@@ -184,7 +184,7 @@ SAT_LINK_LIBS=(libpdx-volume libpdx-audit libpdx-argv libpdx-elevate)
 SAT_STAMP="${BUILD_DIR}/user/.satellites-stamp"
 sat_stale=1
 if stamp_fresh "${SAT_STAMP}"; then
-    sat_newest=$(find "${SAT_LIBS[@]/#/${SAT_DIR}/}" "${SAT_APPS[@]/#/${SAT_DIR}/}" "${REPO_ROOT}/tools/build/user-sign-stub.pdx" \
+    sat_newest=$(find "${SAT_LIBS[@]/#/${SAT_DIR}/}" "${SAT_APPS[@]/#/${SAT_DIR}/}" "${REPO_ROOT}/tools/build/user-sign-stub.pdx" "${SAT_DIR}/kernel-iface/src" \
         -type f -newer "${SAT_STAMP}" -print -quit 2>/dev/null)
     if [[ -z "${sat_newest}" ]]; then
         sat_stale=0
@@ -217,6 +217,10 @@ if [[ ${sat_stale} -eq 1 ]]; then
         sat_link_args+=(--extra-obj-dir "${dir}")
     done
     "${PAIDEIA_AS}" build --emit elf64 "${REPO_ROOT}/tools/build/user-sign-stub.pdx" -o "${BUILD_DIR}/user/libpdx-volume-link/user-sign-stub.o"
+    # The libraries name the kernel interface; its module is linked once, beside them.
+    mkdir -p "${BUILD_DIR}/user/kernel-iface-link"
+    "${PAIDEIA_AS}" build --emit elf64 "${SAT_DIR}/kernel-iface/src/kernel_iface.pdx" -o "${BUILD_DIR}/user/kernel-iface-link/kernel_iface.o"
+    sat_link_args+=(--extra-obj-dir "${BUILD_DIR}/user/kernel-iface-link")
 
     declare -A sat_pid
     for app in "${SAT_APPS[@]}"; do

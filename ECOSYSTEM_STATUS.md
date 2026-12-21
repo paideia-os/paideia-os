@@ -14,17 +14,17 @@ in the gate), **shipped** (linked into a user image or seeded into `/bin`).
 |---|---|---|---|---|
 | `libpdx-argv` | v1.2.0 | shipped | `cat`, `cp`, `mkdir`, `mkfs.pdxfs`, `mount.pdxfs`, `rm`, `shell`, `umount.pdxfs` | paideia-os shared library: CLI argument parsing (text CLI + semantic-schema invocation) |
 | `libpdx-audit` | v1.2.0 | shipped | `cat`, `doc`, `mkfs.pdxfs`, `mount.pdxfs`, `mv`, `pdxsock`, `rm`, `shell`, `umount.pdxfs` | paideia-os shared library: audit-first output — every operation journals to the `svc.audit-journal` broker (wh… |
-| `libpdx-elevate` | v5.0.0 | shipped | `mkfs.pdxfs`, `mount.pdxfs`, `mv`, `rm`, `shell`, `umount.pdxfs` | paideia-os shared library: client-side elevate protocol helper. |
+| `libpdx-elevate` | v5.1.0 | shipped | `mkfs.pdxfs`, `mount.pdxfs`, `mv`, `rm`, `shell`, `umount.pdxfs` | paideia-os shared library: client-side elevate protocol helper. |
 | `libpdx-pds-parser` | in tree | shipped | `shell` | paideia-os shared library: parser-tier wrappers over the kernel-side `libpdx-unicode-tables` substrate. The .p… |
 | `libpdx-pipeline-rt` | in tree | tested | - | - |
 | `libpdx-unicode-tables` | in tree | shipped | - | paideia-os shared library: user-space UTF-8 / UTF-16 / grapheme-cluster / normalization primitives for the she… |
-| `libpdx-volume` | v1.7.0 | shipped | `mkfs.pdxfs`, `mount.pdxfs`, `umount.pdxfs` | paideia-os shared library: `KIND_VOLUME` client helpers, the PDXB on-disk superblock codec, and the `KIND_PDXF… |
+| `libpdx-volume` | v1.8.0 | shipped | `mkfs.pdxfs`, `mount.pdxfs`, `umount.pdxfs` | paideia-os shared library: `KIND_VOLUME` client helpers, the PDXB on-disk superblock codec, and the `KIND_PDXF… |
 
 ## Table 2 — Tools
 
 | Tool | Tag | Maturity | Ships as | Summary |
 |---|---|---|---|---|
-| `cat` | v1.2.2 | tested | not shipped; the in-tree twin `src/user/cat.pdx` does | paideia-os file read/concatenate (schema-passthrough on semantic pipes). |
+| `cat` | v1.3.0 | tested | not shipped; the in-tree twin `src/user/cat.pdx` does | paideia-os file read/concatenate (schema-passthrough on semantic pipes). |
 | `cp` | v1.4.0 | compiles | not shipped; the in-tree twin `src/user/cp.pdx` does | paideia-os copy — byte-faithful file copy over the R56/R86 PdxFS syscall surface. v1.1 is a five-syscall real … |
 | `doc` | v1.0.0-real | compiles | - | paideia-os documentation viewer — the man-equivalent reader for the structured `.pdxdoc` files that ship with … |
 | `mkdir` | v1.4.0 | compiles | not shipped; the in-tree twin `src/user/mkdir.pdx` does | paideia-os directory create — as of `v1.3.0` a minimum viable body that walks argv positionals and calls the r… |
@@ -32,7 +32,7 @@ in the gate), **shipped** (linked into a user image or seeded into `/bin`).
 | `mount.pdxfs` | v2.0.0 | shipped | T1 `/bin` | paideia-os PdxFS volume mount tool — attaches a `KIND_VOLUME` cap to a VFS mount point (`sys_mount`) and appen… |
 | `mv` | v1.9.0 | tested | not shipped; the in-tree twin `src/user/mv.pdx` does | Move (or rename) one path onto another inside a single PdxFS v1 transaction, with an audit-journal record writ… |
 | `pdxsock` | v1.3.0 | compiles | - | General TCP/UDP client + server (`netcat`-adjacent). `-l` listen mode, `-u` UDP mode, `-m` mirror (echo-back) … |
-| `rm` | v2.3.0 | tested | not shipped; the in-tree twin `src/user/rm.pdx` does | paideia-os remove with undo record + destructive-op audit + elevate for system paths. |
+| `rm` | v2.4.0 | tested | not shipped; the in-tree twin `src/user/rm.pdx` does | paideia-os remove with undo record + destructive-op audit + elevate for system paths. |
 | `shell` | v0.3.0 | tested | not shipped; the in-tree twin `src/user/shell.pdx` does | Interactive shell for PaideiaOS — tokenizer + dispatcher + builtins + REPL. |
 | `umount.pdxfs` | v1.7.0 | shipped | T1 `/bin` | paideia-os PdxFS volume unmount tool — resolves a mount-id or mount-point to a mount-table row, drives the WAL… |
 

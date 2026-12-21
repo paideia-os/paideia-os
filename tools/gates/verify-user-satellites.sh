@@ -98,4 +98,7 @@ if [[ ${failed} -ne 0 ]]; then
 fi
 
 echo "[user-satellites] ${total} satellite modules assemble clean"
+# A module compiles alone, so a misspelt KernelIface name is an extern until an image links it.
+python3 -I "${REPO_ROOT}/tools/gates/verify-kernel-iface-names.py" --self-test
+python3 -I "${REPO_ROOT}/tools/gates/verify-kernel-iface-names.py" "${WORK}"
 python3 -I "${REPO_ROOT}/tools/gates/verify-stack-abi.py" "${REPO_ROOT}" "${WORK}" --satellites ${STACK_ABI_UPDATE:+--update}

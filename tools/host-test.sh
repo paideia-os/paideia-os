@@ -24,16 +24,18 @@ if [[ "${1:-}" == --gated ]]; then
     # Suites write to distinct build/host-test/<name> dirs, so they run concurrently.
     suite() { local log; log="$(mktemp)"; logs+=("${log}"); "$0" "$@" >"${log}" 2>&1 & pids+=($!); }
     NAMES=$#; ARGS="$*"
-    for l in "${L1_LIBS[@]}"; do want "${l}" && suite "${REPO_ROOT}/tools/user/${l}"; done
+    # A satellite suite links the kernel interface its sources name; one with src/kernel has the kernel's own.
+    KIF=(--src "${REPO_ROOT}/tools/user/kernel-iface/src")
+    for l in "${L1_LIBS[@]}"; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${KIF[@]}" "${REPO_ROOT}/tools/user/${l}"/tests/*.pdx; done
     # rm, cp and libpdx-elevate: only tests/test_*.pdx are host tests; the rest are boot witnesses.
-    for l in cp libpdx-elevate; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${REPO_ROOT}/tools/user/${l}"/tests/test_*.pdx; done
-    want rm && suite --src "${REPO_ROOT}/tools/user/rm/src" --src "${REPO_ROOT}/tools/user/libpdx-elevate/src" "${REPO_ROOT}/tools/user/rm"/tests/test_*.pdx
+    for l in cp libpdx-elevate; do want "${l}" && suite --src "${REPO_ROOT}/tools/user/${l}/src" "${KIF[@]}" "${REPO_ROOT}/tools/user/${l}"/tests/test_*.pdx; done
+    want rm && suite --src "${REPO_ROOT}/tools/user/rm/src" --src "${REPO_ROOT}/tools/user/libpdx-elevate/src" "${KIF[@]}" "${REPO_ROOT}/tools/user/rm"/tests/test_*.pdx
     want elevate-broker && suite --src "${REPO_ROOT}/src/user/elevate_broker" "${REPO_ROOT}"/tests/user/elevate_broker/test_*.pdx
     want rpc-v2 && suite --src "${REPO_ROOT}/src/user/rpc_v2" "${REPO_ROOT}"/tests/user/rpc_v2/test_*.pdx
     # PFS satellites: the first name owns the tests, the rest are the libraries its image links.
     for row in "${PFS_SUITES[@]}"; do
         read -ra s <<<"${row}"; want "${s[0]}" || continue
-        suite --any-row $(printf -- "--src ${REPO_ROOT}/tools/user/%s/src " "${s[@]}") "${REPO_ROOT}/tools/user/${s[0]}"/tests/*.pdx
+        suite --any-row $(printf -- "--src ${REPO_ROOT}/tools/user/%s/src " "${s[@]}") "${KIF[@]}" "${REPO_ROOT}/tools/user/${s[0]}"/tests/*.pdx
     done
     # Shell-library tests that link the kernel or the unicode tables.
     P="${REPO_ROOT}/tools/user/libpdx-pds-parser"
