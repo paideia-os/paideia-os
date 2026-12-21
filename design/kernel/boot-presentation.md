@@ -11,7 +11,7 @@ status: R49 initial landing — mechanism + minimal presentation live; per-
 related:
   - design/kernel/boot-message-inventory.md
   - design/kernel/kernel-logging-substrate.md
-  - src/kernel/core/config/build_mode.pdx
+  - tools/build/images.tsv
   - src/kernel/core/klog/emit.pdx
   - src/kernel/core/klog/present.pdx
   - src/kernel/boot/uart.pdx
@@ -40,17 +40,17 @@ gate.
 
 ## 1. Modes
 
-Two build modes, one binary shape:
+Two klog policies, one per kernel image:
 
-- **TEST** (`PAIDEIA_BUILD_MODE=test`; the default). `tools/build.sh`
-  with no env-var runs this. The witness stream is byte-for-byte the
+- **TEST** (the klog policy of `kernel.elf`, the test image in
+  `tools/build/images.tsv`). The witness stream is byte-for-byte the
   pre-R49 stream. Every existing smoke mode passes unchanged. The
   Present module (see §5) is present in the image but its entry
   points fast-return with no bytes written.
 
-- **RELEASE** (`PAIDEIA_BUILD_MODE=release`). `tools/build.sh` sets
-  the `_kernel_build_mode` constant to 1 in the generated
-  `src/kernel/core/config/build_mode.pdx`. Two emit primitives gate
+- **RELEASE** (the klog policy of `kernel-product.elf`). `tools/build.sh`
+  sets the `_kernel_build_mode` constant to 1 in that image's generated
+  `build/gen/kernel-product/klog_policy.pdx`. Two emit primitives gate
   on that constant:
   - `klog_emit_core` still populates its ring buffer (so in-kernel
     dmesg + audit-bridge history stay complete) but skips the
@@ -65,8 +65,7 @@ Two build modes, one binary shape:
 ## 2. Non-goals
 
 - **No runtime toggle.** There is no boot-command-line switch between
-  test and release today; the choice is made at `tools/build.sh`
-  invocation time. A future R25+ command-line parser (see
+  test and release today; the choice is the image booted. A future R25+ command-line parser (see
   `kernel-logging-substrate.md` non-goals) could add one; the
   mechanism here is forward-compatible with it (both a compile-time
   `_kernel_build_mode` value and a runtime override would land on the
@@ -85,8 +84,8 @@ R49.M1-002 asks for a compile-time-vs-runtime decision. The chosen
 mechanism is a **runtime gate on a build-time-set constant**:
 
 - A single .data qword (`_kernel_build_mode`) is the gate.
-- `tools/build.sh` regenerates `src/kernel/core/config/build_mode.pdx`
-  at every build to reflect `$PAIDEIA_BUILD_MODE`.
+- `tools/build.sh` generates each image's qword from the klog column of
+  `tools/build/images.tsv`.
 - Every emit-entry gate is a two-instruction load + compare.
 
 Why not compile-time strip (release image contains no witness
@@ -189,9 +188,9 @@ Two paths are reserved:
   full developer trace after boot. This is R50+ work; the ring
   substrate is already in place (`design/kernel/kernel-logging-
   substrate.md`).
-- **Boot-time `PAIDEIA_BUILD_MODE=test`.** A person who wants the
-  full trace at boot rebuilds with test mode. The bar for a person
-  who wants to bisect a boot hang is "rebuild"; that is right,
+- **The test image.** A person who wants the full trace at boot
+  boots `build/kernel.elf`. The bar for a person
+  who wants to bisect a boot hang is "boot the other image"; that is right,
   because the bar for someone who does not want to bisect is
   "everything is a sentence."
 
@@ -229,8 +228,8 @@ presentation *and* the wording rules in one place.
 
 ## 6. Regression gate (R49.M3-001)
 
-`tools/run-smoke.sh boot_release` boots the kernel in RELEASE mode
-under QEMU and asserts:
+`tools/run-smoke.sh boot_release` boots `build/kernel-product.elf`, the image without
+test rows and with the RELEASE policy, under QEMU and asserts:
 
 1. **Fingerprint** — `tests/release/expected-release-boot.txt` lines
    appear in order in the log.
@@ -243,9 +242,9 @@ The mute lives in two primitives: `uart_puts` and `klog_ring_drain_to_uart`, whi
 consumes the ring without sending it, so a later flush (power-off) cannot replay boot history.
 Boot witnesses that write raw bytes to COM1 (the beacon, tty echo, the TUI canvas) skip in release.
 
-The mode boots a copy of the test `build/kernel.elf` with `_kernel_build_mode` set
-(`tools/smoke/kernel-mode.py`). The qword is the only byte a release build changes,
-so `build/` stays a test build for the modes booting beside or after it.
+Every build links both images, so no mode rebuilds or patches one. `boot_product`
+boots the same image through a shell session (`tests/product/shell-session.golden`);
+ring-3 output is not muted (§2).
 
 Wired into `.githooks/pre-push` as an opt-in gate under
 `PAIDEIA_R49_RELEASE=1`; promotes to the default matrix after 5/5

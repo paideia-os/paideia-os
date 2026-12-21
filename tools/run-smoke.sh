@@ -25,7 +25,7 @@ BLOCKED_TSV="${REPO_ROOT}/tools/smoke/blocked.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,release,uefi,iommu,x2apic,seq,exits,q35,"
+KNOWN_PROFILES=",smp,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,product,release,uefi,iommu,x2apic,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
@@ -34,9 +34,6 @@ mode_row() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m' "${2:-${MODES_TSV}}"; }
 
 # Prints the keys that type TEXT (printf %b); fails on a character no key types.
 keys_of() { printf '%b' "$1" | python3 -I "${REPO_ROOT}/tools/smoke/ps2-type.py" --check; }
-
-# kernel_mode mode KERNEL | release KERNEL OUT: tools/smoke/kernel-mode.py reads or sets an image's build mode.
-kernel_mode() { python3 -I "${REPO_ROOT}/tools/smoke/kernel-mode.py" "$@"; }
 
 # Prints "issue<TAB>reason" when blocked.tsv blocks MODE.
 blocked_row() { awk -F'\t' -v m="$1" '!/^#/ && $1 == m {print $2 "\t" $3}' "${BLOCKED_TSV}"; }
@@ -87,8 +84,8 @@ lint_table() {
         if qemu_has "${profile}" x2apic && (qemu_has "${profile}" cpu-max || qemu_has "${profile}" dev); then
             echo "modes.tsv:${n}: x2apic picks -cpu host; drop cpu-max and dev" >&2; bad=1
         fi
-        if qemu_has "${profile}" release && qemu_has "${profile}" uefi; then
-            echo "modes.tsv:${n}: release boots a patched copy of kernel.elf, but the uefi ESP holds build/kernel.elf" >&2; bad=1
+        if (qemu_has "${profile}" product || qemu_has "${profile}" release) && qemu_has "${profile}" uefi; then
+            echo "modes.tsv:${n}: product and release boot kernel-product.elf, but the uefi ESP holds build/kernel.elf" >&2; bad=1
         fi
         if qemu_has "${profile}" seq; then
             [[ "${profile}" == seq && "${timeout}${inject}${hold}" == "---" ]] \
@@ -188,6 +185,7 @@ lint_self_test() {
         $'boot_x\tps2-type,no-i8042\t5\tr8/expected-boot-min.txt\techo\\n\t-'
         $'boot_x\tiommu\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\trelease,uefi\t10\trelease/expected-release-boot.txt\t-\t-'
+        $'boot_x\tproduct,uefi\t10\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tuefi,x2apic,cpu-max\t5\tr8/expected-boot-min.txt\t-\t-'
     )
     seq_mode="$(awk -F'\t' '!/^#/ && $2 == "seq" {print $1; exit}' "${MODES_TSV}")"
@@ -407,13 +405,12 @@ SMOKE_LOG_DIR="${SMOKE_LOG_DIR:-${REPO_ROOT}/build/smoke}"
 LOG="${SMOKE_LOG_DIR}/${MODE}.log"
 EARLY_FLAG="${LOG}.early"
 QEMU_KERNEL="${REPO_ROOT}/build/kernel.elf"
+# The image without test rows (tools/build/images.tsv); its klog policy is release.
+if has product || has release; then QEMU_KERNEL="${REPO_ROOT}/build/kernel-product.elf"; fi
 QEMU_MEM_MB="${SMOKE_MEM_MB:-256}"
 
-BUILD_MODE=test
-[[ -n "${SMOKE_SKIP_BUILD:-}" ]] && BUILD_MODE=skip
-# A release kernel is the test kernel with _kernel_build_mode set, so a release row boots a patched copy:
-# build/ never leaves test mode under the rows that boot beside it or after it.
-has release && QEMU_KERNEL="${SMOKE_LOG_DIR}/${MODE}.kernel.elf"
+BUILD_STEP=build
+[[ -n "${SMOKE_SKIP_BUILD:-}" ]] && BUILD_STEP=skip
 
 # The verdict needs the whole run when the disk must see a clean umount, the release
 # line budget must see the full log, or QEMU must exit by itself.
@@ -466,14 +463,13 @@ if (( PRINT )); then
     qemu_cmd "${PROFILE}" "${SERIAL}" || exit 2
     echo "mode:    ${MODE}"
     [[ -n "${BLOCKED}" ]] && echo "blocked: ${BLOCKED%%$'\t'*} (${BLOCKED#*$'\t'})"
-    echo "build:   ${BUILD_MODE}"
+    echo "build:   ${BUILD_STEP}"
     echo "timeout: ${TIMEOUT}"
     echo "early:   $( (( EARLY_STOP )) && echo on || echo off)"
     echo "check:   ${CHECK}"
     (( ${#MKFS_ARGS[@]} )) && echo "setup:   PDXB_IMAGE_SIZE_MIB=${PDXB_IMAGE_SIZE_MIB:-128} tools/image/mkfs-pdxb.sh ${MKFS_ARGS[*]}"
     has nvme-blank && echo "setup:   dd 16 MiB of zeros into ${QEMU_NVME_IMG}"
     has responder && echo "setup:   PORT=5555 PAYLOAD=PONG HANG=${TIMEOUT} tools/smoke/net-smoke-httpd.sh"
-    has release && echo "setup:   tools/smoke/kernel-mode.py release build/kernel.elf ${QEMU_KERNEL}"
     has uefi && echo "setup:   tools/image/mkimage.sh esp --skip-builds (when ${QEMU_ESP} is missing or older than kernel.elf or the stub)"
     if has uart || has shell; then
         printf 'inject:  %q wait_for=%q delay=%s hold=%s\n' "${INJECT}" "${WAIT_FOR}" "${DELAY}" "${HOLD}"
@@ -504,16 +500,10 @@ if has ps2-type && ! command -v python3 >/dev/null 2>&1; then
     echo "smoke: ${MODE} skipped (typing through the monitor needs python3)" >&2
     exit 77
 fi
-if [[ "${BUILD_MODE}" == test ]]; then
-    PAIDEIA_BUILD_MODE=test "${REPO_ROOT}/tools/build.sh" >/dev/null 2>&1 || { echo "smoke: build failed" >&2; exit 2; }
+if [[ "${BUILD_STEP}" == build ]]; then
+    "${REPO_ROOT}/tools/build.sh" >/dev/null 2>&1 || { echo "smoke: build failed" >&2; exit 2; }
 fi
-# Only a hand-run PAIDEIA_BUILD_MODE=release tools/build.sh leaves build/ in release mode; a test row would boot muted.
-built="$(kernel_mode mode "${REPO_ROOT}/build/kernel.elf")" || exit 2
-if [[ "${built}" != test ]]; then
-    echo "smoke: build/kernel.elf is a ${built} build; smokes boot a test build. Run bash tools/build.sh" >&2
-    exit 2
-fi
-if has release; then kernel_mode release "${REPO_ROOT}/build/kernel.elf" "${QEMU_KERNEL}" || exit 2; fi
+[[ -f "${QEMU_KERNEL}" ]] || { echo "smoke: ${QEMU_KERNEL} not found; run bash tools/build.sh" >&2; exit 2; }
 
 # Past the end of guest RAM, .bss writes are dropped and reads return 0.
 if ! has uefi; then

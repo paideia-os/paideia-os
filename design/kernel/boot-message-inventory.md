@@ -12,7 +12,7 @@ status: R49 initial landing — methodology + classification live; per-line
 related:
   - design/kernel/kernel-logging-substrate.md   (klog substrate)
   - design/kernel/boot-presentation.md          (M2-003 spec)
-  - src/kernel/core/config/build_mode.pdx        (M1-002 mechanism)
+  - tools/build/images.tsv                       (M1-002 mechanism: the klog column)
   - src/kernel/core/klog/emit.pdx                (klog_emit_core mute gate)
   - src/kernel/boot/uart.pdx                     (uart_puts mute gate)
   - src/kernel/core/klog/present.pdx             (release presentation)

@@ -17,6 +17,8 @@
 OUTPUT_FORMAT(elf64-x86-64)
 OUTPUT_ARCH(i386:x86-64)
 ENTRY(_pvh_entry)
+/* A --gc-sections root: the UEFI stub enters here, and no kernel code calls it. */
+EXTERN(kernel_main_uefi)
 
 KERNEL_VMA_BASE = 0xFFFF800000000000;
 KERNEL_PHYS_BASE = 0x100000;

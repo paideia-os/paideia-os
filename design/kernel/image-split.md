@@ -58,6 +58,7 @@ The generated modules go to `build/gen/<image>/`, so `src/` never holds two defi
 only the test image takes the `test` rows and links `src/kernel/boot/witness/` and `tests/kernel/`. Nothing is
 decided at run time. A product step that needs test code fails the product link with an undefined symbol, so
 the linker is the gate. A test-only call cannot survive as a dead call, because its row is gone.
+A `test` row declared elsewhere in `src/kernel` needs an object of its own, which gc then drops (section 3).
 
 **The images.** `tools/build/images.tsv` holds one row per image:
 
@@ -104,28 +105,28 @@ unnoticed. P3.3 adds a `t14` row and a third step class.
 over 90 files as numeric keys; a reviewer could not read the boot order anywhere. Weak references leave a
 call to address 0. Stub modules leave dead calls. A run-time flag leaves the code in the image.
 
-**Release mode.** `PAIDEIA_BUILD_MODE=release` only mutes klog and forces a rebuild, since it rewrites a source
-file. It becomes the klog policy column: both policy objects are compiled and each image links one. `boot_release`,
-which now boots a copy of the test kernel with that one qword set, then boots `kernel-product.elf`, and the variable goes away. Its golden does not change. The
-policy stays separate from the composition, because a T14 image wants no witnesses but a talking klog.
+**Klog policy.** The klog column replaced `PAIDEIA_BUILD_MODE`: `tools/build.sh` writes each image's
+`_kernel_build_mode` into `build/gen/<image>/klog_policy.pdx` beside its boot table, so each image links its own.
+The host-test harness defines the test policy. The policy stays separate from the composition, because a T14
+image wants no witnesses but a talking klog.
 
 ## 3. `--gc-sections`
 
 Usable, per file. paideia-as emits one `.text`, `.rodata`, `.data` and `.bss` per object, so the linker drops
-whole modules, never single functions. Measured on this tree without `semterm`; the product rows link `ret`
-stubs for the witness symbols, so the production parts of MIXED witnesses are not counted yet.
+whole modules, never single functions. Measured at slice 8:
 
-| image | text + rodata | `.bss` |
-|---|---:|---:|
-| test, today's link | 2,597,011 | 35.8 MB |
-| test, gc | 2,174,243 | 30.5 MB |
-| product, no gc | 1,985,219 | 20.7 MB |
-| product, gc | 1,377,427 | 15.3 MB |
+| image | text + rodata | `.data` | `.bss` |
+|---|---:|---:|---:|
+| `kernel.elf`, no gc | 2,094,331 | 73,738 | 34.4 MiB |
+| `kernel-product.elf`, gc | 880,363 | 31,284 | 15.4 MiB |
+
+The `[product/image]` canaries bound the product's size and reject any global symbol of a `tests/kernel` or
+`boot/witness` object, or of an object that declares a `test` row.
 
 - **Roots.** `ENTRY(_pvh_entry)`, the `KEEP`s already in `link.ld`, and one addition: `EXTERN(kernel_main_uefi)`.
   Nothing in the kernel calls it, so gc drops it, and `build-uefi-stub.sh` then fails to find it.
-- **Gates.** Every symbol the `kernel.elf` canaries name survives in the product image. Object rules read
-  objects, so gc does not affect them.
+- **Gates.** `build.sh` runs the `kernel.elf` canaries on the product image too, so gc keeps every function they
+  name. Object rules read objects, so gc does not affect them.
 - **The test image stays without gc**, so a module nobody calls still has to link.
 - `--print-gc-sections` makes `--fatal-warnings` fail the link. Take the list from a second, unchecked link.
 - Drivers reached from a static handler table stay. P3.3 needs per-profile tables for those.
@@ -158,8 +159,7 @@ Every slice runs `boot_default`, `boot_r17_shell_shutdown` and `boot_release`, p
 7. **Seeds and inline blocks** (done). The four seeds move to `src/kernel/boot/rootfs/` without `witness` in their
    names; `kernel_main`'s inline blocks become named steps, and its witnesses `test` rows. A failed KPTI check no
    longer skips the ring-3 check. Modes: `boot_r14b_kpti`, `boot_r15_ring3`, `boot_r94_tcp_offbox`, `ksvc_tiers`.
-8. **The product image**: `images.tsv`, the second link with gc, a size canary, and a canary that no symbol from a
-   test object is present. `boot_release` moves to it and `PAIDEIA_BUILD_MODE` goes. New mode `boot_product`:
-   a shell session on the product image.
+8. **The product image** (done): `tools/build/images.tsv`, the second link with gc and its canaries. `boot_release`
+   boots it, `PAIDEIA_BUILD_MODE` is gone, and `boot_product` runs a shell session on it from a clean `cap_table`.
 9. **Shipping images use it**: `mkimage.sh` installs `kernel-product.elf`. Mode: `boot_uefi_ovmf`.
    #2825 starts here.

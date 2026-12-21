@@ -149,6 +149,6 @@ shape from its first file, not the `postui-desktop` row's.
 
 ## 5. Witnesses out of `kernel.elf` (measured 2026-12-13)
 
-All 421 `tests/kernel` objects and 104 `src/kernel/boot/witness` files link into every kernel; release mode only flips `_kernel_build_mode`.
+All 421 `tests/kernel` objects and 104 `src/kernel/boot/witness` files linked into every kernel; since image-split slice 8 only the test image links them.
 Production code reaches them through two edges: `kernel_main.o` calls 91 witness entry points, and `boot/witness/r30_platform.o` makes 369 of the 375 references into `tests/kernel`.
 The image split (`design/kernel/image-split.md`) removed the blocker here: the bring-up some witness entry points did is now in boot steps, and `kernel_main` calls no witness.

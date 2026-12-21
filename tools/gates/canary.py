@@ -2,10 +2,11 @@
 """Object byte-pattern canaries: run the rows of tools/gates/rules/canaries.tsv.
 
 usage: canary.py GROUP... [--artifact REL=PATH]...
-tools/build/build-user.sh runs libc, shell, child-hello and init; tools/build.sh runs kernel post-link.
+tools/build/build-user.sh runs libc, shell, child-hello and init; tools/build.sh runs kernel and product post-link.
 Every row also runs against a seeded violation of its own input, so a row that cannot fail fails the gate.
 """
 import argparse
+import functools
 import re
 import struct
 import subprocess
@@ -15,6 +16,7 @@ from pathlib import Path
 ROOT = Path(subprocess.run(["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "--show-toplevel"],
                            capture_output=True, text=True, check=True).stdout.strip())
 TABLE = ROOT / "tools/gates/rules/canaries.tsv"
+STEPS = ROOT / "src/kernel/boot/steps.tsv"
 HEAD = re.compile(r"^[0-9a-f]+ <(.+)>:$")
 INSN = re.compile(r"^\s*[0-9a-f]+:$")
 JMP = re.compile(r"^([0-9a-f]+):.*?jmp\s+([0-9a-f]+)")
@@ -26,7 +28,7 @@ class Missing(Exception):
 
 
 def read_elf(data):
-    """(e_entry, {section: bytes}, {symbol: [(section, size, value)]}) of an ELF64 file."""
+    """(e_entry, {section: bytes}, {symbol: [(section, size, value)]}, {defined global symbol}) of an ELF64 file."""
     if data[:5] != b"\x7fELF\x02":
         raise Missing("not an ELF64 file")
     (entry,) = struct.unpack_from("<Q", data, 0x18)
@@ -39,17 +41,19 @@ def read_elf(data):
         return data[start:data.index(b"\0", start)].decode()
 
     names = [cstr(shstrndx, h[0]) for h in shdrs]
-    sections, symbols = {}, {}
+    sections, symbols, globals_ = {}, {}, set()
     for name, h in zip(names, shdrs):
         sections.setdefault(name, b"" if h[1] == 8 else data[h[4]:h[4] + h[5]])  # 8 = SHT_NOBITS
     for h in shdrs:
         if h[1] != 2:  # SHT_SYMTAB
             continue
         for off in range(h[4], h[4] + h[5], 24):
-            name, _, _, shndx, value, size = struct.unpack_from("<IBBHQQ", data, off)
+            name, info, _, shndx, value, size = struct.unpack_from("<IBBHQQ", data, off)
             sec = names[shndx] if 0 < shndx < len(names) else SHN.get(shndx, "?")
             symbols.setdefault(cstr(h[6], name), []).append((sec, size, value))
-    return entry, sections, symbols
+            if info >> 4 == 1 and shndx:  # STB_GLOBAL, defined
+                globals_.add(cstr(h[6], name))
+    return entry, sections, symbols, globals_
 
 
 class Artifact:
@@ -133,23 +137,44 @@ def coverage(shim, table):
     return {"table": rows, "shim": {int(n) for n in re.findall(r"mov\s+rax,\s*(\d+);", src)}}
 
 
+@functools.lru_cache(maxsize=None)
+def class_symbols(pattern):
+    """Global symbols of the objects only an image with steps.tsv class CLASS links: each object that declares one of
+    the class's rows, and each built from a source under one of the DIRs (pattern: CLASS DIR...)."""
+    cls, *dirs = pattern.split()
+    rows = {f[0] for line in STEPS.read_text().splitlines()
+            if not line.startswith("#") and len(f := line.split("\t")) == 2 and f[1] == cls}
+    decl = re.compile(r"^[ \t]*pub let (\w+)\s*:", re.M)
+    syms = set()
+    for top in ("src/kernel", "tests/kernel"):
+        for src in (ROOT / top).rglob("*.pdx"):
+            rel = src.relative_to(ROOT)
+            if not any(rel.is_relative_to(d) for d in dirs) and not rows & set(decl.findall(src.read_text(errors="replace"))):
+                continue
+            # tools/build.sh's object path; a source it does not compile links into no image.
+            obj = ROOT / "build" / (rel.relative_to("src/kernel") if rel.is_relative_to("src/kernel") else rel)
+            if obj.with_suffix(".o").is_file():
+                syms |= read_elf(obj.with_suffix(".o").read_bytes())[3]
+    return frozenset(syms)
+
+
 def build_view(art, scope):
     """Text views are lists of lines; byte and section views are one line of hex."""
     kind, sep, name = scope.partition(":")
     if sep and kind == "bytes":
         return [" ".join(byte_tokens(art.block(name)))]
     if sep and kind == "sym":
-        entry, _, symbols = art.elf()
-        return {"entry": entry, "syms": symbols.get(name, [])}
+        entry, _, symbols, globals_ = art.elf()
+        return {"globals": globals_} if name == "*" else {"entry": entry, "syms": symbols.get(name, [])}
     if sep and kind == "table":
         return coverage(art.path, ROOT / name)
     if scope == "*":
         return norm(art.disassembly()[0])
     if scope.startswith("."):
         sections = art.elf()[1]
-        if scope not in sections:
-            raise Missing(f"no section {scope}")
-        return [sections[scope].hex()]
+        if absent := [s for s in scope.split("+") if s not in sections]:
+            raise Missing(f"no section {absent[0]}")
+        return ["".join(sections[s].hex() for s in scope.split("+"))]
     if ".." in scope:
         return norm(art.span(*scope.split("..", 1)))
     return norm([line for part in scope.split("+") for line in art.block(part)])
@@ -238,8 +263,8 @@ def compile_check(check, pattern):
     if name == "size":
         lo, hi = (int(x, 0) if x else None for x in pattern.split(".."))
 
-        def sizes(v):
-            return [s for _, s, _ in v["syms"]] if isinstance(v, dict) else [len(v[0].split())]
+        def sizes(v):  # a list view is hex, spaced (bytes:) or not (.SECTION)
+            return [s for _, s, _ in v["syms"]] if isinstance(v, dict) else [len(v[0].replace(" ", "")) // 2]
 
         def check_size(v):
             bad = [s for s in sizes(v) if s < (lo or 0) or (hi is not None and s > hi)]
@@ -275,6 +300,11 @@ def compile_check(check, pattern):
                 return f"no shim wrapper for sysnos {missing}: add one, or list it with the reason"
             return f"listed but wrapped or not in the table: {stale}; drop them from the list" if stale else None
         return check_covers, lambda v: {**v, "shim": v["shim"] - {min(v["table"] - exempt)}}
+    if name == "excludes":
+        def check_excludes(v):
+            leaked = sorted(v["globals"] & class_symbols(pattern))
+            return f"{len(leaked)} symbols leaked, among them {', '.join(leaked[:3])}" if leaked else None
+        return check_excludes, lambda v: {**v, "globals": v["globals"] | {min(class_symbols(pattern))}}
     raise ValueError(f"unknown check {check}")
 
 
@@ -291,7 +321,7 @@ class Row:
             err = self.run(view)
             if err is None and self.run(self.seed(view)) is None:
                 err = "seeded violation passed: this row cannot fail"
-        except (IndexError, KeyError, TypeError, ValueError) as e:
+        except (IndexError, KeyError, TypeError, ValueError, OSError) as e:
             err = f"check {self.check} does not apply here ({e!r})"
         return err
 

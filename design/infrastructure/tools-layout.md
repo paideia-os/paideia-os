@@ -13,11 +13,11 @@ retired. This layout makes the role of every file follow from where it lives.
 |---|---|---|
 | `tools/*.sh` | Entry points: `build.sh`, `run-qemu.sh`, `run-smoke.sh`, `host-test.sh`, `setup-dev.sh` | Names are stable; CLAUDE.md and the push hook call them. Nothing else lives at the top level. |
 | `tools/lib/` | Helpers the entry points share (compiler lookup, per-file compile, staleness, L1 selection) | No entry point of its own. |
-| `tools/build/` | Build stages `build.sh` runs (user images, UEFI stub, embed glue) | Run by `build.sh`; `mkimage.sh` and `run-smoke.sh` may rebuild the UEFI stub. |
+| `tools/build/` | Build stages `build.sh` runs (user images, UEFI stub, embed glue) and `images.tsv`, the kernel images it links | Run by `build.sh`; `mkimage.sh` and `run-smoke.sh` may rebuild the UEFI stub. |
 | `tools/image/` | Boot media and disk images | One builder per artifact. |
 | `tools/gates/` | Every check: `verify-rules.py` (source, object and compiler-diagnostic rules), `canary.py` (artifact byte patterns), `verify-user-images.py` (user ELFs and their linker scripts), `verify-aml.sh` (AML objects run in native harnesses), and the few checks with their own shape | `build.sh` runs every check that needs only the tree and the build; the push hook adds the ones that need the pushed range, cargo or QEMU. |
 | `tools/gates/rules/` | Data the gates read: one rule per row, each with its reason | Baselines may only shrink. A new check of an existing shape is a row, not a script. |
-| `tools/smoke/` | `modes.tsv`, `blocked.tsv`, the QEMU command builder and the host-side helpers (TCP responder, PS/2 typer, release-image patcher) behind `run-smoke.sh` and `run-qemu.sh` | A mode is a row, not code. A mode that cannot pass yet gets a `blocked.tsv` row naming its open issue, never a stub that exits 0. |
+| `tools/smoke/` | `modes.tsv`, `blocked.tsv`, the QEMU command builder and the host-side helpers (TCP responder, PS/2 typer) behind `run-smoke.sh` and `run-qemu.sh` | A mode is a row, not code. A mode that cannot pass yet gets a `blocked.tsv` row naming its open issue, never a stub that exits 0. |
 | `tools/hw/` | Manual procedures for real hardware | One document. |
 | `tools/dev/` | Manual developer aids (reproducibility check, boot-message inventory) | First comment line says what it is for. |
 | `tools/l2/`, `tools/paideia-as/`, `tools/user/` | L2 tests, compiler, user-space satellites | Unchanged. |

@@ -8,10 +8,10 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 343 | 180,425 |
+| `src/kernel/core/drivers` | 343 | 180,301 |
 | `src/kernel/core/cap` | 180 | 163,923 |
 | `src/user` | 148 | 125,221 |
-| `src/kernel/boot` | 126 | 56,354 |
+| `src/kernel/boot` | 128 | 56,502 |
 | `src/kernel/core/fs` | 73 | 35,626 |
 | `src/kernel/core/syscall` | 96 | 26,365 |
 | `src/kernel/core/ipc` | 60 | 23,329 |
@@ -19,7 +19,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/graphics` | 29 | 18,656 |
 | `src/kernel/core/driver` | 16 | 11,573 |
 | `src/kernel/core/net` | 16 | 10,019 |
-| `src/kernel/core/klog` | 16 | 9,693 |
+| `src/kernel/core/klog` | 16 | 9,699 |
 | `src/kernel/core/shell` | 9 | 7,199 |
 | `src/kernel/core/sched` | 34 | 6,671 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
@@ -31,7 +31,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/user` | 18 | 4,142 |
 | `src/kernel/core/wasi` | 4 | 3,999 |
 | `src/kernel/core/perf` | 5 | 3,731 |
-| `src/kernel/core/apic` | 16 | 3,303 |
+| `src/kernel/core/apic` | 16 | 3,190 |
 | `src/kernel/core/int` | 9 | 2,927 |
 | `src/kernel/core/loader` | 4 | 2,915 |
 | `src/kernel/core/smp` | 12 | 2,722 |
@@ -56,7 +56,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1422 | 790,465 |
+| **src total** | 1424 | 790,382 |
 | tests | 616 | 183,987 |
 
 ## Verification
@@ -66,7 +66,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | L1 kernel witness files (`tests/kernel`) | 545 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
-| QEMU smoke modes | 100 (30 in the push gate) |
+| QEMU smoke modes | 101 (31 in the push gate) |
 | Files under `tests/fuzz` | 36 |
 
 Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot_r8_only`, `boot_r10`, `boot_r11`, `boot_r12`, `boot_r12_denial`, `boot_r14b_hivma`, `boot_r14b_kpti`, `boot_r14b_ipi`, `boot_r14b_loader`, `boot_r14b_ud`, `boot_r15_ring3`, `boot_r15_process`, `boot_r121_pipe_boundary`, `boot_r17_init`, `boot_r119_shell_fd_hygiene`, `boot_r228_shell_tab`, `pdxfs_basic_mount_umount`, `pdxfs_umount_not_mounted`, `pdxfs_snapshot_list`, `pdxfs_elevate_granted`, `boot_r21_ioapic_reroute`, `boot_r21_msix_round_robin`, `boot_r20b_acpi_rpc`, `boot_r20b_pci_rpc`, `boot_r22_pci_tree`, `boot_r31_spawn_pair`, `boot_panic`, `boot_release`, `boot_r72_tcp_echo`, `boot_r91_nic`, `boot_r92_icmp`, `boot_r93_udp_dns`, `boot_r94_tcp_offbox`, `boot_r101_stdvga`, `boot_r102_first_pixel`, `boot_r102_window_present`, `boot_r102_input_route`, `boot_r102_pdxterm_hello`, `boot_r102_screenshot`, `boot_r104_iris_xe`, `boot_r105_flip_client_virtio`, `boot_r105_flip_client_t14`, `boot_r113_compositor`, `boot_r113_m8_scanout_qemu`, `boot_r113_m8_composite_qemu`, `boot_r53_first_mount`, `boot_r53_round_trip_phase1`, `boot_r53_round_trip_phase2`, `boot_r54_bdev_round_trip_phase1`, `boot_r54_bdev_round_trip_phase2`, `boot_r54_bdev_round_trip`, `boot_r55_write_e2e_phase1`, `boot_r55_write_e2e_phase2`, `boot_r55_write_e2e`, `boot_pdxb_enc_probe`, `boot_uefi_ovmf`, `boot_irq_remap`, `boot_irq_remap_x2apic`, `keyd_wrap_unlock`, `keyd_seal_root`, `keyd_seal_root_uuid`, `keyd_enc_mount`, `keyd_enc_root_pivot`, `pdxb_vfs_bridge_root`, `pdxb_names_phase1`, `pdxb_names_phase2`, `pdxb_names`.
@@ -81,7 +81,7 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 | `forbid.tsv` | 35 |
 | `bounds.tsv` | 50 |
 | `asm.tsv` | 14 |
-| `canaries.tsv` | 273 |
+| `canaries.tsv` | 275 |
 | `diagnostics.tsv` | 2 |
 | `generated.tsv` | 5 |
 | `relocs.tsv` | 5 |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 872 files, 276,684 lines.
+Design docs: 872 files, 276,683 lines.

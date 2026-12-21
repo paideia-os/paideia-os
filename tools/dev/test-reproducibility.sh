@@ -45,7 +45,7 @@ for i in $(seq 1 "$RUNS"); do
         echo "[repro] FAIL — image build $i failed"
         exit 2
     fi
-    { (( IMAGES_ONLY )) || sha256sum build/kernel.elf; (cd "$SCRATCH/run$i" && sha256sum -- *); } >"$SCRATCH/hashes-$i"
+    { (( IMAGES_ONLY )) || sha256sum build/kernel.elf build/kernel-product.elf; (cd "$SCRATCH/run$i" && sha256sum -- *); } >"$SCRATCH/hashes-$i"
 done
 
 FAIL=0

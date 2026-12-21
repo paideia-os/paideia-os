@@ -128,9 +128,9 @@ user management (`KIND_USER` cap tree, `.pdxuser` records, `.identity/`
 subtree with sealed `user_sk`, first-boot founder provisioning,
 `user_supervisor` process, audit journal, `elevate` protocol).
 
-**Boot presentation (R49).** Test / release build modes split via
-`PAIDEIA_BUILD_MODE`, gating `klog` drain and `uart_puts`; `Present` module
-for the release banner.
+**Boot presentation (R49).** Test / release klog policies, one per kernel
+image (`tools/build/images.tsv`), gating `klog` drain and `uart_puts`; `Present`
+module for the release banner.
 
 **GUI stack (G1–G6).** Display timeline + VRR (`KIND_DISPLAY_TIMELINE`,
 `KIND_VRR_RANGE`, explicit-sync enforcement); direct-scanout leases with

@@ -17,7 +17,7 @@ RULES = ROOT / "tools/gates/rules"
 PLAN = "design/roadmap/ecosystem-plan-2026-12.md"
 
 
-# Build products the repo ignores (core/config/build_mode.pdx) are absent from a fresh checkout.
+# Build products the repo ignores are absent from a fresh checkout.
 IGNORED = {ROOT / f for f in subprocess.run(["git", "ls-files", "-oi", "--exclude-standard", "--", "src", "tests"],
                                             cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()}
 

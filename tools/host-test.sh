@@ -201,6 +201,8 @@ static void hex(u64 v) { char b[19] = "0x"; for (int i = 0; i < 16; i++) b[2 + i
 // Kernel witnesses log through uart_puts; on the host the log is dropped.
 __attribute__((weak)) void uart_puts(const char *s) { (void)s; }
 __attribute__((weak)) void uart_putc(u64 c) { (void)c; }
+// The test image's klog policy; tools/build.sh generates each image's from tools/build/images.tsv.
+__attribute__((weak)) u64 _kernel_build_mode = 0;
 // The host runs as CPU 0 (the kernel reads the index from the GS base MSR).
 __attribute__((weak)) u64 gs_base_read_cpu_idx(void) { return 0; }
 static int check(const char *n, u64 r) { put(r ? "FAIL " : "ok   "); put(n); if (r) { put(" -> "); hex(r); } put("\n"); return r != 0; }
