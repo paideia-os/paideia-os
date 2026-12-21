@@ -2,8 +2,9 @@
 #
 # qemu_cmd PROFILES SERIAL sets the array QEMU_CMD. PROFILES is a comma list whose names
 # tools/smoke/modes.tsv documents; SERIAL is stdio, file:PATH or pipe:BASE. Inputs:
-# QEMU_KERNEL and QEMU_MEM_MB, plus QEMU_NVME_IMG (nvme-blank), QEMU_DISK_IMG (pdxb),
-# QEMU_MONITOR (ps2-type: the socket to create), QEMU_ESP and QEMU_FIRMWARE from qemu_ovmf_args (uefi).
+# QEMU_KERNEL and QEMU_MEM_MB, plus QEMU_NVME_IMG (nvme-blank), QEMU_AHCI_IMG (ahci-blank), QEMU_USB_IMG
+# (usb-storage), QEMU_DISK_IMG (pdxb), QEMU_TPM_SOCK (tpm-crb: swtpm's control socket), QEMU_MONITOR (ps2-type:
+# the socket to create), QEMU_ESP and QEMU_FIRMWARE from qemu_ovmf_args (uefi).
 #
 # Environment:
 #   PAIDEIA_NIC=virtio|e1000e|rtl8139|none  NIC of the dev and net profiles (default virtio); a row's
@@ -105,6 +106,10 @@ qemu_cmd() {
     qemu_has "${profiles}" nvme-blank && QEMU_CMD+=(
         -drive "file=${QEMU_NVME_IMG},if=none,id=nvme0,format=raw"
         -device "nvme,drive=nvme0,serial=deadbeef")
+    # q35's own ICH9 AHCI takes the disk; its bus ide.0 is SATA port 0.
+    qemu_has "${profiles}" ahci-blank && QEMU_CMD+=(
+        -drive "file=${QEMU_AHCI_IMG},if=none,id=sata0,format=raw"
+        -device "ide-hd,drive=sata0,bus=ide.0")
     # PDXB v1 refuses any LBA size but 4096; the fixed serial keeps the device grep-stable.
     if qemu_has "${profiles}" pdxb || qemu_has "${profiles}" pdxb-fresh || qemu_has "${profiles}" pdxb-enc; then
         QEMU_CMD+=(-drive "file=${QEMU_DISK_IMG},if=none,id=nvme0,format=raw"
@@ -141,6 +146,16 @@ qemu_cmd() {
         virtio) QEMU_CMD+=(-vga none -device virtio-gpu-pci) ;;
         *) echo "qemu: PAIDEIA_VGA='${vga}' invalid; expected none, std or virtio" >&2; return 2 ;;
     esac
-    qemu_has "${profiles}" usb-kbd && QEMU_CMD+=(-device qemu-xhci -device usb-kbd)
+    if qemu_has "${profiles}" usb-kbd || qemu_has "${profiles}" usb-storage; then QEMU_CMD+=(-device qemu-xhci); fi
+    qemu_has "${profiles}" usb-kbd && QEMU_CMD+=(-device usb-kbd)
+    qemu_has "${profiles}" usb-storage && QEMU_CMD+=(
+        -drive "file=${QEMU_USB_IMG},if=none,id=usbstick,format=raw"
+        -device "usb-storage,drive=usbstick")
+    # The none backend: the codec needs one, and a smoke must not open the host's sound server.
+    qemu_has "${profiles}" intel-hda && QEMU_CMD+=(-audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0)
+    qemu_has "${profiles}" tpm-crb && QEMU_CMD+=(
+        -chardev "socket,id=chrtpm,path=${QEMU_TPM_SOCK}"
+        -tpmdev emulator,id=tpm0,chardev=chrtpm
+        -device tpm-crb,tpmdev=tpm0)
     return 0
 }

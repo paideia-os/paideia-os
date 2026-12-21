@@ -26,7 +26,7 @@ ABSENT_TSV="${REPO_ROOT}/tools/smoke/absent.tsv"
 # shellcheck source=smoke/qemu.sh
 source "${REPO_ROOT}/tools/smoke/qemu.sh"
 
-KNOWN_PROFILES=",smp,smp8,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,nvme-blank,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,product,release,uefi,iommu,x2apic,seq,exits,q35,"
+KNOWN_PROFILES=",smp,smp8,cpu-max,dev,net,nic-e1000e,nic-rtl8139,net-silent,responder,vga-std,vga-virtio,usb-kbd,usb-storage,nvme-blank,ahci-blank,intel-hda,tpm-crb,pdxb,pdxb-fresh,pdxb-enc,uart,shell,paced,ps2-type,no-i8042,product,release,uefi,iommu,x2apic,seq,exits,q35,"
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
@@ -78,6 +78,9 @@ lint_table() {
         (( f <= 1 )) || { echo "modes.tsv:${n}: nvme-blank, pdxb, pdxb-fresh and pdxb-enc each claim nvme0; pick one" >&2; bad=1; }
         if (( f )) && ! qemu_has "${profile}" q35 && ! qemu_has "${profile}" uefi; then
             echo "modes.tsv:${n}: an NVMe disk needs q35 or uefi (the disk modes are pinned to the q35 topology)" >&2; bad=1
+        fi
+        if qemu_has "${profile}" ahci-blank && ! qemu_has "${profile}" q35 && ! qemu_has "${profile}" uefi; then
+            echo "modes.tsv:${n}: ahci-blank's disk goes on q35's own AHCI; add q35 or uefi" >&2; bad=1
         fi
         if qemu_has "${profile}" q35 && qemu_has "${profile}" uefi; then
             echo "modes.tsv:${n}: uefi already boots q35; drop q35" >&2; bad=1
@@ -212,6 +215,7 @@ lint_self_test() {
         $'boot_x\tseq\t-\tboot_min no_such_mode\t-\t-'
         $'boot_x\tseq,smp\t-\tboot_min\t-\t-'
         $'boot_x\tpdxb\t5\tr8/expected-boot-min.txt\t-\t-'
+        $'boot_x\tahci-blank\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tq35,uefi\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tps2-type\t5\tr8/expected-boot-min.txt\t-\t-'
         $'boot_x\tps2-type\t5\tr8/expected-boot-min.txt\techo\\n\t3'
@@ -516,7 +520,14 @@ if has pdxb || has pdxb-fresh || has pdxb-enc; then
         MKFS_ARGS=("${QEMU_DISK_IMG}")
     fi
 fi
-has nvme-blank && QEMU_NVME_IMG="<mktemp paideia-pdxfs-smoke-XXXXXX.img>"
+# Profiles that boot with a 16 MiB zeroed scratch disk, each its own file (QEMU locks an image it opens),
+# and the qemu.sh variable naming it.
+BLANKS=()
+for b in nvme-blank:QEMU_NVME_IMG ahci-blank:QEMU_AHCI_IMG usb-storage:QEMU_USB_IMG; do
+    has "${b%%:*}" && BLANKS+=("${b#*:}") && printf -v "${b#*:}" '%s' "<mktemp paideia-blank-XXXXXX.img>"
+done
+rm_blanks() { local v; for v in "${BLANKS[@]}"; do [[ -f "${!v}" ]] && rm -f "${!v}"; done; return 0; }
+has tpm-crb && QEMU_TPM_SOCK="/tmp/paideia-os-swtpm-$$.sock"
 if has uefi; then
     # One ESP per kernel image, so modes of different images never overwrite each other's.
     ESP_DIR="${REPO_ROOT}/build/uefi"
@@ -542,7 +553,8 @@ if (( PRINT )); then
     echo "check:   ${CHECK}"
     if [[ -n "${ABSENT}" ]]; then while IFS= read -r t; do echo "absent:  ${t}"; done <<< "${ABSENT}"; fi
     (( ${#MKFS_ARGS[@]} )) && echo "setup:   PDXB_IMAGE_SIZE_MIB=${PDXB_IMAGE_SIZE_MIB:-128} tools/image/mkfs-pdxb.sh ${MKFS_ARGS[*]}"
-    has nvme-blank && echo "setup:   dd 16 MiB of zeros into ${QEMU_NVME_IMG}"
+    for v in "${BLANKS[@]}"; do echo "setup:   dd 16 MiB of zeros into ${!v}"; done
+    has tpm-crb && echo "setup:   swtpm socket --tpm2 --tpmstate dir=<mktemp -d> --ctrl type=unixio,path=${QEMU_TPM_SOCK} --terminate"
     has responder && echo "setup:   PORT=5555 PAYLOAD=PONG HANG=${TIMEOUT} tools/smoke/net-smoke-httpd.sh"
     has uefi && echo "setup:   tools/image/mkimage.sh ${ESP_ARGS[*]} (when ${QEMU_ESP} is missing or older than the kernel or the stub)"
     if has uart || has shell; then
@@ -568,6 +580,10 @@ if has responder && ! command -v python3 >/dev/null 2>&1 && ! command -v nc >/de
 fi
 if has x2apic && [[ ! -r /dev/kvm ]]; then
     echo "smoke: ${MODE} skipped (the x2apic profile runs under KVM; /dev/kvm is not readable)" >&2
+    exit 77
+fi
+if has tpm-crb && ! command -v swtpm >/dev/null 2>&1; then
+    echo "smoke: ${MODE} skipped (QEMU's TPM talks to swtpm, which is not installed; apt install swtpm)" >&2
     exit 77
 fi
 if has ps2-type && ! command -v python3 >/dev/null 2>&1; then
@@ -611,14 +627,14 @@ if (( ${#MKFS_ARGS[@]} )); then
         exit 1
     fi
 fi
-if has nvme-blank; then
-    QEMU_NVME_IMG="$(mktemp -t paideia-pdxfs-smoke-XXXXXX.img)"
-    if ! dd if=/dev/zero of="${QEMU_NVME_IMG}" bs=1M count=16 status=none 2>/dev/null; then
-        echo "smoke: failed to provision NVMe backing image ${QEMU_NVME_IMG}" >&2
-        rm -f "${QEMU_NVME_IMG}"
+for v in "${BLANKS[@]}"; do
+    printf -v "${v}" '%s' "$(mktemp -t paideia-blank-XXXXXX.img)"
+    if ! dd if=/dev/zero of="${!v}" bs=1M count=16 status=none 2>/dev/null; then
+        echo "smoke: failed to provision blank disk ${!v}" >&2
+        rm_blanks
         exit 1
     fi
-fi
+done
 # The ESP holds copies of QEMU_KERNEL and the stub; rebuild it whenever either is newer.
 if has uefi; then
     stub="${REPO_ROOT}/build/uefi/uefi_stub.efi"
@@ -640,11 +656,25 @@ if has uefi; then
     qemu_ovmf_args "${OVMF_VARS_COPY}" || exit 2
 fi
 if ! qemu_cmd "${PROFILE}" "${SERIAL}"; then
-    [[ -n "${QEMU_NVME_IMG:-}" ]] && rm -f "${QEMU_NVME_IMG}"
+    rm_blanks
     exit 2
 fi
 
-RESPONDER="" READER="" WRITER="" TYPER=""
+RESPONDER="" READER="" WRITER="" TYPER="" SWTPM="" TPM_DIR=""
+# QEMU connects to swtpm's socket at start-up and fails without it; --terminate ends swtpm when QEMU goes.
+if has tpm-crb; then
+    TPM_DIR="$(mktemp -d -t paideia-swtpm-XXXXXX)"
+    rm -f "${QEMU_TPM_SOCK}"
+    swtpm socket --tpm2 --tpmstate "dir=${TPM_DIR}" --ctrl "type=unixio,path=${QEMU_TPM_SOCK}" --terminate \
+        >"${LOG}.swtpm" 2>&1 &
+    SWTPM=$!
+    for _ in $(seq 100); do [[ -S "${QEMU_TPM_SOCK}" ]] || ! kill -0 "${SWTPM}" 2>/dev/null && break; sleep 0.05; done
+    if [[ ! -S "${QEMU_TPM_SOCK}" ]]; then
+        echo "smoke: swtpm never opened ${QEMU_TPM_SOCK} (${LOG}.swtpm)" >&2
+        kill "${SWTPM}" 2>/dev/null; rm -rf "${TPM_DIR}"; rm_blanks
+        exit 1
+    fi
+fi
 if has responder; then
     # The guest dials 10.0.2.2:5555, SLIRP's alias for host loopback; a hostfwd of 5555 would collide with this listener.
     # It waits as long as the guest may run: a loaded host boots slower than any fixed limit.
@@ -681,11 +711,12 @@ QEMU_RC=$?
 
 # QEMU held the only write end of the serial FIFO, so the reader is at EOF; let it drain the tail.
 for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -n "${READER}" ]] && kill -0 "${READER}" 2>/dev/null || break; sleep 0.1; done
-for pid in ${WRITER} ${READER} ${RESPONDER} ${TYPER}; do kill "${pid}" 2>/dev/null; done
-for pid in ${WRITER} ${READER} ${RESPONDER} ${TYPER}; do wait "${pid}" 2>/dev/null; done
+for pid in ${WRITER} ${READER} ${RESPONDER} ${TYPER} ${SWTPM}; do kill "${pid}" 2>/dev/null; done
+for pid in ${WRITER} ${READER} ${RESPONDER} ${TYPER} ${SWTPM}; do wait "${pid}" 2>/dev/null; done
 [[ -n "${FIFO:-}" ]] && rm -f "${FIFO}.in" "${FIFO}.out"
 [[ -n "${QEMU_MONITOR:-}" ]] && rm -f "${QEMU_MONITOR}"
-[[ -n "${QEMU_NVME_IMG:-}" ]] && has nvme-blank && rm -f "${QEMU_NVME_IMG}"
+[[ -n "${TPM_DIR}" ]] && rm -rf "${TPM_DIR}" "${QEMU_TPM_SOCK}"
+rm_blanks
 
 # --- verdict ------------------------------------------------------------------------------
 if [[ -f "${EARLY_FLAG}" ]]; then
