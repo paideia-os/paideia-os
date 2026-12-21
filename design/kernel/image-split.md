@@ -113,15 +113,25 @@ image wants no witnesses but a talking klog.
 ## 3. `--gc-sections`
 
 Usable, per file. paideia-as emits one `.text`, `.rodata`, `.data` and `.bss` per object, so the linker drops
-whole modules, never single functions. Measured at slice 8:
+whole modules, never single functions. Measured at slice 8, and the product again once test data had left the
+production objects:
 
 | image | text + rodata | `.data` | `.bss` |
 |---|---:|---:|---:|
 | `kernel.elf`, no gc | 2,094,331 | 73,738 | 34.4 MiB |
 | `kernel-product.elf`, gc | 880,363 | 31,284 | 15.4 MiB |
+| `kernel-product.elf`, test data moved out | 837,035 | 31,220 | 17.4 MiB |
 
 The `[product/image]` canaries bound the product's size and reject any global symbol of a `tests/kernel` or
-`boot/witness` object, or of an object that declares a `test` row.
+`boot/witness` object, or of an object that declares a `test` row, and any symbol named like test data.
+
+- **Test data lives with its test.** A kept section keeps everything in it, so a witness's strings, buffers and
+  stubs sit in that witness, or in `boot/witness/fixtures.pdx` when several share them; never in a production
+  object. The product link then fails if kept code names any of it.
+- **Probe slots.** A production path a test must steer calls through a slot that only a `test` row fills
+  (`_ud_probe`, `_gp_probe`, `_nvme_attach_probe`); the product leaves it 0.
+- **File ids.** Each `FILE_ID_*` has its own section, so gc keeps only the ids product code names.
+- **Not moved:** `/bin/compositor_selftest` is embedded and run by the product's init. The name canary exempts it.
 
 - **Roots.** `ENTRY(_pvh_entry)`, the `KEEP`s already in `link.ld`, and one addition: `EXTERN(kernel_main_uefi)`.
   Nothing in the kernel calls it, so gc drops it, and `build-uefi-stub.sh` then fails to find it.

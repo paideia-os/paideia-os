@@ -181,7 +181,7 @@ value, wraps modulo 2^64 to a bogus "VA"), then subtracts
 `fmi_invalid` → returns `FRAME_META_INVALID` (0xFFFFFFFFFFFFFFFF).
 
 Back in `pf_handle_cow`, that sentinel triggers `pf_cow_err_refcount` →
-KILL → EXC HALT. Wire trace with `_cow_witness_verbose=1` after defects
+KILL → EXC HALT. Wire trace with `_cow_trace=1` after defects
 1+2 were fixed:
 
 ```
@@ -208,7 +208,7 @@ returns `PF_HANDLE_KILL` do we fall through to the normal panic path.
 `pf_handle_cow` self-validates (err = P|W with no reserved bits, PTE has
 COW bit, refcount is 1 or ≥2) and returns KILL for any non-CoW fault, so
 this is safe. The `_cow_witness_active` flag remains readable but no
-longer gates dispatch; `_cow_witness_verbose` still gates the internal
+longer gates dispatch; `_cow_trace` still gates the internal
 klog markers so production doesn't drown in per-#PF traffic.
 
 ### Fix 2 — walk the user PML4 for user-mode faults
@@ -242,7 +242,7 @@ of `aspace_map`'s intermediate-flag choice — the fix removes the trap.
 
 ## Wire-trace confirmation
 
-Log after all three fixes land (with `_cow_witness_verbose=1` temporarily
+Log after all three fixes land (with `_cow_trace=1` temporarily
 enabled to observe the dispatch path):
 
 ```

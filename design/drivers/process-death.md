@@ -232,7 +232,7 @@ that calls it is four vectors of six instructions each, and the scheduling
 tail is `dispatch_exit`'s. What is not witnessed end-to-end is a real fault
 arriving at a real handler and the machine continuing — which needs a
 ring-3 excursion the boot sequence can return from, and the existing
-one-shot `_ring3_witness_active` escape is already spent by `boot_r15_ring3`.
+one-shot `_gp_probe` escape is already spent by `boot_r15_ring3`.
 
 ---
 

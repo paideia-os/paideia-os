@@ -168,6 +168,8 @@ def build_view(art, scope):
         return {"globals": globals_} if name == "*" else {"entry": entry, "syms": symbols.get(name, [])}
     if sep and kind == "table":
         return coverage(art.path, ROOT / name)
+    if scope == "symtab":
+        return sorted(n for n, rows in art.elf()[2].items() if n and any(sec != "*UND*" for sec, _, _ in rows))
     if scope == "*":
         return norm(art.disassembly()[0])
     if scope.startswith("."):

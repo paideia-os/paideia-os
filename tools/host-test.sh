@@ -128,7 +128,7 @@ printf '%s\0' "${KLOG}"/{keys,subsys,file_ids,tsc}.pdx \
 # uses them faults (a failure, never a pass).
 ld_defsyms=$(grep -oP '^\s*\K[A-Za-z_]\w*(?=\s*=\s*[^=])' "${REPO_ROOT}/src/kernel/link.ld" | sort -u | sed 's/.*/--defsym=&=0/' | tr '\n' ' ')
 
-# Boot-witness messages live in src/kernel/boot/boot_stub.S beside 32-bit boot code; link only the strings.
+# Boot banners and seed names live in src/kernel/boot/boot_stub.S beside 32-bit boot code; link only the strings.
 STUB_S="${REPO_ROOT}/src/kernel/boot/boot_stub.S"
 if [[ ! -f "${out}/klog/boot_msgs.o" || "${STUB_S}" -nt "${out}/klog/boot_msgs.o" ]]; then
     { echo '.section .rodata, "a", @progbits'

@@ -65,7 +65,7 @@ for the row (`xhci_attach_pub_row`), never name it.
 
 **Reservation (#2790).** `cap_slot_reserved_until` holds one row per fixed
 slot and per band, each named by the constant its owner declares: the
-rows below `CAP_WITNESS_ROW_LIMIT`, which boot witnesses write by number,
+rows below `CAP_FIXED_ROW_LIMIT`, which boot witnesses write by number,
 and every band above. The whole-table
 `cap_slot_claim` skips them all, so it never takes a slot that a fixed
 writer or a band claimer is owed; `cap_slot_claim_in` ignores the rows,
@@ -79,7 +79,7 @@ Left unreserved:
 - Boot witnesses that write a literal slot and scrub it before init
   spawns. They run in sequence on the BSP, so only a claim an earlier
   witness left live can meet one; the witness slots that stay live
-  lie below `CAP_WITNESS_ROW_LIMIT` or in a band.
+  lie below `CAP_FIXED_ROW_LIMIT` or in a band.
 - A fixed slot inside a band, against that band's own claimer: the KS
   band is the NVMe controller slots, and the ES band holds the staging
   slots. Reserving them there would empty the KS band.

@@ -217,19 +217,15 @@ a block moves only when every symbol it declares is referenced, in code
 with comments stripped, by exactly one file, and that file is a witness
 module.
 
-29 stayed, and the reasons are the interesting output:
+29 stayed. All but `smp_bringup_*_msg`, which the boot path prints, have since left `kernel_main.pdx`
+(design/kernel/image-split.md section 3):
 
-- `_ring3_witness_active`, `_kernel_resume_rsp`, `_ud_witness_active`,
-  `_cow_witness_active` (read by `core/int/exceptions.pdx`) and
-  `_cow_witness_verbose` (by `core/mm/pf_handler.pdx`) are the
-  kernel_main/handler rendezvous. They belong to neither side alone.
-- `smp_bringup_*_msg` are read by `tests/kernel/mm/tlb_shootdown_race.pdx`;
-  `_loader_seed_witness_sidecar` by `src/kernel/boot/boot_stub.S`.
-- `_registry_v2_witness_name0` and `_blob_witness_blob` each have two
-  witness-module readers.
-- The R29 restart-witness and audit-witness storage is textually
-  *interleaved* in a single block, so it has two owners as written.
-- Three have no reader anywhere in the tree (#1607).
+- The handler rendezvous (`_ring3_witness_active`, `_ud_witness_active`) became the probe slots `_ud_probe` and
+  `_gp_probe` in `core/int/exceptions.pdx`, which `r15_ring3` arms; `_kernel_resume_rsp` moved into `r15_ring3`.
+- `_cow_trace` is a production trace switch in `core/mm/pf_handler.pdx`; `_cow_witness_active`, which nothing
+  read, is deleted.
+- Data with two witness readers (`_registry_v2_witness_name0`, `_blob_witness_blob`, `_loader_seed_witness_stage`)
+  moved to `boot/witness/fixtures.pdx`; the R29 restart and audit storage to `r29_cascade` and `r29_audit`.
 
 **Declaration order is preserved inside each destination.** Several
 witnesses deliberately write past one buffer into the next — the

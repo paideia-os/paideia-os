@@ -8,23 +8,23 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 343 | 180,198 |
-| `src/kernel/core/cap` | 180 | 163,915 |
+| `src/kernel/core/drivers` | 342 | 179,929 |
+| `src/kernel/core/cap` | 180 | 163,916 |
 | `src/user` | 148 | 125,221 |
-| `src/kernel/boot` | 128 | 56,468 |
-| `src/kernel/core/fs` | 73 | 35,626 |
+| `src/kernel/boot` | 131 | 57,265 |
+| `src/kernel/core/fs` | 73 | 35,481 |
 | `src/kernel/core/syscall` | 96 | 26,350 |
-| `src/kernel/core/ipc` | 60 | 23,329 |
+| `src/kernel/core/ipc` | 60 | 23,331 |
 | `src/kernel/core/svc` | 17 | 19,882 |
 | `src/kernel/core/graphics` | 29 | 18,656 |
 | `src/kernel/core/driver` | 16 | 11,573 |
 | `src/kernel/core/net` | 16 | 10,019 |
-| `src/kernel/core/klog` | 16 | 9,700 |
+| `src/kernel/core/klog` | 16 | 9,653 |
 | `src/kernel/core/shell` | 9 | 7,199 |
-| `src/kernel/core/sched` | 34 | 6,648 |
+| `src/kernel/core/sched` | 34 | 6,242 |
 | `src/kernel/core/acpi` | 13 | 6,191 |
 | `src/kernel/core/pds` | 8 | 6,157 |
-| `src/kernel/core/mm` | 37 | 5,744 |
+| `src/kernel/core/mm` | 37 | 5,742 |
 | `src/kernel/core/pci` | 10 | 4,936 |
 | `src/kernel/core/term` | 5 | 4,862 |
 | `src/kernel/core/iommu` | 9 | 4,518 |
@@ -32,12 +32,12 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/wasi` | 4 | 3,999 |
 | `src/kernel/core/perf` | 5 | 3,731 |
 | `src/kernel/core/apic` | 16 | 3,253 |
-| `src/kernel/core/int` | 9 | 2,940 |
 | `src/kernel/core/loader` | 4 | 2,915 |
+| `src/kernel/core/int` | 9 | 2,826 |
 | `src/kernel/core/smp` | 12 | 2,658 |
 | `src/tools` | 5 | 1,973 |
 | `src/kernel/core/cpu` | 6 | 1,769 |
-| `src/kernel/core/tty` | 8 | 1,547 |
+| `src/kernel/core/tty` | 8 | 1,540 |
 | `src/kernel/core/fw` | 2 | 1,434 |
 | `src/kernel/core/time` | 5 | 1,234 |
 | `src/kernel/core/policy` | 2 | 1,094 |
@@ -56,8 +56,8 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1424 | 790,621 |
-| tests | 620 | 186,857 |
+| **src total** | 1426 | 790,431 |
+| tests | 620 | 186,883 |
 
 ## Verification
 
@@ -76,12 +76,12 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 | File | Data rows |
 |---|---:|
 | `pins.tsv` | 501 |
-| `require.tsv` | 33 |
+| `require.tsv` | 36 |
 | `confine.tsv` | 53 |
 | `forbid.tsv` | 35 |
 | `bounds.tsv` | 78 |
 | `asm.tsv` | 31 |
-| `canaries.tsv` | 275 |
+| `canaries.tsv` | 276 |
 | `diagnostics.tsv` | 2 |
 | `generated.tsv` | 6 |
 | `relocs.tsv` | 5 |
@@ -92,7 +92,7 @@ Baselines (may only shrink):
 
 | File | Rows |
 |---|---:|
-| `stack-abi-baseline.tsv` | 1187 |
+| `stack-abi-baseline.tsv` | 1182 |
 | `stack-abi-satellites.tsv` | 64 |
 | `effect-rows-baseline.tsv` | 241 |
 | `l1-kernel-xfail.tsv` | 8 |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 873 files, 276,736 lines.
+Design docs: 873 files, 276,742 lines.
