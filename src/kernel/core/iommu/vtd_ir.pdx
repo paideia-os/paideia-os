@@ -22,6 +22,9 @@ module VtdIr = structure {
   pub let mut _vtd_irt_va    : u64 = 0
   pub let mut _vtd_irt_pa    : u64 = 0
   pub let mut _vtd_ir_keys   : [u64; 256] = uninit @align(8)
+  // tas lock over _vtd_ir_keys and the entries: a handle's lookup, its entry's write and that entry's invalidation
+  // are one hold. Order: this lock, then a unit's VTD_U_LOCK (vtd_unit_qi), never the reverse.
+  pub let mut _vtd_ir_lock   : u64 = 0
 
   // vtd_irte_low(vector, dest, flags, eime) -> the low qword, present. flags as ioapic_program_redir's:
   // delivery mode 2:0, trigger bit 9, destination mode bit 11.
@@ -120,14 +123,86 @@ module VtdIr = structure {
       }
     }
 
-  // vtd_ir_handle(key) -> the handle key owns, newly taken if need be, or VTD_IR_NONE when the table is full.
-  pub let vtd_ir_handle : (u64) -> u64 !{mem} @{} =
+  // vtd_ir_key(kind, sid, index) -> the owner key of an MSI entry or an IOAPIC pin; kind is a VTD_IR_KEY_*.
+  pub let vtd_ir_key : (u64, u64, u64) -> u64 !{} @{} =
+    fn (kind: u64) (sid: u64) (index: u64) -> unsafe {
+      effects: {}, capabilities: {},
+      justification: "Pure. Routes and their teardowns must compose the same key.",
+      block: {
+        mov rax, rsi;
+        and rax, 0xFFFF;
+        shl rax, 16;
+        mov rcx, rdx;
+        and rcx, 0xFFFF;
+        or  rax, rcx;
+        or  rax, rdi;
+        ret
+      }
+    }
+
+  // vtd_ir_lock() -> RFLAGS for vtd_ir_unlock; _vtd_ir_lock is held with interrupts off.
+  pub let vtd_ir_lock : () -> u64 !{sysreg, mem} @{} =
+    fn () -> unsafe {
+      effects: {sysreg, mem}, capabilities: {},
+      justification: "No ISR routes, but a holder preempted while a unit runs its queue would leave every routing CPU spinning.",
+      block: {
+        sub rsp, 8;
+        lea rdi, [rip + _vtd_ir_lock];
+        call tas_lock_irqsave;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  pub let vtd_ir_unlock : (u64) -> () !{sysreg, mem} @{} =
+    fn (flags: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {},
+      justification: "The undo of vtd_ir_lock.",
+      block: {
+        sub rsp, 8;
+        mov rsi, rdi;
+        lea rdi, [rip + _vtd_ir_lock];
+        call tas_unlock_irqrestore;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  // vtd_ir_find(key) -> the handle key owns, or VTD_IR_NONE. Under vtd_ir_lock.
+  pub let vtd_ir_find : (u64) -> u64 !{mem} @{} =
     fn (key: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "Re-routing a source reuses its entry, so arm and disarm cycles do not use the table up. Boot CPU only, as every caller is today.",
+      justification: "A key is never 0, the mark of a free handle.",
       block: {
         lea r9, [rip + _vtd_ir_keys];
         xor ecx, ecx;
+      vifind_next:
+        cmp rcx, 256;
+        jae vifind_none;
+        mov rax, [r9 + rcx * 8];
+        cmp rax, rdi;
+        je  vifind_found;
+        add rcx, 1;
+        jmp vifind_next;
+      vifind_found:
+        mov rax, rcx;
+        ret;
+      vifind_none:
+        mov rax, 0xFFFF;
+        ret
+      }
+    }
+
+  // vtd_ir_handle(key) -> the handle key owns, newly taken if need be (rdx = 1), or VTD_IR_NONE when the table is
+  // full. Under vtd_ir_lock.
+  pub let vtd_ir_handle : (u64) -> u64 !{mem} @{} =
+    fn (key: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Re-routing a source reuses its entry, so arm and disarm cycles do not use the table up. rdx lets a failed route give back only a handle it took.",
+      block: {
+        lea r9, [rip + _vtd_ir_keys];
+        xor ecx, ecx;
+        xor edx, edx;
         mov r8, 0xFFFF;
       vih_next:
         cmp rcx, 256;
@@ -151,9 +226,80 @@ module VtdIr = structure {
         je  vih_none;
         mov [r9 + r8 * 8], rdi;
         mov rax, r8;
+        mov rdx, 1;
         ret;
       vih_none:
         mov rax, 0xFFFF;
+        ret
+      }
+    }
+
+  // vtd_ir_free(handle) -> 1|0 as vtd_ir_flush: the entry not present and invalidated, the handle free. Under
+  // vtd_ir_lock.
+  pub let vtd_ir_free : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (handle: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "Clearing the low qword clears P in one store; a unit reads nothing else of an entry without it (§9.10). rbx = handle, r12 = result.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        mov rbx, rdi;
+        mov r12, 1;
+        cmp rbx, 256;                      // VTD_IRT_ENTRIES
+        jae vifree_out;
+        mov rdi, [rip + _vtd_irt_va];
+        cmp rdi, 0;
+        je  vifree_key;
+        mov rax, rbx;
+        shl rax, 4;
+        add rdi, rax;
+        xor eax, eax;
+        mov [rdi + 0], rax;
+        call vtd_flush_line;
+        mov rdi, rbx;
+        call vtd_ir_flush;
+        mov r12, rax;
+      vifree_key:
+        lea rax, [rip + _vtd_ir_keys];
+        xor ecx, ecx;
+        mov [rax + rbx * 8], rcx;
+      vifree_out:
+        mov rax, r12;
+        add rsp, 8;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // vtd_ir_release(key) -> 1 once key owns no entry, 0 when some unit failed to drop its cached copy.
+  pub let vtd_ir_release : (u64) -> u64 !{sysreg, mem} @{boot} =
+    fn (key: u64) -> unsafe {
+      effects: {sysreg, mem}, capabilities: {boot},
+      justification: "For a route torn down for good, its source already masked: the table holds only 256 entries. rbx = key, r12 = RFLAGS, r13 = result.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rdi;
+        mov r13, 1;
+        call vtd_ir_lock;
+        mov r12, rax;
+        mov rdi, rbx;
+        call vtd_ir_find;
+        cmp rax, 0xFFFF;                   // VTD_IR_NONE
+        je  virel_unlock;
+        mov rdi, rax;
+        call vtd_ir_free;
+        mov r13, rax;
+      virel_unlock:
+        mov rdi, r12;
+        call vtd_ir_unlock;
+        mov rax, r13;
+        pop r13;
+        pop r12;
+        pop rbx;
         ret
       }
     }
@@ -175,7 +321,7 @@ module VtdIr = structure {
         cmp r12, rax;
         jae vif_out;
         mov rdi, r12;
-        shl rdi, 6;                        // VTD_UNIT_BYTES
+        shl rdi, 7;                        // VTD_UNIT_BYTES
         lea rax, [rip + _vtd_units];
         add rdi, rax;
         mov rax, [rdi + 56];               // VTD_U_STATE
@@ -200,6 +346,7 @@ module VtdIr = structure {
     }
 
   // vtd_ir_set(handle, low, high) -> 1|0: writes one entry so that no unit sees half of it, then invalidates it.
+  // Under vtd_ir_lock.
   pub let vtd_ir_set : (u64, u64, u64) -> u64 !{sysreg, mem} @{boot} =
     fn (handle: u64) (low: u64) (high: u64) -> unsafe {
       effects: {sysreg, mem}, capabilities: {boot},
@@ -257,7 +404,7 @@ module VtdIr = structure {
       }
     }
 
-  // vtd_ir_program(handle, vector, dest, sid) -> 0, or 1 when the entry could not be written.
+  // vtd_ir_program(handle, vector, dest, sid) -> 0, or 1 when the entry could not be written. Under vtd_ir_lock.
   pub let vtd_ir_program : (u64, u64, u64, u64) -> u64 !{sysreg, mem} @{boot} =
     fn (handle: u64) (vector: u64) (dest: u64) (sid: u64) -> unsafe {
       effects: {sysreg, mem}, capabilities: {boot},

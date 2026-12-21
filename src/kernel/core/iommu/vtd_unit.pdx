@@ -4,7 +4,7 @@
 module VtdUnit = structure {
 
   pub let VTD_UNITS_MAX  : u64 = 8                // Dmar.DMAR_MAX_DRHDS
-  pub let VTD_UNIT_BYTES : u64 = 64
+  pub let VTD_UNIT_BYTES : u64 = 128
 
   // A unit record in _vtd_units.
   pub let VTD_U_REGS     : u64 = 0                // register block, mapped
@@ -15,6 +15,9 @@ module VtdUnit = structure {
   pub let VTD_U_TAIL     : u64 = 40               // next free descriptor
   pub let VTD_U_STATUS   : u64 = 48               // the dword a wait descriptor writes
   pub let VTD_U_STATE    : u64 = 56               // VTD_ST_* bits
+  // tas lock over the queue once it runs: tail, descriptors, status word and the wait. On its own line, so
+  // waiters do not slow the holder. Taken after _vtd_ir_lock, never before it.
+  pub let VTD_U_LOCK     : u64 = 64
 
   pub let VTD_ST_QUEUE   : u64 = 1
   pub let VTD_ST_REMAP   : u64 = 2
@@ -37,7 +40,7 @@ module VtdUnit = structure {
   pub let vtd_tag_qerr : [u8; 16] = "VTD QUEUE ERROR\0"
   pub let vtd_k_fsts   : [u8; 5]  = "fsts\0"
 
-  pub let mut _vtd_units      : [u64; 64] = uninit @align(64)
+  pub let mut _vtd_units      : [u64; 128] = uninit @align(64)
   pub let mut _vtd_unit_count : u64 = 0
 
   // vtd_gcmd(regs, bit, on, limit_ms) -> 1 when GSTS shows bit as asked within limit_ms, else 0.
@@ -185,17 +188,20 @@ module VtdUnit = structure {
   pub let vtd_unit_qi : (u64, u64, u64) -> u64 !{sysreg, mem} @{boot} =
     fn (unit: u64) (lo: u64) (hi: u64) -> unsafe {
       effects: {sysreg, mem}, capabilities: {boot},
-      justification: "Synchronous: the wait descriptor's status write is the completion. A queue error ends the wait and is cleared and logged here, or every later submission would fail. Wait record at rsp; r12 = verdict.",
+      justification: "Synchronous: the wait descriptor's status write is the completion, so the unit's lock is held until it lands. A queue error ends the wait and is cleared and logged here. Wait record at rsp, RFLAGS at rsp + 48; r12 = verdict.",
       block: {
         push rbx;
         push r12;
         push r13;
         push r14;
         push r15;
-        sub rsp, 48;                       // POLL_WAIT_REC
+        sub rsp, 64;                       // POLL_WAIT_REC, then RFLAGS
         mov rbx, rdi;
         mov r12, rsi;
         mov r13, rdx;
+        lea rdi, [rbx + 64];               // VTD_U_LOCK
+        call tas_lock_irqsave;
+        mov [rsp + 48], rax;
         mov r14, [rbx + 32];               // VTD_U_QUEUE
         mov r15, [rbx + 48];               // VTD_U_STATUS
         xor ecx, ecx;
@@ -259,12 +265,16 @@ module VtdUnit = structure {
         lea r9, [rip + vtd_k_fsts];
         call klog_s1_x2;
       vqi_fail:
-        xor eax, eax;
+        xor r12, r12;
         jmp vqi_out;
       vqi_ok:
-        mov rax, 1;
+        mov r12, 1;
       vqi_out:
-        add rsp, 48;
+        lea rdi, [rbx + 64];               // VTD_U_LOCK
+        mov rsi, [rsp + 48];
+        call tas_unlock_irqrestore;
+        mov rax, r12;
+        add rsp, 64;
         pop r15;
         pop r14;
         pop r13;
@@ -686,15 +696,18 @@ module VtdUnit = structure {
       }
     }
 
-  // vtd_unit_fault_irq(unit, vector, dest): the unit's fault event, unmasked.
+  // vtd_unit_fault_irq(unit, vector, dest): the unit's fault event to APIC id dest, unmasked.
   pub let vtd_unit_fault_irq : (u64, u64, u64) -> () !{sysreg, mem} @{boot} =
     fn (unit: u64) (vector: u64) (dest: u64) -> unsafe {
       effects: {sysreg, mem}, capabilities: {boot},
-      justification: "A unit's own events are never remapped, so the message is in compatibility format (§5.1.2).",
+      justification: "A unit's own events are never remapped: dest 7:0 goes in FEADDR 19:12 and, where EIM gives the unit FEUADDR, dest 31:8 in its bits 31:8, as Linux composes an x2APIC message. rbx = regs, r12 = vector, r13 = dest, r14 = unit.",
       block: {
         push rbx;
         push r12;
         push r13;
+        push r14;
+        sub rsp, 8;
+        mov r14, rdi;
         mov rbx, [rdi + 0];
         mov r12, rsi;
         mov r13, rdx;
@@ -711,13 +724,63 @@ module VtdUnit = structure {
         mov rdi, rbx;
         mov rsi, 0x40;                     // VTD_REG_FEADDR
         call vtd_write_u32;
+        mov rax, [r14 + 24];               // VTD_U_ECAP
+        and rax, 0x10;                     // VTD_ECAP_EIM
+        cmp rax, 0;
+        je  vfi_unmask;
+        mov rdx, r13;
+        shr rdx, 8;
+        and rdx, 0xFFFFFF;
+        shl rdx, 8;
+        mov rdi, rbx;
+        mov rsi, 0x44;                     // VTD_REG_FEUADDR
+        call vtd_write_u32;
+      vfi_unmask:
         mov rdi, rbx;
         mov rsi, 0x38;                     // VTD_REG_FECTL
         xor edx, edx;                      // IM = 0
         call vtd_write_u32;
+        add rsp, 8;
+        pop r14;
         pop r13;
         pop r12;
         pop rbx;
+        ret
+      }
+    }
+
+  // vtd_unit_span(cap, ecap) -> bytes of the unit's register block to map: the fault records (CAP.FRO, CAP.NFR) and
+  // the IOTLB registers (ECAP.IRO) may lie past the first page.
+  pub let vtd_unit_span : (u64, u64) -> u64 !{} @{} =
+    fn (cap: u64) (ecap: u64) -> unsafe {
+      effects: {}, capabilities: {},
+      justification: "Pure. FRO and IRO count 16-byte units (§11.4.2, §11.4.3); the result is whole pages, at least one.",
+      block: {
+        mov rax, rdi;
+        shr rax, 24;
+        and rax, 0x3FF;                    // FRO
+        mov rcx, rdi;
+        shr rcx, 40;
+        and rcx, 0xFF;
+        add rcx, 1;                        // NFR
+        add rax, rcx;
+        shl rax, 4;
+        mov rcx, rsi;
+        shr rcx, 8;
+        and rcx, 0x3FF;                    // IRO
+        add rcx, 1;                        // IVA and IOTLB, 16 bytes
+        shl rcx, 4;
+        cmp rcx, rax;
+        jbe vus_round;
+        mov rax, rcx;
+      vus_round:
+        add rax, 4095;
+        shr rax, 12;
+        shl rax, 12;
+        cmp rax, 4096;
+        jae vus_out;
+        mov rax, 4096;
+      vus_out:
         ret
       }
     }

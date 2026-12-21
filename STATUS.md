@@ -27,11 +27,11 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/mm` | 37 | 5,742 |
 | `src/kernel/core/pci` | 10 | 4,936 |
 | `src/kernel/core/term` | 5 | 4,862 |
-| `src/kernel/core/iommu` | 9 | 4,518 |
+| `src/kernel/core/iommu` | 9 | 4,745 |
 | `src/kernel/core/user` | 18 | 4,142 |
 | `src/kernel/core/wasi` | 4 | 3,999 |
 | `src/kernel/core/perf` | 5 | 3,731 |
-| `src/kernel/core/apic` | 16 | 3,253 |
+| `src/kernel/core/apic` | 16 | 3,447 |
 | `src/kernel/core/loader` | 4 | 2,915 |
 | `src/kernel/core/int` | 9 | 2,826 |
 | `src/kernel/core/smp` | 12 | 2,658 |
@@ -41,8 +41,8 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/fw` | 2 | 1,434 |
 | `src/kernel/core/time` | 5 | 1,234 |
 | `src/kernel/core/policy` | 2 | 1,094 |
+| `src/kernel/core/sync` | 3 | 894 |
 | `src/kernel/core/tui` | 1 | 860 |
-| `src/kernel/core/sync` | 3 | 823 |
 | `src/kernel/core/input` | 1 | 667 |
 | `src/kernel/core/elf` | 1 | 653 |
 | `src/kernel/core/uart` | 5 | 635 |
@@ -56,8 +56,8 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1426 | 790,431 |
-| tests | 620 | 186,883 |
+| **src total** | 1426 | 790,923 |
+| tests | 620 | 187,463 |
 
 ## Verification
 
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 873 files, 276,742 lines.
+Design docs: 873 files, 276,762 lines.
