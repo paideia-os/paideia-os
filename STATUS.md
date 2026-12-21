@@ -8,7 +8,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 345 | 180,162 |
+| `src/kernel/core/drivers` | 345 | 180,223 |
 | `src/kernel/core/cap` | 180 | 163,967 |
 | `src/user` | 148 | 125,221 |
 | `src/kernel/boot` | 131 | 57,277 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1431 | 791,539 |
-| tests | 634 | 191,641 |
+| **src total** | 1431 | 791,600 |
+| tests | 635 | 192,260 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 563 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 564 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 107 (32 in the push gate) |
