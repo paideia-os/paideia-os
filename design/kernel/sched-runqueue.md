@@ -79,6 +79,8 @@ A remote enqueue logs `sched cross-cpu wake ok` and kicks that CPU with a resche
 (`sched_kick_cpu`). Its row is `sched`, so every resumer kicks, syscall bodies included (SIGCONT,
 `sys_exit`'s parent wake). The IPI sets the target's Percpu `preempt_needed`. The idle task checks
 that flag before each `hlt` and picks (`idle_kick_pick`). A busy CPU still waits for its next pick.
+A kick the ICR refuses (an APIC id above `Ipi.lapic_dest_max`) logs `sched kick refused` and is dropped:
+the task is already in that CPU's inbox, so it waits for the CPU's next pick, as on a busy CPU.
 
 A task that is already queued when its mask changes stays where it is, as before:
 `sys_sched_setaffinity` does not requeue.
@@ -114,5 +116,7 @@ above are per-CPU or locked, an AP switches to its idle task and arms its LAPIC 
   simulated CPUs: inbox order, foreign dequeue, remote SIGSTOP and sweep, SIGCONT inside the sweep
   window, handoff and kick, stealing, the select guard, `runq_init`, the reap's wait and claim, and a
   SIGCONT kick that the idle task picks up.
+  `tests/kernel/apic/ipi_l1.pdx` sends the kick to the Percpu APIC id and checks that a refused one
+  writes nothing and logs once.
 - **L2**, `tools/l2/tests/sched_wait_model.rs`. Both modes are clean, with and without an exit and
   reap. Every mechanism above has a mutant that the model catches.

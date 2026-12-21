@@ -223,7 +223,7 @@ A single trampoline slot patched per AP let a late vCPU read the next AP's stack
   next AP, so APs do not share COM1 or `_gdt_new` with each other. The claim limit is
   `AP_START_LIMIT_LISTED_MS` for MADT-listed APs (they exist, so a slow one gets 10 s) and
   `AP_START_LIMIT_GUESSED_MS` for guessed ids, each of which may name no CPU.
-  An id above `InitSipi.lapic_dest_max` (the mode's `*_DEST_MAX`) is refused before any ICR write,
+  An id above `Ipi.lapic_dest_max` (the mode's `*_DEST_MAX`) is refused before any ICR write,
   never truncated onto another CPU; `ap_bring_up_all` logs `ap unreachable` and gives the record up at once.
   `ap_boot_report` logs `ap absent` per record not ONLINE and an `ap bring-up` total;
   `witness_r87_ap_idt`'s count agrees because only a claimed AP runs `ltr`.
