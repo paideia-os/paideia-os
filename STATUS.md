@@ -8,18 +8,18 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 342 | 179,929 |
-| `src/kernel/core/cap` | 180 | 163,916 |
+| `src/kernel/core/drivers` | 343 | 180,097 |
+| `src/kernel/core/cap` | 180 | 163,973 |
 | `src/user` | 148 | 125,221 |
-| `src/kernel/boot` | 131 | 57,265 |
+| `src/kernel/boot` | 131 | 57,283 |
 | `src/kernel/core/fs` | 73 | 35,481 |
-| `src/kernel/core/syscall` | 96 | 26,350 |
+| `src/kernel/core/syscall` | 96 | 26,361 |
 | `src/kernel/core/ipc` | 60 | 23,331 |
 | `src/kernel/core/svc` | 17 | 19,882 |
-| `src/kernel/core/graphics` | 29 | 18,656 |
+| `src/kernel/core/graphics` | 29 | 18,659 |
 | `src/kernel/core/driver` | 16 | 11,573 |
 | `src/kernel/core/net` | 16 | 10,019 |
-| `src/kernel/core/klog` | 16 | 9,653 |
+| `src/kernel/core/klog` | 16 | 9,656 |
 | `src/kernel/core/shell` | 9 | 7,199 |
 | `src/kernel/core/sched` | 34 | 6,242 |
 | `src/kernel/core/acpi` | 13 | 6,191 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1426 | 790,923 |
-| tests | 620 | 187,463 |
+| **src total** | 1427 | 791,200 |
+| tests | 621 | 187,990 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 549 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 550 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 103 (32 in the push gate) |
@@ -76,8 +76,8 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 | File | Data rows |
 |---|---:|
 | `pins.tsv` | 501 |
-| `require.tsv` | 36 |
-| `confine.tsv` | 53 |
+| `require.tsv` | 38 |
+| `confine.tsv` | 62 |
 | `forbid.tsv` | 35 |
 | `bounds.tsv` | 78 |
 | `asm.tsv` | 31 |
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 873 files, 276,762 lines.
+Design docs: 874 files, 276,815 lines.
