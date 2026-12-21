@@ -31,12 +31,12 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/user` | 18 | 4,142 |
 | `src/kernel/core/wasi` | 4 | 3,999 |
 | `src/kernel/core/perf` | 5 | 3,731 |
-| `src/kernel/core/apic` | 17 | 3,407 |
+| `src/kernel/core/apic` | 16 | 3,303 |
 | `src/kernel/core/int` | 9 | 2,927 |
 | `src/kernel/core/loader` | 4 | 2,915 |
 | `src/kernel/core/smp` | 12 | 2,722 |
 | `src/tools` | 5 | 1,973 |
-| `src/kernel/core/cpu` | 5 | 1,726 |
+| `src/kernel/core/cpu` | 6 | 1,762 |
 | `src/kernel/core/tty` | 8 | 1,547 |
 | `src/kernel/core/fw` | 2 | 1,434 |
 | `src/kernel/core/time` | 5 | 1,234 |
@@ -56,8 +56,8 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1422 | 790,533 |
-| tests | 616 | 183,648 |
+| **src total** | 1422 | 790,465 |
+| tests | 616 | 183,950 |
 
 ## Verification
 
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 872 files, 276,682 lines.
+Design docs: 872 files, 276,684 lines.

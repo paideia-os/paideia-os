@@ -88,6 +88,8 @@ A remote enqueue logs `sched cross-cpu wake ok` and kicks that CPU with a resche
 that flag before each `hlt` and picks (`idle_kick_pick`). A busy CPU still waits for its next pick.
 A kick the ICR refuses (an APIC id above `Ipi.lapic_dest_max`) logs `sched kick refused` and is dropped:
 the task is already in that CPU's inbox, so it waits for the CPU's next pick, as on a busy CPU.
+An interrupt handler may kick while the code it interrupted is kicking. `Ipi.lapic_icr_send` writes the
+two xAPIC ICR halves with interrupts off, so the handler's kick cannot take the other one's destination.
 
 A task that is already queued when its mask changes stays where it is, as before:
 `sys_sched_setaffinity` does not requeue.
