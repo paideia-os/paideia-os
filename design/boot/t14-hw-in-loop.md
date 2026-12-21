@@ -77,12 +77,12 @@ Insyde firmware + Raptor Point-U routing:
 3. `UEFI PML4 OK` — after the `mov cr3, rax` that swaps in the
    identity + higher-half PML4.  Proves the paging bootstrap survived
    the transition off firmware page tables.
-4. `ACPI RSDP HANDOFF OK` — from `kernel_main_64`'s
+4. `FB CONSOLE OK` — from `fb_console_boot_init`, once the console is
+   on.  Proves GOP LFB scanout attached to the physical eDP panel via
+   the format the Iris Xe firmware handed the loader.
+5. `ACPI RSDP HANDOFF OK` — from `kernel_main_64`'s
    `phase1_emit_rsdp_fingerprint`.  Proves the R20 witness read the
    RSDP the firmware handoff carried (not the EBDA scan).
-5. `FB CONSOLE OK` — from `gop_fb_console_init`.  Proves GOP LFB
-   scanout attached to the physical eDP panel via the format the
-   Iris Xe firmware handed the loader.
 6. `SHELL START` — from `src/user/shell.pdx` L20.  Proves the entire
    UEFI → kernel → init → shell chain landed on real HW.
 

@@ -46,10 +46,9 @@ The R23.M3-002 (#884) wire, unchanged since R23 close:
 3. **`klog_panic` step 6** — post-drain, `cli; hlt` spin freezes the
    BSP with the display state intact.
 
-`PanicDump.panic(msg, len)` (`panic_dump.pdx`), the entry for a raw message, draws through the same console:
-`panic_dump_screen` calls `fb_console_on_panic`, then puts the banner and the message below it on a fresh line.
-`tests/kernel/klog/panic_dump_l1.pdx` reads the message's glyphs back. No code draws through the GOP mapping
-(`confine.tsv` `[fb-one-drawer]`).
+`fb_console_on_panic` also ends any escape sequence or colour change the panic cut short, so no byte of the panic's
+text is lost; `tests/kernel/drivers/fb_console_panic_l1.pdx` reads its glyphs and the bright red banner back. The
+framebuffer has one mapping, and only the console draws through it (`confine.tsv` `[fb-one-drawer]`).
 
 The intended visual result on the eDP panel after a synthetic panic:
 

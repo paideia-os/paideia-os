@@ -8,10 +8,10 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 341 | 179,812 |
+| `src/kernel/core/drivers` | 341 | 179,818 |
 | `src/kernel/core/cap` | 180 | 163,923 |
 | `src/user` | 148 | 125,221 |
-| `src/kernel/boot` | 126 | 56,352 |
+| `src/kernel/boot` | 126 | 56,354 |
 | `src/kernel/core/fs` | 73 | 35,626 |
 | `src/kernel/core/syscall` | 96 | 26,365 |
 | `src/kernel/core/ipc` | 60 | 23,329 |
@@ -19,7 +19,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/graphics` | 29 | 18,656 |
 | `src/kernel/core/driver` | 16 | 11,573 |
 | `src/kernel/core/net` | 16 | 10,019 |
-| `src/kernel/core/klog` | 17 | 9,823 |
+| `src/kernel/core/klog` | 16 | 9,692 |
 | `src/kernel/core/shell` | 9 | 7,199 |
 | `src/kernel/core/sched` | 34 | 6,662 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
@@ -56,8 +56,8 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1421 | 790,119 |
-| tests | 615 | 182,449 |
+| **src total** | 1420 | 789,885 |
+| tests | 615 | 182,427 |
 
 ## Verification
 
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 872 files, 276,675 lines.
+Design docs: 872 files, 276,674 lines.
