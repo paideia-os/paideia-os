@@ -8,7 +8,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 
 | Tree | `.pdx` files | lines |
 |---|---:|---:|
-| `src/kernel/core/drivers` | 343 | 180,299 |
+| `src/kernel/core/drivers` | 343 | 180,434 |
 | `src/kernel/core/cap` | 180 | 163,923 |
 | `src/user` | 148 | 125,221 |
 | `src/kernel/boot` | 128 | 56,479 |
@@ -56,14 +56,14 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1424 | 790,635 |
-| tests | 616 | 184,816 |
+| **src total** | 1424 | 790,770 |
+| tests | 617 | 185,219 |
 
 ## Verification
 
 | Level | Count |
 |---|---:|
-| L1 kernel witness files (`tests/kernel`) | 545 (8 xfail) |
+| L1 kernel witness files (`tests/kernel`) | 546 (8 xfail) |
 | L1 satellite test files (gated: cat, libpdx-audit, libpdx-pds-parser, libpdx-pipeline-rt, libpdx-unicode-tables, libpdx-volume, mkfs.pdxfs, mount.pdxfs, mv, rm, shell, umount.pdxfs) | 145 |
 | L2 differential test files (`tools/l2/tests`) | 15 |
 | QEMU smoke modes | 102 (32 in the push gate) |
@@ -83,7 +83,7 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 | `asm.tsv` | 31 |
 | `canaries.tsv` | 275 |
 | `diagnostics.tsv` | 2 |
-| `generated.tsv` | 5 |
+| `generated.tsv` | 6 |
 | `relocs.tsv` | 5 |
 | `extern-rows.tsv` | 7 |
 | `fingerprint-allowlist.tsv` | 252 |

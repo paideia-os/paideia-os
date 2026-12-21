@@ -17,6 +17,7 @@ import multiprocessing
 import operator
 import os
 import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -846,7 +847,8 @@ def k_diagnostics(ctx):
 def k_generated(ctx):
     # Bytes, not text: a binary target (the console font) must match exactly, not after decoding.
     for where, group, (target, gen) in ctx.rows("generated", (2,)):
-        r = subprocess.run(["bash", os.path.join(ctx.root, gen)], cwd=ctx.root, capture_output=True)
+        script, *args = shlex.split(gen)
+        r = subprocess.run(["bash", os.path.join(ctx.root, script), *args], cwd=ctx.root, capture_output=True)
         try:
             with open(os.path.join(ctx.root, target), "rb") as f:
                 have = f.read()

@@ -1,20 +1,22 @@
 # Console font
 
-`vga8x16.bin` is the kernel console font (`src/kernel/core/drivers/fb_font.pdx`). It is generated; do not edit it:
+The kernel console font (`src/kernel/core/drivers/fb_font.pdx`) is two generated files; do not edit them:
 
-    bash tools/lib/gen-console-font.sh > assets/fonts/vga8x16.bin
+    bash tools/lib/gen-console-font.sh glyphs  > assets/fonts/vga8x16.bin
+    bash tools/lib/gen-console-font.sh unicode > assets/fonts/vga8x16-unicode.bin
 
-`tools/gates/rules/generated.tsv` fails the build while the file differs from that output.
+`tools/gates/rules/generated.tsv` fails the build while either differs from that output.
+
+`vga8x16.bin` holds the face's 512 glyphs in its own order. `vga8x16-unicode.bin` maps a code point to a glyph through
+the face's Unicode table; code points it lacks map to its replacement glyph. The C0 controls and DEL map to their
+CP437 pictures, as those bytes drew before the console decoded UTF-8.
 
 ## Source
 
-`Lat15-VGA16.psf.gz` is console-setup's font of that name, byte for byte (Ubuntu `console-setup-linux`
-1.226ubuntu1.1, `/usr/share/consolefonts/`, sha256 `3818f6f8a805515ed24283b8fa050278af877813782b980509d22cad969634c8`).
-console-setup builds it from the BDF faces `u_vga16_fix`, `u_vga16`, `legacy16c`, `legacy16k` and `legacy16a`
-(its `Fonts/Makefile`). Its 256 glyphs are also paideia-os/libpdx-font's 8x16 table, which was cut from this file.
-
-Byte b shows CP437 character b, drawn with the glyph the face's Unicode table gives that character. That table draws
-double-line box characters with the single-line glyphs; characters the face lacks show its replacement glyph.
+`Uni2-VGA16.psf.gz` is console-setup's font of that name, byte for byte (Ubuntu `console-setup-linux`
+1.226ubuntu1.1, `/usr/share/consolefonts/`, sha256 `4ba3319ee6d5ee41b00fa17ff4abb559614bf887f28a95a7728ffd0eb28905f8`).
+console-setup builds its VGA16 fonts from the BDF faces `u_vga16_fix`, `u_vga16`, `legacy16c`, `legacy16k` and
+`legacy16a` (its `Fonts/Makefile`). The face draws double-line box characters with the single-line glyphs.
 
 ## Licence
 
