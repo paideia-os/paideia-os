@@ -1,80 +1,16 @@
-// src/kernel/core/mm/tlb_shootdown.pdx — R18-M5-001 / #775
-// TLB shootdown initiator API (SMP path)
-// Issue: paideia-os/paideia-os#775
-//
-// Exports:
-//   tlb_shootdown_range(va_start: u64, va_end: u64) -> u64
-//     Cross-CPU TLB invalidation for the [va_start, va_end) VA range.
-//     Sequence per Intel SDM Vol 3A §4.10.4:
-//       1. Populate every peer CPU's per-CPU CB shootdown slots
-//          (SHOOTDOWN_START/END/EPOCH), incrementing that CPU's epoch.
-//       2. Broadcast IPI vec 0xF2 excluding self (lapic_send_ipi_
-//          broadcast_excl_self #771). Each receiver's _ipi_handler_f2
-//          (ipi/vectors.pdx) INVLPGs the range and publishes ack=epoch.
-//       3. Flush the initiator's own TLB inline via INVLPG over the range
-//          (SDM guarantees the initiator's INVLPG is a real flush on the
-//          instruction that issues it — no self-IPI round-trip needed).
-//       4. Bounded-poll each peer's CB[SHOOTDOWN_ACK] until it reaches
-//          the epoch value we wrote. Timeout returns TLB_SHOOTDOWN_TIMEOUT.
-//     Returns TLB_SHOOTDOWN_OK on success, TLB_SHOOTDOWN_TIMEOUT if any
-//     peer failed to ack within the budget.
-//
-// Testability at R18.M5 posture:
-//   - Vector infrastructure (trampoline + IDT wire + handler + stub) all
-//     land in this issue. BSP-self-poll works today because the initiator's
-//     own INVLPG is inline (no IPI to self).
-//   - Runtime cross-CPU witness (AC's "mmap + munmap fixture on 8 cores")
-//     is blocked on AP-side IDT install (#762/#766 follow-up) — until an
-//     AP has an IDT loaded, an inbound vec 0xF2 IPI #GPs before reaching
-//     _ipi_handler_f2. The bounded poll (100M iterations) prevents the
-//     initiator from hanging in that pre-IDT window.
-//   - Not yet wired into aspace_unmap / munmap path — the initiator API
-//     lands here, but the callers integrate as a peer issue once the AP
-//     IDT install unblocks.
-//
-// Concurrency contract (MVP):
-//   The caller must serialize tlb_shootdown_range calls under a shared
-//   lock (typically the aspace unmap lock). The per-CPU epoch field is
-//   NOT atomic: two concurrent initiators racing on the same peer's CB
-//   would clobber start/end and blur the ack ordering. Follow-up work
-//   (post-#775) may swap the epoch bump for a `lock xadd` and introduce
-//   per-peer request queuing; for the R18.M5 landing, single-writer
-//   discipline is sufficient because no caller exists yet.
-//
-// Non-goals:
-//   - INVPCID range invalidation. paideia-as encoder support verified
-//     missing via grep of tools/paideia-as/crates/paideia-as-runtime/src/
-//     instruction.rs (only invlpg + wbinvd wired; no invpcid mnemonic).
-//     INVPCID upgrade deferred to a follow-up paired with a paideia-as
-//     encoder issue. INVLPG-per-page loop is the MVP path per issue #775's
-//     "INVLPG range; INVPCID when available" title.
-//   - Full-flush primitive (CR3 reload). Callers that need a full flush
-//     today pass start=0, end=~0 — the receiver's handler caps iteration
-//     at 65536 pages (256 MiB window) as an MVP guard; the CR3-reload
-//     alternative is a follow-up once the mov cr3, cr3 encoder for this
-//     loop shape lands.
-//   - NUMA-aware fan-out (target only same-node CPUs sharing the CR3).
-//     Reserved for R20+ alongside the MADT enumeration migration.
-//
-// Encoder: paideia-as v0.20.1+ (mov / mov_d / rdmsr / invlpg / cmp / call /
-// ret + rip-relative lea). No new gaps.
+// src/kernel/core/mm/tlb_shootdown.pdx: cross-CPU TLB invalidation (Intel SDM Vol 3A §4.10.5). The initiator hands
+// every other online CPU the range and a new epoch in its Percpu block, sends IPI 0xF2, flushes its own TLB and waits
+// for each peer's _ipi_handler_f2 (ipi/vectors.pdx) to ack the epoch. Callers serialize: the epoch bump is not atomic.
+// design/multicore/mfence-audit.md says why each fence is where it is.
 
 module TlbShootdown = structure {
-  pub let TLB_SHOOTDOWN_OK      : u64 = 0
-  pub let TLB_SHOOTDOWN_TIMEOUT : u64 = 1
+  pub let TLB_SHOOTDOWN_OK : u64 = 0
 
-  // Iteration ceiling for the initiator's own INVLPG sweep — mirrors the
-  // receiver-side cap in _ipi_handler_f2 (65536 pages = 256 MiB). Full-
-  // flush requests (start=0, end=~0) collapse to this ceiling rather than
-  // hanging the CPU for hours.
-  let INVLPG_SWEEP_BUDGET : u64 = 65536
+  // A CPU that has not acked still holds translations the caller is about to reuse: going on would corrupt memory,
+  // waiting on would hang. Linux reports such a CPU after csd_lock_timeout, 5 s; here that is a panic naming it.
+  pub let TLB_SHOOTDOWN_ACK_MS : u64 = 5000
 
-  // Peer-ack poll budget — sized generously to tolerate TCG spin latency.
-  // A real hardware bound is ~O(peer_count) LAPIC ICR round-trips + a few
-  // hundred INVLPGs per peer; 100M iterations is comfortably above that
-  // while still guaranteeing the initiator eventually returns if a peer
-  // is deaf (e.g., pre-IDT-install AP under R18.M5 posture).
-  let ACK_POLL_BUDGET : u64 = 100000000
+  pub let tag_tlb_stuck : [u8; 32] = "TLB shootdown: CPUs never acked\0"
 
   // tlb_flush_local(): drops this CPU's non-global translations of the current address space.
   pub let tlb_flush_local : () -> () !{sysreg} @{} =
@@ -101,212 +37,159 @@ module TlbShootdown = structure {
       }
     }
 
-  // ==========================================================================
-  // tlb_shootdown_range(va_start, va_end) -> u64
-  // ==========================================================================
-  // RDI = va_start (page-aligned VA, inclusive).
-  // RSI = va_end   (page-aligned VA, exclusive).
-  //
-  // Body outline (see header block for full contract):
-  //   (1) Read self_cpu = [gs:PERCPU_OFF_CPU_IDX] via rdmsr IA32_GS_BASE +
-  //       load [rax+0] (u32 zero-extended). Stash in r12.
-  //   (2) For each online cpu_idx (Percpu._cpu_online_mask) but self_cpu:
-  //         cb = &_percpu_cbs + cpu_idx * PERCPU_SIZE (inlined compute)
-  //         cb[+88]  = va_start
-  //         cb[+96]  = va_end
-  //         cb[+104] = cb[+104] + 1        (bump epoch)
-  //   (3) lapic_send_ipi_broadcast_excl_self(IPI_VECTOR_F2 = 242).
-  //   (4) Local INVLPG sweep: rbx = va_start; while (rbx < va_end and budget
-  //       remaining) { invlpg [rbx]; rbx += 4096; budget--; }.
-  //   (5) For each online cpu_idx but self_cpu:
-  //         cb = &_percpu_cbs + cpu_idx * PERCPU_SIZE
-  //         epoch = cb[+104]
-  //         wait_budget = ACK_POLL_BUDGET
-  //         while cb[+112] < epoch:
-  //             if --wait_budget == 0: return TLB_SHOOTDOWN_TIMEOUT
-  //   (6) return TLB_SHOOTDOWN_OK.
-  //
-  // Register discipline (SysV):
-  //   r12 = self_cpu (callee-save, spans multi-CPU loops + call).
-  //   r13 = cpu_idx walker (callee-save).
-  //   r14 = current CB VA (callee-save, spans nested reads).
-  //   r15 = poll budget / epoch scratch (callee-save).
-  //   rbx = local-INVLPG walker VA + local-sweep budget (callee-save).
-  //   Caller-save (rax/rcx/rdx/rsi/rdi/r8-r11) used freely for scratch and
-  //   for calls into rdmsr / lapic_send_ipi_broadcast_excl_self / invlpg.
-  //
-  // Stack alignment: five callee-save pushes (rbx, r12, r13, r14, r15) land
-  // rsp % 16 == 8 at each nested-call boundary — an extra `sub rsp, 8` /
-  // `add rsp, 8` is issued around each `call` to re-align to 16.
-  pub let tlb_shootdown_range : (u64, u64) -> u64 !{sysreg, mem} @{boot} =
+  // tlb_shootdown_range(va_start, va_end) -> TLB_SHOOTDOWN_OK once every other online CPU has dropped [va_start,
+  // va_end). It does not return when one has not acked after TLB_SHOOTDOWN_ACK_MS.
+  pub let tlb_shootdown_range : (u64, u64) -> u64 !{sysreg, mem, PortIo} @{boot, paideia.port_io} =
     fn (va_start: u64, va_end: u64) -> unsafe {
-      effects: { sysreg, mem },
-      capabilities: { boot },
-      justification: "Hands [va_start, va_end) to every other online CPU, sends the shootdown IPI, flushes locally, then waits a bounded time for each to ack; mfence orders the CB writes before the IPI. Returns TLB_SHOOTDOWN_TIMEOUT if one never acks.",
+      effects: { sysreg, mem, PortIo },
+      capabilities: { boot, paideia.port_io },
+      justification: "mfence puts the Percpu writes before the IPI and the acks before the caller's teardown. The local sweep stops at the 65536 pages _ipi_handler_f2 also stops at.",
       block: {
         push rbx;
         push r12;
         push r13;
         push r14;
         push r15;
+        mov rbx, rdi;
+        mov r15, rsi;
+        call gs_base_read_cpu_idx;
+        mov r12, rax;                             // self
 
-        // ----- (a) self_cpu = [gs:0] -----
-        // Stash va_start / va_end in callee-save regs before clobbering rax/rdx
-        // via rdmsr. rbx will re-serve for the local sweep in step (d).
-        mov rbx, rdi;                             // rbx = va_start (holds through steps b, c)
-        mov r10, rsi;                             // r10 = va_end   (caller-save, safe until step d)
-
-        mov rcx, 0xC0000101;                      // IA32_GS_BASE MSR index
-        rdmsr;                                     // EDX:EAX = &CB[self]
-        shl rdx, 32;
-        or rax, rdx;                               // rax = &CB[self]
-        mov r12d, [rax];                           // r12 = self_cpu (u32 zero-extended into r12)
-
-        // ----- (b) Populate peer CB slots -----
-        // r13 = cpu_idx walker.
-        // r14 = current CB VA scratch.
         xor r13, r13;
-        populate_loop:
-          cmp r13, 32;                             // MAX_CPUS
-          jge populate_done;
-
-          cmp r13, r12;                            // skip self
-          je populate_next;
-          mov rax, [rip + _cpu_online_mask];
-          mov rcx, r13;
-          shr rax, cl;
-          and rax, 1;
-          cmp rax, 0;
-          je populate_next;
-
-          // r14 = &_percpu_cbs + r13 * 128
-          lea r14, [rip + _percpu_cbs];
-          mov rax, r13;
-          shl rax, 7;                              // r13 * PERCPU_SIZE
-          add r14, rax;
-
-          // cb[+88] = va_start (rbx)
-          mov [r14 + 88], rbx;
-          // cb[+96] = va_end (r10)
-          mov [r14 + 96], r10;
-          // cb[+104] = cb[+104] + 1 (epoch bump)
-          mov rax, [r14 + 104];
-          add rax, 1;
-          mov [r14 + 104], rax;
-
-          populate_next:
-          add r13, 1;
-          jmp populate_loop;
-        populate_done:
-
-        // ----- (b') mfence: peer-CB writes globally visible before IPI -----
-        // #776 R18-M5-002: The peer CB writes at CB[+88/+96/+104] are plain
-        // WB stores. The IPI-send below is an MMIO write to the LAPIC ICR
-        // (xAPIC path) or a WRMSR to IA32_X2APIC_ICR (x2APIC path). Under
-        // x86 TSO, WB stores may be reordered PAST an MMIO/UC store from
-        // the same CPU (SDM Vol 3A §11.3.1) — without a fence the receiver
-        // could take the IPI interrupt while its CB slots still hold the
-        // PREVIOUS shootdown's start/end/epoch, INVLPG the wrong range,
-        // and publish an ack that satisfies our poll for a stale flush.
-        // The x2APIC WRMSR is itself serializing (SDM Vol 2C §WRMSR), which
-        // would suffice on x2APIC-only paths — but we must remain correct
-        // under the xAPIC MMIO path too, so we fence unconditionally here.
-        // Encoded as 0F AE F0 (three bytes, no REX, no clobbers).
-        // See design/multicore/mfence-audit.md §Site 1.
+      tsr_hand:
+        cmp r13, 32;                              // MAX_CPUS
+        jae tsr_handed;
+        cmp r13, r12;
+        je  tsr_hand_next;
+        mov rax, [rip + _cpu_online_mask];
+        mov rcx, r13;
+        shr rax, cl;
+        and rax, 1;
+        cmp rax, 0;
+        je  tsr_hand_next;
+        lea r14, [rip + _percpu_cbs];
+        mov rax, r13;
+        shl rax, 7;                               // Percpu.PERCPU_SIZE
+        add r14, rax;
+        mov [r14 + 88], rbx;                      // PERCPU_OFF_SHOOTDOWN_START
+        mov [r14 + 96], r15;                      // PERCPU_OFF_SHOOTDOWN_END
+        mov rax, [r14 + 104];                     // PERCPU_OFF_SHOOTDOWN_EPOCH
+        add rax, 1;
+        mov [r14 + 104], rax;
+      tsr_hand_next:
+        add r13, 1;
+        jmp tsr_hand;
+      tsr_handed:
         mfence;
-
-        // ----- (c) Broadcast IPI vec 0xF2 excl self -----
-        // rdi = vector (242). sub/add rsp 8 keeps 16-byte SysV alignment
-        // across the nested `call` (5 callee-save pushes above → rsp % 16 == 8).
-        mov rdi, 242;
-        sub rsp, 8;
+        mov rdi, 242;                             // IPI_VECTOR_F2
         call lapic_send_ipi_broadcast_excl_self;
-        add rsp, 8;
 
-        // ----- (d) Local INVLPG sweep -----
-        // rbx = walking VA (still va_start from step a).
-        // r10 = va_end. r15 = INVLPG_SWEEP_BUDGET countdown.
-        mov r15, 65536;                            // INVLPG_SWEEP_BUDGET
-        local_invlpg_loop:
-          cmp rbx, r10;
-          jae local_invlpg_done;
-          invlpg [rbx];
-          add rbx, 4096;
-          sub r15, 1;
-          jnz local_invlpg_loop;
-        local_invlpg_done:
-
-        // ----- (e) Poll each peer's ack -----
-        // r13 = cpu_idx walker; r14 = CB VA; r15 = poll budget.
-        xor r13, r13;
-        ack_poll_outer:
-          cmp r13, 32;                             // MAX_CPUS
-          jge ack_poll_done_all;
-
-          cmp r13, r12;                            // skip self
-          je ack_poll_next;
-          mov rax, [rip + _cpu_online_mask];
-          mov rcx, r13;
-          shr rax, cl;
-          and rax, 1;
-          cmp rax, 0;
-          je ack_poll_next;
-
-          // r14 = &_percpu_cbs + r13 * 128
-          lea r14, [rip + _percpu_cbs];
-          mov rax, r13;
-          shl rax, 7;
-          add r14, rax;
-
-          // rbx = epoch to observe (cb[+104]) — reuse rbx now that local sweep is done.
-          mov rbx, [r14 + 104];
-
-          // Bounded poll: while cb[+112] < rbx: budget--; if 0 → timeout.
-          mov r15, 100000000;                      // ACK_POLL_BUDGET
-          ack_poll_inner:
-            mov rax, [r14 + 112];
-            cmp rax, rbx;
-            jae ack_poll_this_done;
-            sub r15, 1;
-            jz ack_poll_timeout;
-            jmp ack_poll_inner;
-          ack_poll_this_done:
-
-          ack_poll_next:
-          add r13, 1;
-          jmp ack_poll_outer;
-        ack_poll_done_all:
-
-        // ----- (e') mfence: all peer INVLPGs happen-before subsequent kernel work -----
-        // #776 R18-M5-002: Every peer has published ack == epoch, but the
-        // ack reads above were plain qword loads on this CPU. Without a
-        // fence here, a subsequent kernel store (e.g. the caller's
-        // page-table entry teardown / physical-frame free) could be
-        // reordered by the store buffer to become globally visible BEFORE
-        // this CPU's speculative post-poll instructions finish observing
-        // the ack chain — a receiver's INVLPG completion is only inferred
-        // FROM the ack it published, so the caller's follow-on writes
-        // must observe the ack chain first. mfence here is the acquire
-        // half of the shootdown-ack rendezvous; the release half is the
-        // per-receiver `mov [rax+112], rcx` in _ipi_handler_f2 which,
-        // combined with TSO in-program-order visibility of same-CPU
-        // stores (SDM Vol 3A §8.2.2), guarantees INVLPG completed before
-        // the ack is observable. See design/multicore/mfence-audit.md §Site 2.
+        mov r13, 65536;
+      tsr_sweep:
+        cmp rbx, r15;
+        jae tsr_swept;
+        invlpg [rbx];
+        add rbx, 4096;
+        sub r13, 1;
+        jnz tsr_sweep;
+      tsr_swept:
+        mov rdi, r12;
+        mov rsi, TLB_SHOOTDOWN_ACK_MS;
+        call tlb_shootdown_wait;
+        cmp rax, 0;
+        je  tsr_acked;
+        mov rdi, rax;
+        call tlb_shootdown_stuck;
+      tsr_acked:
         mfence;
-
-        // Success path — rax = TLB_SHOOTDOWN_OK.
-        mov rax, 0;
-        jmp tlb_shootdown_range_epilogue;
-
-        ack_poll_timeout:
-        mov rax, 1;                                // TLB_SHOOTDOWN_TIMEOUT
-
-        tlb_shootdown_range_epilogue:
+        xor rax, rax;                             // TLB_SHOOTDOWN_OK
         pop r15;
         pop r14;
         pop r13;
         pop r12;
         pop rbx;
+        ret
+      }
+    }
+
+  // tlb_shootdown_wait(self, limit_ms) -> 0 once every other online CPU has acked its epoch, else after limit_ms
+  // the mask of those that have not.
+  pub let tlb_shootdown_wait : (u64, u64) -> u64 !{sysreg, mem} @{} =
+    fn (self_cpu: u64, limit_ms: u64) -> unsafe {
+      effects: { sysreg, mem },
+      capabilities: {},
+      justification: "The clock is read before the acks, so an ack that landed while this CPU was away still counts. Every peer shares one limit, and the mask names all that are late.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        sub rsp, 48;                              // POLL_WAIT_REC
+        mov rbx, rdi;
+        mov rdi, rsp;
+        xor rdx, rdx;
+        call poll_wait_begin;
+      tsw_poll:
+        mov rdi, rsp;
+        call poll_wait_check;
+        mov r12, rax;                             // verdict
+        xor r13, r13;                             // late CPUs
+        xor rcx, rcx;
+      tsw_cpu:
+        cmp rcx, 32;                              // MAX_CPUS
+        jae tsw_seen;
+        cmp rcx, rbx;
+        je  tsw_next;
+        mov rax, [rip + _cpu_online_mask];
+        shr rax, cl;
+        and rax, 1;
+        cmp rax, 0;
+        je  tsw_next;
+        lea rdx, [rip + _percpu_cbs];
+        mov rax, rcx;
+        shl rax, 7;                               // Percpu.PERCPU_SIZE
+        add rdx, rax;
+        mov rax, [rdx + 112];                     // PERCPU_OFF_SHOOTDOWN_ACK
+        cmp rax, [rdx + 104];                     // PERCPU_OFF_SHOOTDOWN_EPOCH
+        jae tsw_next;
+        mov rax, 1;
+        shl rax, cl;
+        or  r13, rax;
+      tsw_next:
+        add rcx, 1;
+        jmp tsw_cpu;
+      tsw_seen:
+        cmp r13, 0;
+        je  tsw_out;
+        cmp r12, 2;                               // POLL_WAIT_OVER
+        jne tsw_poll;
+      tsw_out:
+        mov rax, r13;
+        add rsp, 48;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  // tlb_shootdown_stuck(mask): does not return. Logs the CPUs that never acked, then panics.
+  pub let tlb_shootdown_stuck : (u64) -> () !{sysreg, mem, PortIo} @{paideia.port_io} =
+    fn (mask: u64) -> unsafe {
+      effects: { sysreg, mem, PortIo },
+      capabilities: { paideia.port_io },
+      justification: "The mask goes in its own line first, since klog_panic prints only a tag.",
+      block: {
+        sub rsp, 8;
+        mov r8, rdi;
+        xor rdi, rdi;                             // LEVEL_PANIC
+        lea rsi, [rip + SUBSYS_MM__];
+        lea rdx, [rip + tag_tlb_stuck];
+        lea rcx, [rip + k_mask];
+        call klog_s1_x1;
+        lea rdi, [rip + SUBSYS_MM__];
+        lea rsi, [rip + tag_tlb_stuck];
+        call klog_panic;
+        add rsp, 8;
         ret
       }
     }

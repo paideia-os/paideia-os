@@ -68,7 +68,7 @@ The old code could spin 100,000,000 port reads: 100 s at 1 us a read.
 
 `lapic_tick_count` measures the LAPIC timer (divide-by-1, masked, periodic) against the TSC and returns
 `round(lapic_hz / 100)`. When CPUID 0x15 names a crystal and the measurement agrees with it, the crystal is the
-rate: exact. A timer that does not count gets the crystal, else `LAPIC_HZ_ASSUMED` (100 MHz: a 10 to 400 Hz tick
+rate: exact. A timer that does not count gets the crystal, else `LAPIC_HZ_ASSUMED` (100 MHz: a 24 Hz to 1 kHz tick
 on clocks from 24 MHz to 1 GHz). From 1 MHz to 100 GHz the count fits 32 bits and rounding costs under 0.01 %.
 The tick is within 1 % whenever the TSC rate came from an agreeing pair.
 

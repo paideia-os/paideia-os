@@ -124,6 +124,8 @@ is at most a handful of instructions and never triggers preemption at
 this budget.  When the TSS.RSP0 follow-up lands, the default drops back
 to a real preemption slice (~10 ticks).
 
+The budget stays at 1M while ring-3 preemption faults (#2918).
+
 ### 3.2 Timer ISR body (`handle_timer`)
 
 Rewritten to be R15-correct:

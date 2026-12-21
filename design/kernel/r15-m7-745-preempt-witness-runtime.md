@@ -305,6 +305,8 @@ preserving alternation.
 
 ## 8. AC preservation
 
+The budget stays at 1M while ring-3 preemption faults (#2918).
+
 `SCHED_BUDGET_DEFAULT` remains 1 000 000 (`task_pool.pdx:91`,
 `exceptions.pdx:202` — both reset paths). Every real task
 (`task_new`) initialises `sched_budget = 1M` and `handle_timer`
