@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the rules in tools/gates/rules/; each file's header gives its format.
 
-Source rules (pins, forbid, require, bounds, asm, diagnostics, generated) read the tree and the compiler;
+Source rules (pins, forbid, require, bounds, asm, diagnostics, generated, owns) read the tree and the compiler;
 object rules (confine, relocs, opcodes) read the build. Every violation is printed; exit 1 if any.
 A source run starts with the self-test, so a rule kind that can no longer fail fails the gate.
 
@@ -24,7 +24,7 @@ import sys
 import tempfile
 
 SHT_RELA, SHT_REL, STT_SECTION = 4, 9, 3
-SOURCE_KINDS = ("forbid", "pins", "require", "bounds", "asm", "diagnostics", "generated")
+SOURCE_KINDS = ("forbid", "pins", "require", "bounds", "asm", "diagnostics", "generated", "owns")
 OBJECT_KINDS = ("confine", "relocs", "opcodes")
 
 
@@ -106,11 +106,16 @@ class Tree:
         self.root = root
         self._walks, self._text = {}, {}
 
-    def _walk(self, base, prune):
-        key = (base, prune)
+    def _walk(self, base, prune, follow=False):
+        key = (base, prune, follow)
         if key not in self._walks:
-            out = []
-            for dirpath, dirs, files in os.walk(os.path.join(self.root, base)):
+            out, seen = [], set()
+            for dirpath, dirs, files in os.walk(os.path.join(self.root, base), followlinks=follow):
+                real = os.path.realpath(dirpath)
+                if real in seen:                 # a followed link back into the walk
+                    dirs[:] = []
+                    continue
+                seen.add(real)
                 rel = os.path.relpath(dirpath, self.root)
                 rel = "" if rel == "." else rel + "/"
                 dirs[:] = sorted(d for d in dirs
@@ -119,7 +124,8 @@ class Tree:
             self._walks[key] = out
         return self._walks[key]
 
-    def files(self, scope):
+    def files(self, scope, follow=False):
+        """follow descends symlinked directories, as a worktree's submodules are."""
         inc, exc = [], []
         for tok in scope.split():
             (exc if tok.startswith("!") else inc).extend(_braces(tok.lstrip("!")))
@@ -131,7 +137,7 @@ class Tree:
                 if os.path.isfile(os.path.join(self.root, pat)):
                     found.add(pat)
                 continue
-            found.update(r for r in self._walk(lit[:lit.rfind("/") + 1], prune)
+            found.update(r for r in self._walk(lit[:lit.rfind("/") + 1], prune, follow)
                          if fnmatch.fnmatchcase(r, pat))
         return sorted(r for r in found if not any(fnmatch.fnmatchcase(r, e) for e in exc))
 
@@ -556,6 +562,57 @@ def k_bounds(ctx):
             ctx.fail(group, f"{expr} does not hold: {vals}", where)
 
 
+DECL = re.compile(r"^[^\S\n]*(?:pub[^\S\n]+)?let[^\S\n]+(?:mut[^\S\n]+)?([A-Za-z_]\w*)[^\S\n]*:", re.M)
+
+
+def k_owns(ctx):
+    """Names <owner> declares, and names fully matching <regex>, are declared nowhere else under <scope>,
+    but for the (file, name) rows of <baseline>, which only shrinks."""
+    for where, group, cols in ctx.rows("owns", (3, 4)):
+        owner, scope, pat = cols[:3]
+        text = ctx.tree.text(owner)
+        if text is None:
+            ctx.fail(group, f"owner {owner} not found", where)
+            continue
+        owned = set(re.findall(r"^\s*pub\s+let\s+([A-Za-z_]\w*)\s*:", text, re.M))
+        if not owned:
+            ctx.fail(group, f"{owner} declares no pub let; the rule is vacuous", where)
+            continue
+        try:
+            rx = None if pat == "-" else re.compile(pat)
+        except re.error as e:
+            ctx.fail(group, f"bad regex: {e}", where)
+            continue
+        base = {}
+        if len(cols) == 4:
+            try:
+                with open(os.path.join(ctx.rules, cols[3]), encoding="utf-8") as f:
+                    for n, line in enumerate(f, 1):
+                        if line.strip() and not line.startswith("#"):
+                            base[tuple(line.rstrip("\n").split("\t"))] = f"{cols[3]}:{n}"
+            except OSError as e:
+                ctx.fail(group, f"baseline unreadable: {e}", where)
+                continue
+        files = [f for f in ctx.tree.files(scope, follow=True) if f != owner]
+        if not files:
+            ctx.fail(group, f"scope matches no file: {scope}", where)
+        held = set()
+        for rel in files:
+            text = ctx.tree.text(rel) or ""
+            for m in DECL.finditer(text):
+                name = m.group(1)
+                if name not in owned and not (rx and rx.fullmatch(name)):
+                    continue
+                if (rel, name) in base:
+                    held.add((rel, name))
+                else:
+                    ctx.fail(group, f"{rel}:{line_at(text, m.start())[0]}: declares {name}; name {owner}'s", where)
+        for row, at in base.items():
+            if row not in held:
+                ctx.fail(group, f"{at}: {' '.join(row)} is no longer declared; delete the row (the list only shrinks)",
+                         where)
+
+
 # ---------------------------------------------------------------------------- asm kinds
 
 REGS = r"(?:r[a-d]x|rsi|rdi|rbp|rsp|r8|r9|r1[0-5])"
@@ -866,7 +923,7 @@ def k_generated(ctx):
 # ---------------------------------------------------------------------------- driver
 
 KINDS = {"pins": k_pins, "forbid": k_forbid, "require": k_require, "bounds": k_bounds,
-         "asm": k_asm, "diagnostics": k_diagnostics, "generated": k_generated,
+         "asm": k_asm, "diagnostics": k_diagnostics, "generated": k_generated, "owns": k_owns,
          "confine": k_confine, "relocs": k_relocs, "opcodes": k_opcodes}
 
 

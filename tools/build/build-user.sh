@@ -16,6 +16,7 @@ OBJ_DIR="${REPO_ROOT}/build/user-obj"
 #   image               link script               also links: object set, .S in tools/build/, or runtime   after link
 # An object set is classify()'s, or a row of tools/build/user-sat-sets.tsv (satellite modules).
 # runtime: the satellite runtime archive's crypto thunks, with --gc-sections so only the called ones stay.
+# gc: --gc-sections alone, so of the kernel-iface set only the constants the image names stay.
 IMAGES=(
     "shell                  link.ld                   pds-complete,pds-render,pds-term,ut-term canary=libc,shell strip"
     "child_hello            child_hello.ld            -                      canary=child-hello"
@@ -43,7 +44,7 @@ IMAGES=(
     "dmesg                  dmesg.ld                  -                      -"
     "run                    run.ld                    -                      -"
     "sh_dispatch            sh_dispatch.ld            -                      -"
-    "cspace_probe           cspace_probe.ld           -                      -"
+    "cspace_probe           cspace_probe.ld           kernel-iface,gc        -"
 )
 declare -A IS_IMAGE=()
 for row in "${IMAGES[@]}"; do
@@ -149,6 +150,7 @@ link_image() {
         case "${x}" in
             -) ;;
             runtime) ld_gc=(--gc-sections); archives=("${SAT_RUNTIME_A}") ;;
+            gc) ld_gc=(--gc-sections) ;;
             *.S) # Run from the repository root: its .incbin paths are relative to it.
                  ( cd "${REPO_ROOT}" && as --64 --noexecstack -o "${BUILD_DIR}/${x%.S}.o" "tools/build/${x}" )
                  objs+=("${BUILD_DIR}/${x%.S}.o") ;;

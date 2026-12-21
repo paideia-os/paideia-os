@@ -83,7 +83,8 @@ Smoke modes outside the push gate: `boot_min`, `boot_banner`, `boot_tick`, `boot
 | `asm.tsv` | 31 |
 | `canaries.tsv` | 276 |
 | `diagnostics.tsv` | 2 |
-| `generated.tsv` | 6 |
+| `generated.tsv` | 7 |
+| `owns.tsv` | 1 |
 | `relocs.tsv` | 5 |
 | `extern-rows.tsv` | 7 |
 | `fingerprint-allowlist.tsv` | 251 |
@@ -95,6 +96,7 @@ Baselines (may only shrink):
 | `stack-abi-baseline.tsv` | 1176 |
 | `stack-abi-satellites.tsv` | 64 |
 | `effect-rows-baseline.tsv` | 241 |
+| `kernel-iface-baseline.tsv` | 54 |
 | `l1-kernel-xfail.tsv` | 8 |
 
 ## User images
@@ -154,4 +156,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 874 files, 276,840 lines.
+Design docs: 875 files, 276,876 lines.

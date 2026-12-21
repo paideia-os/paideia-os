@@ -188,14 +188,15 @@ def status():
     w("| File | Data rows |")
     w("|---|---:|")
     for tsv in ("pins.tsv", "require.tsv", "confine.tsv", "forbid.tsv", "bounds.tsv", "asm.tsv", "canaries.tsv",
-                "diagnostics.tsv", "generated.tsv", "relocs.tsv", "extern-rows.tsv", "fingerprint-allowlist.tsv"):
+                "diagnostics.tsv", "generated.tsv", "owns.tsv", "relocs.tsv", "extern-rows.tsv", "fingerprint-allowlist.tsv"):
         w(f"| `{tsv}` | {data_rows(tsv)} |")
     w("")
     w("Baselines (may only shrink):")
     w("")
     w("| File | Rows |")
     w("|---|---:|")
-    for tsv in ("stack-abi-baseline.tsv", "stack-abi-satellites.tsv", "effect-rows-baseline.tsv", "l1-kernel-xfail.tsv"):
+    for tsv in ("stack-abi-baseline.tsv", "stack-abi-satellites.tsv", "effect-rows-baseline.tsv", "kernel-iface-baseline.tsv",
+                "l1-kernel-xfail.tsv"):
         w(f"| `{tsv}` | {data_rows(tsv)} |")
     w("")
     w("## User images")

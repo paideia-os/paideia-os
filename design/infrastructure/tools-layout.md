@@ -20,7 +20,7 @@ retired. This layout makes the role of every file follow from where it lives.
 | `tools/smoke/` | `modes.tsv`, `blocked.tsv`, `absent.tsv` (text a mode's log must not hold), the QEMU command builder and the host-side helpers (TCP responder, PS/2 typer) behind `run-smoke.sh` and `run-qemu.sh` | A mode is a row, not code. A mode that cannot pass yet gets a `blocked.tsv` row naming its open issue, never a stub that exits 0. |
 | `tools/hw/` | Manual procedures for real hardware | One document. |
 | `tools/dev/` | Manual developer aids (reproducibility check, boot-message inventory) | First comment line says what it is for. |
-| `tools/l2/`, `tools/paideia-as/`, `tools/user/` | L2 tests, compiler, user-space satellites | Unchanged. |
+| `tools/l2/`, `tools/paideia-as/`, `tools/user/` | L2 tests, compiler, user-space satellites; `tools/user/kernel-iface/` is the generated kernel interface they import | `design/user/kernel-iface.md`. |
 
 Kernel boot assembly (`boot_stub.S`, `ap_trampoline.*`) is kernel source and lives in
 `src/kernel/boot/`.

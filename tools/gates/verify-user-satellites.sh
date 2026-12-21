@@ -16,6 +16,7 @@ LIBS=(
     "tools/user/libpdx-unicode-tables"
     "tools/user/libpdx-volume"
     "tools/user/libpdx-pipeline-rt"
+    "tools/user/kernel-iface"
     "tools/user/shell"
     "tools/user/cat"
     "tools/user/cp"
