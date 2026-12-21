@@ -7,6 +7,7 @@ touching:
   - src/kernel/core/sched/pick_next.pdx      (drain and sweep before select; the on_cpu guard)
   - src/kernel/core/sched/switch.pdx         (on_cpu, Percpu current, per-CPU TSS RSP0)
   - src/kernel/core/sched/wake_block.pdx     (sched_enqueue_woken placement and kick, sched_kick_cpu)
+  - src/kernel/core/smp/percpu.pdx           (the online mask placement reads)
   - src/kernel/core/sched/idle.pdx           (the idle task takes kicks)
   - src/kernel/core/syscall/handlers/sys_kill.pdx, sys_exit.pdx, sys_wait.pdx
   - tests/kernel/sched/runq_inbox.pdx, tools/l2/tests/sched_wait_model.rs
@@ -73,7 +74,13 @@ TSS (Percpu `tss_ptr`, or `_tss` on the BSP).
 
 1. the CPU in `on_cpu`;
 2. this CPU, if `cpu_mask` allows it;
-3. the lowest CPU the mask names.
+3. the lowest CPU the mask names;
+4. this CPU.
+
+Steps 1 and 3 take only a CPU in `Percpu._cpu_online_mask`. A CPU that never came up (absent, refused at
+INIT, or never listed) would hold the task in its inbox forever, since nothing drains it and its kick is skipped.
+Online means started, not schedulable: APs run no tasks yet (§6), and pick skips a task step 4 queued here
+when its mask excludes this CPU. The check only keeps the task out of a dead inbox and the index in bounds.
 
 A remote enqueue logs `sched cross-cpu wake ok` and kicks that CPU with a reschedule IPI
 (`sched_kick_cpu`). Its row is `sched`, so every resumer kicks, syscall bodies included (SIGCONT,
@@ -114,8 +121,9 @@ above are per-CPU or locked, an AP switches to its idle task and arms its LAPIC 
 
 - **L1**, `tests/kernel/sched/runq_inbox.pdx`. Each case runs the racing steps as separate calls on
   simulated CPUs: inbox order, foreign dequeue, remote SIGSTOP and sweep, SIGCONT inside the sweep
-  window, handoff and kick, stealing, the select guard, `runq_init`, the reap's wait and claim, and a
-  SIGCONT kick that the idle task picks up.
+  window, handoff and kick, stealing, the select guard, `runq_init`, the reap's wait and claim, a
+  SIGCONT kick that the idle task picks up, and placement around CPUs that never came up.
+  `tests/kernel/smp/ap_boot_l1.pdx` checks that each AP sets its online bit and an absent one does not.
   `tests/kernel/apic/ipi_l1.pdx` sends the kick to the Percpu APIC id and checks that a refused one
   writes nothing and logs once.
 - **L2**, `tools/l2/tests/sched_wait_model.rs`. Both modes are clean, with and without an exit and
