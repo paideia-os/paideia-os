@@ -21,7 +21,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/net` | 16 | 10,019 |
 | `src/kernel/core/klog` | 17 | 9,822 |
 | `src/kernel/core/shell` | 9 | 7,199 |
-| `src/kernel/core/sched` | 34 | 6,697 |
+| `src/kernel/core/sched` | 34 | 6,642 |
 | `src/kernel/core/acpi` | 13 | 6,193 |
 | `src/kernel/core/pds` | 8 | 6,157 |
 | `src/kernel/core/mm` | 37 | 5,628 |
@@ -56,7 +56,7 @@ Plan and targets: `design/roadmap/ecosystem-plan-2026-12.md`.
 | `src/kernel/core/thread` | 1 | 23 |
 | `src/kernel/core/notification` | 1 | 14 |
 | `src/kernel/core/reply` | 1 | 14 |
-| **src total** | 1421 | 790,398 |
+| **src total** | 1421 | 790,343 |
 | tests | 614 | 182,018 |
 
 ## Verification
@@ -154,4 +154,4 @@ Baselines (may only shrink):
 
 ## Design
 
-Design docs: 872 files, 276,672 lines.
+Design docs: 872 files, 276,671 lines.

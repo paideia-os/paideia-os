@@ -2,7 +2,7 @@
 audit_id: r9-m3-002-sched-switch
 issue: 361
 file: src/kernel/core/sched/switch.pdx
-function: sched_switch_regs, sched_switch
+function: sched_switch_regs
 effects: [sysreg]
 capabilities: []
 reviewed_by:
@@ -10,6 +10,8 @@ date: 2026-06-24
 ---
 
 # AUDIT r9-m3-002 — Context-switch stub for cooperative scheduler
+
+Superseded: `sched_switch` was deleted as dead code (#2906); the live switch is `sched_switch_r15`.
 
 ## Overview
 

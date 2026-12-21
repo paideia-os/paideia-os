@@ -449,9 +449,6 @@ following sites which pre-date R15.M7 and reference the same symbols:
   reads/writes `_current_tcb`. Same recipe as C1/C2 if preempt.pdx is
   retained under R15+; otherwise slated for removal alongside the R11 TCB
   layout.
-- `src/kernel/core/sched/switch.pdx:90` — old `sched_switch` writes
-  `Runqueue._current_tcb`. This is the pre-#564 path; verify unused, then
-  remove.
 - `src/kernel/core/syscall/handlers/sys_wait.pdx:30`,
   `sys_exit.pdx:42,92` — `_pid_table` scans in syscall bodies. **Shared,
   no swap; locking only** (same as D1–D3).
