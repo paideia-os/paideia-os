@@ -32,9 +32,15 @@ cannot be turned on everywhere, through no table at all. Field layouts are the `
    converted (`irq_ioapic_hold`, `irq_ioapic_release`), as Linux does for every switch.
 6. **Faults.** Vector 38 drains the fault records; `vtd_fault_note` counts every record and logs the first with
    its source id, entry and reason.
-7. **Firmware state.** Each unit is quiesced first: pending faults drained, then TE, IRE and QIE turned off in that
-   order (QIE only once the queue is idle; a queue stopped on an error is emptied first). DMA translation is not
-   turned back on here.
+7. **Firmware state.** Each unit is quiesced first: pending faults drained, then IRE and QIE turned off (QIE only
+   once the queue is idle; a queue stopped on an error is emptied first). TE is never cleared, but a function
+   boot enumeration found passes through even if firmware had blocked it. A unit left translating moves, TE still on, to a kernel table in which the functions
+   boot enumeration found pass through and every other source id faults (`vtd_unit_dma_hold`, `vtd_boot_table`):
+   firmware's tables may sit in memory the kernel reuses, and deny-all would stop the kernel's own drivers. A unit
+   without pass-through gets an empty table; a scalable-mode firmware table is kept, as the mode cannot change
+   under TE. The switch is SRTP under TES (the practice Linux's kdump path relies on; §11.4.4 orders the steps), then global context-cache and IOTLB invalidations by
+   register; the fault event stays masked until remapping routes it. One `DMA REMAP` line per unit names the
+   outcome (`VTD_DMA_*`).
 8. **Waits and queue errors.** Every wait is in time (`poll_wait`, `VTD_CMD_MS`); a unit that does not answer
    refuses. The fault handler clears only its own FSTS bits (`VTD_FSTS_FAULTS`). The queue's errors
    (`VTD_FSTS_QERR`) belong to `vtd_unit_qi`, which empties the queue, clears them, logs `VTD QUEUE ERROR` and
@@ -52,13 +58,18 @@ NVMe entry's P bit and requires the fault, then restores it and requires deliver
 
 L1: `vtd_ir_encode_l1` (encoders), `vtd_irte_program_l1` (fails on the old encoder), `vtd_bringup_l1` (the
 bring-up against `vtd_fake_unit.pdx`, a register model that rejects GCMD writes changing more than one bit, a
-tail past the queue, IRE on over a live compatibility-format entry, and an invalidated entry a unit without
-coherent walks would read stale; it can lag GSTS, refuse IRE, lack CFI and stop on IQE).
+tail past the queue, IRE on over a live compatibility-format entry, an invalidated entry a unit without
+coherent walks would read stale, TE on without SRTP, a TTM change under TE and register invalidation beside a
+running queue; it can lag GSTS, refuse IRE, lack CFI and stop on IQE). Cases 4, 5, 30 and 31 leave translation
+on in firmware's place. QEMU's firmware never turns translation on, so the smokes see only `DMA REMAP OFF`.
 
 ## Open
 
 - Real silicon only: IOAPIC source-id checking (QEMU's TCG IOAPIC sends no requester id), CFI blocking,
-  the T14's integrated-graphics unit, firmware-left translation and PMRs.
+  the T14's integrated-graphics unit, firmware-left translation (decision 7) and PMRs.
+- Before `vtd_unit_dma_hold` the unit still walks firmware's tables, which the kernel may already have reused;
+  only the loader could reserve them. CAP.RWBF (write-buffer flush) is not issued.
 - Only the default IOAPIC has a kernel mapping, so a board with a second one keeps remapping off.
-- Requester-id aliasing behind PCIe-to-PCI bridges is not handled; the source id is the function's own BDF.
+- Requester-id aliasing behind PCIe-to-PCI bridges is not handled; the source id is the function's own BDF, in the
+  interrupt table and in `vtd_boot_table`.
 - `ioapic_program_redir` uses the GSI as the pin; a second IOAPIC with a non-zero GSI base is wrong (pre-existing).

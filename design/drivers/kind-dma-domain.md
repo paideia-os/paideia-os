@@ -717,6 +717,13 @@ bounded by the ancestor KIND_MEMORY cap's scope. Four-link chain.
 - PASID (Scalable Mode) is deferred; without PASID a device cannot
   partition DMA by *submitting task* inside the device (relevant for
   GPUs with shared VA with userspace). §13.
+- Until this design's TE ceremony (§3.1) lands, a unit translates only
+  where firmware left it translating, through the boot table of
+  `design/kernel/interrupt-remapping.md` decision 7: every function
+  boot enumeration found passes through, so a device that is malicious
+  at power-on (one firmware tunnelled) has full reach; devices that
+  arrive later fault. Where firmware left translation off, DMA is
+  unrestricted until then.
 
 ### 9.3 Comparison to Linux "trusted mode"
 
